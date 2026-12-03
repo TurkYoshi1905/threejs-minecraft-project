@@ -7,11 +7,12 @@ import { playHit, playCreeperHiss, playBowShoot, playExplode } from '../core/aud
 // fizik/çarpışma, AI, iskelet okları, creeper patlaması ve savaş/drop entegrasyonu.
 
 const PX = 1 / 16; // 1 Minecraft pikseli = 1/16 blok
-const MAX_MOBS = 18;
-const SPAWN_INTERVAL = 2.4; // sn
-const MIN_SPAWN_DIST = 20;
-const MAX_SPAWN_DIST = 48;
-const DESPAWN_DIST = 72;
+const MAX_MOBS = 9;          // MC 1.21.1 dengeli yerel mob limiti (oyuncu çevresi dolmasın)
+const MAX_NEAR_MOBS = 4;     // 32 blok yakında en fazla 4 düşman mob
+const MIN_SPAWN_DIST = 24;   // MC 1.21.1 güvenli çember: 24 blok içine asla doğmaz
+const MAX_SPAWN_DIST = 60;
+const DESPAWN_DIST = 68;     // anında despawn mesafesi
+const SOFT_DESPAWN_DIST = 32;
 
 // Minecraft standart kutu UV eşlemesi: (w, h, d) piksel boyutu, (u, v) sol-üst köşe, (tw, th) doku boyutu
 function mcBoxGeometry(w, h, d, u, v, tw, th) {
@@ -170,6 +171,7 @@ export class MobManager {
     this.mobs = [];
     this.arrows = [];
     this.spawnTimer = 0;
+    this.nextSpawnIn = 6 + Math.random() * 4;
     this._textures = {
       zombie: loadEntityTexture('textures/entity/zombie.png'),
       skeleton: loadEntityTexture('textures/entity/skeleton.png'),
@@ -240,6 +242,7 @@ export class MobManager {
       wanderT: 2 + Math.random() * 3,
       dead: false,
       deathTimer: 0,
+      farTimer: 0,
     };
     this.mobs.push(mob);
     return mob;
@@ -275,32 +278,57 @@ export class MobManager {
     return true;
   }
 
+  _isValidSpawnFloor(id) {
+    if (!id || !isOpaque(id)) return false;
+    // Yaprak, cam, ana kaya, kapı, sandık, meşale, sıvı üstüne mob doğmaz (MC 1.21.1)
+    if (id === 6 || id === 9 || id === 10 || id === 21 || id === 25 || id === 26 || id === 27 || id === 67 || id === 70) return false;
+    return true;
+  }
+
   _trySpawnNightMob(hooks) {
     if (this.mobs.length >= MAX_MOBS) return;
     const { playerPos, getBlock, isNearLight } = hooks;
-    const angle = Math.random() * Math.PI * 2;
-    const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
-    const sx = Math.floor(playerPos.x + Math.cos(angle) * dist);
-    const sz = Math.floor(playerPos.z + Math.sin(angle) * dist);
-
-    // Yüzeyi tara (oyuncu yüksekliğinin ±18 blok etrafı)
-    const baseY = Math.floor(playerPos.y);
-    let sy = null;
-    for (let y = baseY + 14; y >= baseY - 14; y--) {
-      const below = getBlock(sx, y - 1, sz);
-      const b0 = getBlock(sx, y, sz);
-      const b1 = getBlock(sx, y + 1, sz);
-      if (isOpaque(below) && b0 === 0 && b1 === 0) {
-        sy = y;
-        break;
-      }
+    // Yakın 32 blok içinde zaten yeterli mob varsa yeni doğurma
+    let nearCount = 0;
+    for (const m of this.mobs) {
+      if (m.pos.distanceToSquared(playerPos) < SOFT_DESPAWN_DIST * SOFT_DESPAWN_DIST) nearCount++;
     }
-    if (sy === null) return;
-    if (isNearLight && isNearLight(sx, sy, sz)) return; // meşale/lav yakınına spawn olma
+    if (nearCount >= MAX_NEAR_MOBS) return;
 
-    const r = Math.random();
-    const type = r < 0.35 ? 'zombie' : r < 0.60 ? 'skeleton' : r < 0.80 ? 'creeper' : 'spider';
-    this.summon(type, sx + 0.5, sy, sz + 0.5);
+    // En fazla 4 deneme ile geçerli karanlık yüzey bul
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
+      const sx = Math.floor(playerPos.x + Math.cos(angle) * dist);
+      const sz = Math.floor(playerPos.z + Math.sin(angle) * dist);
+
+      // Başka bir mobun 9 blok yakınına üst üste doğma
+      let crowded = false;
+      for (const m of this.mobs) {
+        const dx = m.pos.x - (sx + 0.5), dz = m.pos.z - (sz + 0.5);
+        if (dx * dx + dz * dz < 81) { crowded = true; break; }
+      }
+      if (crowded) continue;
+
+      const baseY = Math.floor(playerPos.y);
+      let sy = null;
+      for (let y = baseY + 14; y >= baseY - 14; y--) {
+        const below = getBlock(sx, y - 1, sz);
+        const b0 = getBlock(sx, y, sz);
+        const b1 = getBlock(sx, y + 1, sz);
+        if (this._isValidSpawnFloor(below) && b0 === 0 && b1 === 0) {
+          sy = y;
+          break;
+        }
+      }
+      if (sy === null) continue;
+      if (isNearLight && isNearLight(sx, sy, sz)) continue;
+
+      const r = Math.random();
+      const type = r < 0.35 ? 'zombie' : r < 0.60 ? 'skeleton' : r < 0.80 ? 'creeper' : 'spider';
+      this.summon(type, sx + 0.5, sy, sz + 0.5);
+      return;
+    }
   }
 
   _shootArrow(mob, targetPos) {
@@ -375,12 +403,12 @@ export class MobManager {
     if (mob.hp <= 0) {
       mob.dead = true;
       mob.deathTimer = 0.45;
-      // Eşya düşür (MC 1.21.1 mob drop tablosu)
+      // Gerçek eşyaları tek tek yere düşür (MC 1.21.1 mob drop tablosu — alınabilir item)
       if (hooks?.spawnDrop) {
         for (const [itemId, minC, maxC] of mob.spec.drops) {
           const count = minC + Math.floor(Math.random() * (maxC - minC + 1));
-          if (count > 0) {
-            hooks.spawnDrop({ kind: 'item', id: itemId, count }, mob.pos.x, mob.pos.y + 0.6, mob.pos.z);
+          for (let c = 0; c < count; c++) {
+            hooks.spawnDrop(itemId, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, 'item');
           }
         }
       }
@@ -391,14 +419,15 @@ export class MobManager {
   update(dt, hooks) {
     if (!dt || dt <= 0) return;
     const { playerPos, timeOfDay, gamemode, playerDead, getBlock, damagePlayer, onCreeperExplode } = hooks;
-    const isNight = timeOfDay >= 13000 && timeOfDay <= 23000;
-    const isDay = !isNight && (timeOfDay < 12500 || timeOfDay > 23500);
+    const isNight = timeOfDay >= 13188 && timeOfDay <= 22812; // MC 1.21.1 gerçek düşman mob gecesi
+    const isDay = timeOfDay < 12542 || timeOfDay > 23460;
 
-    // 1) Gece olunca otomatik mob spawn
+    // 1) Gece olunca MC 1.21.1 ritmiyle dengeli mob spawn (8–12 sn aralık)
     if (isNight) {
       this.spawnTimer += dt;
-      if (this.spawnTimer >= SPAWN_INTERVAL) {
+      if (this.spawnTimer >= this.nextSpawnIn) {
         this.spawnTimer = 0;
+        this.nextSpawnIn = 8 + Math.random() * 4;
         this._trySpawnNightMob(hooks);
       }
     }
@@ -426,8 +455,11 @@ export class MobManager {
       const distSq = dx * dx + dy * dy + dz * dz;
       const dist = Math.sqrt(distSq);
 
-      // Uzaklaşınca despawn
-      if (dist > DESPAWN_DIST || m.pos.y < -80) {
+      // Uzaklaşınca anında despawn (>68) veya 32+ blokta 30 sn sonra yumuşak despawn (MC 1.21.1)
+      if (dist > SOFT_DESPAWN_DIST) m.farTimer += dt;
+      else m.farTimer = 0;
+      const softDespawn = m.farTimer > 30 && Math.random() < dt * 0.08;
+      if (dist > DESPAWN_DIST || m.pos.y < -80 || softDespawn) {
         this.scene.remove(m.model.root);
         m.mat.dispose();
         this.mobs.splice(i, 1);

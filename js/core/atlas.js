@@ -25,6 +25,7 @@ function collectTextureNames() {
   }
   names.add('furnace_front_on'); // yanık fırın ağzı
   names.add('chest_latch');      // sandık 3D kilit dokusu
+  names.add('chest_icon');       // envanter/hotbar için kilitli Faithful 1.21.1 sandık ön yüzü
   return [...names];
 }
 
@@ -175,8 +176,15 @@ function sliceChestFace(img, sx, sy, sw, sh, flipX = false) {
   return c;
 }
 
-// 5px kapak + 9px gövde = 14px yüksekliğindeki sandık ön/arka/yan yüzünü birleştirir.
+// 5px kapak + 9px gövde = 14px yüksekliğindeki sandık ön/arka/yan yüzünü birebir MC 1.21.1 oranında birleştirir.
 function sliceChestSide(img, lidX, lidY, baseX, baseY, w, flipX = false) {
+  const tmp = document.createElement('canvas');
+  tmp.width = w; tmp.height = 14;
+  const tg = tmp.getContext('2d');
+  tg.imageSmoothingEnabled = false;
+  tg.drawImage(img, lidX, lidY, w, 5, 0, 0, w, 5);
+  tg.drawImage(img, baseX, baseY + 1, w, 9, 0, 5, w, 9);
+
   const c = document.createElement('canvas');
   c.width = c.height = TILE;
   const g = c.getContext('2d');
@@ -185,32 +193,45 @@ function sliceChestSide(img, lidX, lidY, baseX, baseY, w, flipX = false) {
     g.translate(TILE, 0);
     g.scale(-1, 1);
   }
-  // Üst kapak (5/14) -> 0..6px, Alt gövde (9/14) -> 6..16px
-  g.drawImage(img, lidX, lidY, w, 5, 0, 0, TILE, 6);
-  g.drawImage(img, baseX, baseY + 1, w, 9, 0, 6, TILE, 10);
+  g.drawImage(tmp, 0, 0, w, 14, 0, 0, TILE, TILE);
+  return c;
+}
+
+// Envanter/hotbar için kilitli Faithful 1.21.1 sandık ön yüzü (normal.png + (1,1,2,4) kilit)
+function buildChestIconFromNormal(normal) {
+  const tmp = document.createElement('canvas');
+  tmp.width = 14; tmp.height = 14;
+  const tg = tmp.getContext('2d');
+  tg.imageSmoothingEnabled = false;
+  tg.drawImage(normal, 42, 14, 14, 5, 0, 0, 14, 5);
+  tg.drawImage(normal, 42, 34, 14, 9, 0, 5, 14, 9);
+  // Demir kilit tam ortada (x=6..8, y=3..7)
+  tg.drawImage(normal, 1, 1, 2, 4, 6, 3, 2, 4);
+
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(tmp, 0, 0, 14, 14, 0, 0, TILE, TILE);
   return c;
 }
 
 async function buildChestTileFromEntity(name) {
   const { normal, left, right } = await loadChestSheets();
   if (!normal) return null;
-  // MC 1.21.1 entity/chest/normal.png (64x64):
-  // Lid top: (28,0,14,14), Base bottom: (14,19,14,14)
-  // Lid front: (42,14,14,5), Base front: (42,33,14,10)
-  // Lid side: (0,14,14,5), Base side: (0,33,14,10)
-  // Latch: (1,1,2,4)
+  if (name === 'chest_icon') return buildChestIconFromNormal(normal);
   if (name === 'chest_latch') return sliceChestFace(normal, 1, 1, 2, 4);
   if (name === 'chest_top') return sliceChestFace(normal, 28, 0, 14, 14);
   if (name === 'chest_bottom') return sliceChestFace(normal, 14, 19, 14, 14);
   if (name === 'chest_front') return sliceChestSide(normal, 42, 14, 42, 33, 14);
   if (name === 'chest_side') return sliceChestSide(normal, 0, 14, 0, 33, 14);
 
-  // Çift sandık: normal_right.png = izleyiciye göre SOL yarı (sağ kenarı dikişsiz),
-  // normal_left.png = izleyiciye göre SAĞ yarı (sol kenarı dikişsiz).
+  // Piksel-doğrulanmış MC 1.21.1 çift sandık UV eşlemesi (sıfır siyah orta dikiş):
+  // normal_left front: sol kenar siyah, sağ kenar dikişsiz -> front_l (izleyici solu)
+  // normal_right front: sol kenar dikişsiz, sağ kenar siyah -> front_r (izleyici sağı)
   if (left && right) {
-    if (name === 'chest_front_l') return sliceChestSide(right, 43, 14, 43, 33, 15);
-    if (name === 'chest_front_r') return sliceChestSide(left, 43, 14, 43, 33, 15);
-    // Arka yüz: arkadan bakıldığında sol ve sağ yer değiştirir (dikişsiz kenar ortada birleşir)
+    if (name === 'chest_front_l') return sliceChestSide(left, 43, 14, 43, 33, 15);
+    if (name === 'chest_front_r') return sliceChestSide(right, 43, 14, 43, 33, 15);
     if (name === 'chest_back_l') return sliceChestSide(left, 14, 14, 14, 33, 15);
     if (name === 'chest_back_r') return sliceChestSide(right, 14, 14, 14, 33, 15);
     if (name === 'chest_top_l') return sliceChestFace(right, 29, 0, 15, 14);

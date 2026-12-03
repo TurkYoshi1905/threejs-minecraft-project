@@ -25,9 +25,10 @@ import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
 import { MobManager } from './world/mobs.js';
 import { FirstPersonHand } from './world/hand.js';
+import { StatusEffectManager } from './world/statusEffects.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
-const BUILD = 'v15';
+const BUILD = 'v16';
 window.__BUILD = BUILD;
 try { console.log('%cThree.js Minecraft ' + BUILD, 'font-weight:bold'); } catch {}
 try { document.getElementById('buildTag').textContent = BUILD; } catch {}
@@ -111,6 +112,7 @@ let effects = null;
 let sky = null;
 let mobMgr = null;
 let fpHand = null;
+const statusEffects = new StatusEffectManager();
 const DAY_LENGTH_S = 1200; // tam gün 20 dk (MC gibi), /time ile atlanabilir
 
 // ---- UI durum makinesi: menu (ilk) / pause / overlay / death ----
@@ -349,7 +351,10 @@ function movePlayer(dt) {
   currentSpeed += (targetSpeed - currentSpeed) * speedLerp;
   // Lav içinde yatay hareket çok yavaş (MC: ağır, çamur gibi)
   const inLavaNow = inLava(player.pos.x, player.pos.y, player.pos.z);
-  const speed = currentSpeed * (inLavaNow ? 0.45 : 1);
+  const spdLv = statusEffects.levelOf('speed');
+  const slwLv = statusEffects.levelOf('slowness');
+  const effSpdMul = Math.max(0.2, 1 + spdLv * 0.2 - slwLv * 0.15);
+  const speed = currentSpeed * (inLavaNow ? 0.45 : 1) * effSpdMul;
   const f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
   const s = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
@@ -444,7 +449,7 @@ function movePlayer(dt) {
   if (player.vel.y < (water ? -6 : -40)) player.vel.y = (water ? -6 : -40);
   if (keys['Space']) {
     if (water) player.vel.y = 5;
-    else if (player.onGround) player.vel.y = 9;
+    else if (player.onGround) player.vel.y = 9 + statusEffects.levelOf('jump_boost') * 1.25;
   }
   if (player.onGround) player.fallStart = player.pos.y;
   const ny = player.pos.y + player.vel.y * dt;
@@ -721,11 +726,13 @@ function updateModeBadge() {
 }
 function damage(n, reason) {
   if (GAMEMODE !== 'survival' || player.dead || n <= 0) return;
-  // Zırh azaltması: üzerinizdeki zırh noktalarını topla; her puan %4 azalma (maks 80%)
+  // Ateş direnci efekti: ateş ve lav hasarını tamamen engeller (MC)
+  if (statusEffects.has('fire_resistance') && (reason === t('msg.fire') || reason === t('subtitle.ignite'))) return;
+  // Zırh azaltması + Direnç efekti (%20/seviye, maks %80)
   const armorPts = inventory?.armorPoints ? inventory.armorPoints() : 0;
   const pen = armorReduction(armorPts);
-  // Kesirli hasar korunur (MC: en az 1 yarım kalp). Böylece zırh %80'de bile etkisini gösterir.
-  const realDmg = Math.max(0.5, n * (1 - pen));
+  const resMul = Math.max(0.2, 1 - statusEffects.levelOf('resistance') * 0.2);
+  const realDmg = Math.max(0.5, n * (1 - pen) * resMul);
   player.health -= realDmg;
   updateHearts();
   hurtFlash();
@@ -737,6 +744,7 @@ function kill(reason = t('death.defaultReason')) {
   if (GAMEMODE !== 'survival') { toast(t('msg.noKillCreative')); return; }
   player.dead = true;
   player.health = 0;
+  statusEffects.clear();
   cancelEating();
   updateHearts();
   updateBubbles();
@@ -858,7 +866,7 @@ function sideIcon(id) {
   try {
     // atlas hazırsa tint'li kare üret (yaprak gri -> yeşil, su mavi) — sandıkta ÖN doku kullan (MC)
     const b = BLOCKS[id];
-    const texName = id === 27 ? 'chest_front' : (b.all ?? b.side);
+    const texName = id === 27 ? 'chest_icon' : (b.all ?? b.side);
     const rect = atlas?.uvMap?.[texName];
     if (atlas && rect) {
       const TINTS2 = { grass_block_top: '#91BD59', oak_leaves: '#77AB2F', birch_leaves: '#80A755', spruce_leaves: '#619961', water_still: '#3F76E4' };
@@ -2085,10 +2093,11 @@ document.addEventListener('mousedown', (e) => {
         else if (itemDef?.tool === 'axe') dmg = [0, 3, 4, 5, 6][itemDef.tier] || 3;
         else if (itemDef?.tool === 'pickaxe') dmg = [0, 2, 3, 4, 5][itemDef.tier] || 2;
         else if (itemDef?.tool === 'shovel') dmg = 2;
+        dmg += statusEffects.levelOf('strength') * 3;
         // Düşerken kritik vuruş (%50 ekstra hasar, MC)
         if (!player.onGround && !player.flying && player.vel.y < -0.5) dmg = Math.round(dmg * 1.5);
         mobMgr.hitMob(hitMob, dmg, _rayDirTmp, {
-          spawnDrop: (dropSlot, x, y, z) => effects?.spawnDrop(dropSlot, x, y, z),
+          spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
         });
         return;
       }
@@ -2151,6 +2160,7 @@ const perfAcc = { ms: 0, max: 0, n: 0 };
 
 const _skyNightCol = new THREE.Color(0x070b18);
 const _skyDayCol = new THREE.Color(0x87ceeb);
+const _nvSkyTint = new THREE.Color(0x52689a);
 const _skyCurCol = new THREE.Color();
 const _rayDirTmp = new THREE.Vector3();
 const _rayEyeTmp = new THREE.Vector3();
@@ -2205,11 +2215,23 @@ function animate() {
     const ang = ((timeOfDay - 6000) / 24000) * Math.PI * 2; // öğle=0
     const elev = Math.cos(ang); // 1 öğle, -1 gece
     const dayF = Math.max(0, Math.min(1, (elev + 0.25) / 1.25));
+    const nv = statusEffects.nightVisionFactor();
     _skyCurCol.copy(_skyNightCol).lerp(_skyDayCol, dayF);
+    if (nv > 0) {
+      // MC 1.21.1 Gece Görüşü: gece sisi & gökyüzünü koyu siyahtan aydınlık mavi-gümüş tona çeker
+      _skyCurCol.lerp(_nvSkyTint, nv * (1 - dayF) * 0.65);
+    }
     scene.background = _skyCurCol;
     if (scene.fog) scene.fog.color.copy(_skyCurCol);
-    sun.intensity = 0.08 + 1.15 * dayF;
-    hemi.intensity = 0.32 + 0.68 * dayF;
+    sun.intensity = Math.max(0.08 + 1.15 * dayF, 0.95 * nv);
+    hemi.intensity = Math.max(0.32 + 0.68 * dayF, 1.45 * nv);
+    if (nv > 0) {
+      hemi.color.setHex(0xeef5ff);
+      hemi.groundColor.setHex(0x9fbca8);
+    } else {
+      hemi.color.setHex(0xd8ecff);
+      hemi.groundColor.setHex(0x5f7f4a);
+    }
     sun.color.setHSL(0.12, 0.5, 0.5 + 0.5 * dayF);
     const R = 80;
     sun.position.set(player.pos.x + Math.sin(ang) * R, player.pos.y + Math.max(elev, -0.3) * R + 20, player.pos.z + 20);
@@ -2227,7 +2249,7 @@ function animate() {
     }
     // Su altı oksijen & boğulma sistemi (MC 1.21.1: 300 tick / 15 sn, bitince 1 sn'de 1 kalp hasar)
     if (GAMEMODE === 'survival' && !player.dead) {
-      if (uw) {
+      if (uw && !statusEffects.has('water_breathing')) {
         player.oxygen = Math.max(0, player.oxygen - 20 * simDt);
         if (player.oxygen <= 0) {
           player.drownTimer = (player.drownTimer || 0) + simDt;
@@ -2330,7 +2352,8 @@ function animate() {
           const need = baseNeed * (info.timeMult || 1);
           let gate = true;
           if (breakCd > 0) { breakCd -= dt; if (need > 0.05) gate = false; }
-          if (gate) breakProg += dt / need;
+          const hasteMul = 1 + statusEffects.levelOf('haste') * 0.2;
+          if (gate) breakProg += (dt * hasteMul) / need;
           bar?.classList.remove('hidden');
           if (fill) fill.style.width = Math.min(100, breakProg * 100) + '%';
           effects?.crack(hit.x, hit.y, hit.z, breakProg);
@@ -2477,7 +2500,11 @@ function animate() {
         isNearLight: (sx, sy, sz) => {
           for (const k of torchMap.keys()) {
             const [tx, ty, tz] = k.split(',').map(Number);
-            if (Math.abs(tx - sx) + Math.abs(ty - sy) + Math.abs(tz - sz) < 10) return true;
+            if (Math.abs(tx - sx) + Math.abs(ty - sy) + Math.abs(tz - sz) < 12) return true;
+          }
+          for (const k of lavaSet.keys()) {
+            const [lx, ly, lz] = k.split(',').map(Number);
+            if (Math.abs(lx - sx) + Math.abs(ly - sy) + Math.abs(lz - sz) < 12) return true;
           }
           return false;
         },
@@ -2485,7 +2512,7 @@ function animate() {
           const names = { zombie: 'Zombi', skeleton: 'İskelet', creeper: 'Creeper', spider: 'Örümcek' };
           damage(n, names[mobType] || mobType);
         },
-        spawnDrop: (dropSlot, x, y, z) => effects?.spawnDrop(dropSlot, x, y, z),
+        spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
         onCreeperExplode: (ex, ey, ez, power) => {
           try { explosionEffect(ex, ey, ez); } catch {}
           const r = Math.ceil(power);
@@ -2510,6 +2537,19 @@ function animate() {
         },
       });
     } catch (e) { console.warn('Mob tick hatası:', e); }
+  }
+
+  // Durum efektleri güncellemesi (Gece Görüşü, Yenilenme, HUD sayaçları)
+  if (!paused) {
+    statusEffects.update(simDt, {
+      canvas,
+      healPlayer: (n) => {
+        if (GAMEMODE === 'survival' && !player.dead && player.health < 20) {
+          player.health = Math.min(20, player.health + n);
+          updateHearts();
+        }
+      },
+    });
   }
 
   // Birinci şahıs oyuncu eli & elde tutulan eşya animasyonu
@@ -2840,6 +2880,8 @@ async function enterWorld(id) {
           const m = mobMgr.summon(mobType, sx, sy, sz);
           return m ? { ok: true } : { ok: false, msg: 'Bilinmeyen mob: ' + mobType };
         },
+        effectGive: (name, dur, lv) => statusEffects.give(name, dur, lv),
+        effectClear: (name) => statusEffects.clear(name),
       });
       craftInv = new CraftUI({
         size: 2, embed: true, inventory, getIcon: (id, kind) => iconFor(id, kind),

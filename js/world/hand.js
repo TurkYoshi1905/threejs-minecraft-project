@@ -129,7 +129,7 @@ function buildHeldBlockMesh(id, atlas) {
   const uv = g.attributes.uv;
   const colors = new Float32Array(24 * 3);
   for (let f = 0; f < 6; f++) {
-    const tex = faceTextureName(id, dirs[f], 0, 0);
+    const tex = (id === 27 && dirs[f] === 'pz') ? 'chest_icon' : faceTextureName(id, dirs[f], 0, 0);
     const rect = atlas.uvMap[tex] || atlas.uvMap['stone'];
     const tint = TINTS[tex] || [1, 1, 1];
     const o = f * 4;

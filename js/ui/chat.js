@@ -316,6 +316,35 @@ export class ChatUI {
         const r = A.summon ? A.summon(mtype) : { ok: false, msg: 'Desteklenmiyor' };
         return r.ok ? { text: `Mob çağrıldı: ${mtype}`, cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
+      case 'effect': {
+        const sub = (a[0] || '').toLowerCase();
+        if (sub === 'give') {
+          let parts = a.slice(1);
+          if (parts[0] && ['@s', '@p', '@a', 'player', 'oyuncu'].includes(parts[0].toLowerCase())) parts.shift();
+          const effName = parts[0];
+          if (!effName) return { text: 'Kullanım: /effect give @s <efekt> [süre|infinite] [seviye]', cls: 'err' };
+          let dur = 120;
+          if (parts[1] !== undefined) {
+            const rawD = parts[1].toLowerCase();
+            dur = (rawD === 'infinite' || rawD === 'sonsuz' || rawD === 'inf') ? Infinity : Math.max(1, +rawD || 120);
+          }
+          const lv = parts[2] !== undefined ? Math.max(1, Math.min(10, +parts[2] || 1)) : 1;
+          const r = A.effectGive ? A.effectGive(effName, dur, lv) : { ok: false, msg: 'Desteklenmiyor' };
+          if (!r.ok) return { text: r.msg + ' (Örn: night_vision, speed, jump_boost, strength, regeneration, resistance, fire_resistance, water_breathing, haste)', cls: 'err' };
+          const dStr = Number.isFinite(r.duration) ? `${r.duration} sn` : 'sonsuz';
+          return { text: `Efekt verildi: ${r.name} (Seviye ${r.level}, ${dStr})`, cls: 'ok' };
+        }
+        if (sub === 'clear') {
+          let parts = a.slice(1);
+          if (parts[0] && ['@s', '@p', '@a', 'player', 'oyuncu'].includes(parts[0].toLowerCase())) parts.shift();
+          const effName = parts[0] || null;
+          const r = A.effectClear ? A.effectClear(effName) : { ok: false, msg: 'Desteklenmiyor' };
+          if (!r.ok) return { text: r.msg, cls: 'err' };
+          if (r.clearedAll) return { text: r.count ? `${r.count} efekt temizlendi.` : 'Aktif efekt yok.', cls: 'ok' };
+          return { text: r.existed ? `Efekt kaldırıldı: ${r.name}` : `Aktif değil: ${r.name}`, cls: 'ok' };
+        }
+        return { text: 'Kullanım: /effect give @s <night_vision|speed|...> [süre|infinite] [seviye]  veya  /effect clear [@s] [efekt]', cls: 'err' };
+      }
       default: return { text: t('chat.unknownCommand', cmd), cls: 'err' };
     }
   }
