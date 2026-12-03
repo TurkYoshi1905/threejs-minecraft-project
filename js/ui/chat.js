@@ -308,6 +308,14 @@ export class ChatUI {
       case 'clear': A.clearInv(); return { text: t('chat.inventoryCleared'), cls: 'ok' };
       case 'kill': A.kill(); return { text: t('chat.killed'), cls: 'sys' };
       case 'spawn': { const r = A.tp(null, null, null, true); return r.ok ? { text: t('chat.teleportedSpawn'), cls: 'ok' } : { text: r.msg, cls: 'err' }; }
+      case 'summon': {
+        const raw = (a[0] || '').toLowerCase();
+        const map = { zombie: 'zombie', zombi: 'zombie', skeleton: 'skeleton', iskelet: 'skeleton', creeper: 'creeper', spider: 'spider', orumcek: 'spider', 'örümcek': 'spider' };
+        const mtype = map[raw];
+        if (!mtype) return { text: 'Kullanım: /summon <zombie|skeleton|creeper|spider>', cls: 'err' };
+        const r = A.summon ? A.summon(mtype) : { ok: false, msg: 'Desteklenmiyor' };
+        return r.ok ? { text: `Mob çağrıldı: ${mtype}`, cls: 'ok' } : { text: r.msg, cls: 'err' };
+      }
       default: return { text: t('chat.unknownCommand', cmd), cls: 'err' };
     }
   }

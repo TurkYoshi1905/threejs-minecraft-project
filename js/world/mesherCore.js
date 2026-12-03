@@ -1,0 +1,419 @@
+import { BLOCKS, faceTextureName } from './blocks.js';
+
+// Pure JS chunk mesher (Web Worker + Main Thread uyumlu, THREE.js bağımlılığı yok).
+// Chunk başına 3 kova: op (opak + cutout yaprak/kapı/sandık), tr (cam/su/lav), em (meşale).
+
+const FACES = [
+  { dir: 'px', n: [1, 0, 0],  shade: 0.8, corners: [[1,0,1],[1,0,0],[1,1,0],[1,1,1]] },
+  { dir: 'nx', n: [-1, 0, 0], shade: 0.8, corners: [[0,0,0],[0,0,1],[0,1,1],[0,1,0]] },
+  { dir: 'py', n: [0, 1, 0],  shade: 1.0, corners: [[0,1,1],[1,1,1],[1,1,0],[0,1,0]] },
+  { dir: 'ny', n: [0, -1, 0], shade: 0.5, corners: [[0,0,0],[1,0,0],[1,0,1],[0,0,1]] },
+  { dir: 'pz', n: [0, 0, 1],  shade: 0.7, corners: [[0,0,1],[1,0,1],[1,1,1],[0,1,1]] },
+  { dir: 'nz', n: [0, 0, -1], shade: 0.7, corners: [[1,0,0],[0,0,0],[0,1,0],[1,1,0]] },
+];
+const FACE_UV = [[0,0],[1,0],[1,1],[0,1]];
+
+// Biyom/tint renkleri (Minecraft 1.21.1 Java doğrulanmış değerler)
+const TINTS = {
+  grass_block_top: [145 / 255, 189 / 255, 89 / 255],  // #91BD59
+  grass_block_snow: [0.92, 0.96, 0.98],
+  oak_leaves: [119 / 255, 171 / 255, 47 / 255],       // #77AB2F
+  birch_leaves: [128 / 255, 167 / 255, 85 / 255],     // #80A755
+  spruce_leaves: [97 / 255, 153 / 255, 97 / 255],     // #619961
+  water_still: [63 / 255, 118 / 255, 228 / 255],      // #3F76E4
+  water_flow: [63 / 255, 118 / 255, 228 / 255],       // #3F76E4
+};
+const WHITE = [1, 1, 1];
+
+// Hızlı opaklık tablosu
+const OPAQUE_LUT = new Uint8Array(128);
+for (let i = 0; i < 128; i++) {
+  const b = BLOCKS[i];
+  OPAQUE_LUT[i] = (i !== 0 && b && !b.saydam) ? 1 : 0;
+}
+function isOpaqueFast(id) {
+  return id < 128 ? OPAQUE_LUT[id] === 1 : true;
+}
+
+function chestCode(st) {
+  if (!st) return 0;
+  return (((st.dbl | 0) % 3) * 4) + ((st.face | 0) & 3);
+}
+
+// Otomatik CCW sarım doğrulamalı quad ekleyici (ters yüz / inside-out hatası imkansız).
+function pushQuad(bucket, p0, p1, p2, p3, n, uvs, cr, cg, cb) {
+  const base = bucket.pos.length / 3;
+  const len = Math.hypot(n[0], n[1], n[2]) || 1;
+  const nx = n[0] / len, ny = n[1] / len, nz = n[2] / len;
+  // (p1 - p0) x (p2 - p0) . n < 0 ise sarım ters demektir -> üçgen sırasını çevir
+  const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+  const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+  const cx = ay * bz - az * by;
+  const cy = az * bx - ax * bz;
+  const cz = ax * by - ay * bx;
+  const flip = (cx * nx + cy * ny + cz * nz) < 0;
+
+  const pts = [p0, p1, p2, p3];
+  for (let i = 0; i < 4; i++) {
+    const v = pts[i];
+    bucket.pos.push(v[0], v[1], v[2]);
+    bucket.nor.push(nx, ny, nz);
+    bucket.uv.push(uvs[i][0], uvs[i][1]);
+    bucket.col.push(cr, cg, cb);
+  }
+  if (flip) {
+    bucket.idx.push(base, base + 3, base + 2, base + 2, base + 1, base);
+  } else {
+    bucket.idx.push(base, base + 1, base + 2, base + 2, base + 3, base);
+  }
+}
+
+// Yeniden kullanılabilir gökyüzü ışık tamponu (her remesh'te yeni Float32Array ayırmaz)
+let sharedColBlocked = null;
+function getColBlockedBuffer(worldHeight) {
+  const need = 16 * 16 * worldHeight;
+  if (!sharedColBlocked || sharedColBlocked.length !== need) {
+    sharedColBlocked = new Float32Array(need);
+  }
+  return sharedColBlocked;
+}
+
+// MC 1.21.1 3D Meşale: 2/16 x 10/16 x 2/16 prizma, torch.png'den tam piksel kırpmalı UV
+function addTorch(bucket, wx, y, wz, rect, facing = 0) {
+  // facing: 0 yerde, 1:+z duvara, 2:-z duvara, 3:+x duvara, 4:-x duvara
+  const TD = { 1: [0, 0, 1], 2: [0, 0, -1], 3: [1, 0, 0], 4: [-1, 0, 0] };
+  const sd = TD[facing] || [0, 0, 0];
+  const wallMount = facing >= 1 && facing <= 4;
+  // Duvar meşalesi: taban duvara yaslı + biraz yukarıda, üstü duvardan dışarı eğimli (MC 22.5°)
+  const baseOx = wallMount ? sd[0] * (5.5 / 16) : 0;
+  const baseOz = wallMount ? sd[2] * (5.5 / 16) : 0;
+  const topOx = wallMount ? sd[0] * (2.0 / 16) : 0;
+  const topOz = wallMount ? sd[2] * (2.0 / 16) : 0;
+  const y0 = y + (wallMount ? 3 / 16 : 0);
+  const y1 = y0 + 10 / 16;
+
+  const bx0 = wx + 7 / 16 + baseOx, bx1 = wx + 9 / 16 + baseOx;
+  const bz0 = wz + 7 / 16 + baseOz, bz1 = wz + 9 / 16 + baseOz;
+  const tx0 = wx + 7 / 16 + topOx,  tx1 = wx + 9 / 16 + topOx;
+  const tz0 = wz + 7 / 16 + topOz,  tz1 = wz + 9 / 16 + topOz;
+
+  const B00 = [bx0, y0, bz0], B10 = [bx1, y0, bz0], B11 = [bx1, y0, bz1], B01 = [bx0, y0, bz1];
+  const T00 = [tx0, y1, tz0], T10 = [tx1, y1, tz0], T11 = [tx1, y1, tz1], T01 = [tx0, y1, tz1];
+
+  const du = rect.u1 - rect.u0, dv = rect.v1 - rect.v0;
+  const uA = rect.u0 + du * (7 / 16), uB = rect.u0 + du * (9 / 16);
+  const vBot = rect.v0, vTop = rect.v0 + dv * (10 / 16);
+  const vHead0 = rect.v0 + dv * (8 / 16), vHead1 = rect.v0 + dv * (10 / 16);
+  const vBase0 = rect.v0, vBase1 = rect.v0 + dv * (2 / 16);
+
+  const sideUV = [[uA, vBot], [uB, vBot], [uB, vTop], [uA, vTop]];
+  const topUV  = [[uA, vHead0], [uB, vHead0], [uB, vHead1], [uA, vHead1]];
+  const botUV  = [[uA, vBase0], [uB, vBase0], [uB, vBase1], [uA, vBase1]];
+
+  // 4 yan yüz + üst alev kapağı + alt taban
+  pushQuad(bucket, B01, B11, T11, T01, [0, 0, 1], sideUV, 1, 1, 1);
+  pushQuad(bucket, B10, B00, T00, T10, [0, 0, -1], sideUV, 1, 1, 1);
+  pushQuad(bucket, B11, B10, T10, T11, [1, 0, 0], sideUV, 1, 1, 1);
+  pushQuad(bucket, B00, B01, T01, T00, [-1, 0, 0], sideUV, 1, 1, 1);
+  pushQuad(bucket, T01, T11, T10, T00, [0, 1, 0], topUV, 1, 1, 1);
+  if (wallMount) {
+    pushQuad(bucket, B00, B10, B11, B01, [0, -1, 0], botUV, 0.85, 0.85, 0.85);
+  }
+}
+
+// MC 1.21.1 Kapı: 3/16 kalınlık, doğru CCW sarım, z-fighting'siz taban, doğru üst/kenar UV
+const DOOR_N = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]];
+function addDoor(bucket, wx, y, wz, rect, face, open, hinge, isTop, isBottom, belowOpaque, light) {
+  const n = DOOR_N[face & 3] || DOOR_N[0];
+  const t = [-n[2], 0, n[0]];
+  const shadeMain = Math.abs(n[0]) > 0 ? 0.82 : 0.74;
+  const shadeEdge = Math.abs(n[0]) > 0 ? 0.74 : 0.82;
+  const hh = 1.5 / 16; // toplam 3/16 kalınlık
+  const du = (rect.u1 - rect.u0) * (3 / 16);
+  const dv = (rect.v1 - rect.v0) * (3 / 16);
+  const yBot = isBottom && !belowOpaque ? y + 0.002 : y;
+
+  let C00, C10, C11, C01, T00, T10, T11, T01, nFront, nSide;
+  if (!open) {
+    const cx = wx + 0.5, cz = wz + 0.5;
+    C00 = [cx - t[0] * 0.5 - n[0] * hh, yBot, cz - t[2] * 0.5 - n[2] * hh];
+    C10 = [cx + t[0] * 0.5 - n[0] * hh, yBot, cz + t[2] * 0.5 - n[2] * hh];
+    C11 = [cx + t[0] * 0.5 + n[0] * hh, yBot, cz + t[2] * 0.5 + n[2] * hh];
+    C01 = [cx - t[0] * 0.5 + n[0] * hh, yBot, cz - t[2] * 0.5 + n[2] * hh];
+    nFront = n;
+    nSide = t;
+  } else {
+    const hs = hinge < 0 ? -1 : 1;
+    const hx = wx + 0.5 + t[0] * (0.5 - hh) * hs;
+    const hz = wz + 0.5 + t[2] * (0.5 - hh) * hs;
+    const dx = -n[0], dz = -n[2];
+    C00 = [hx - t[0] * hh, yBot, hz - t[2] * hh];
+    C01 = [hx + t[0] * hh, yBot, hz + t[2] * hh];
+    C11 = [hx + dx + t[0] * hh, yBot, hz + dz + t[2] * hh];
+    C10 = [hx + dx - t[0] * hh, yBot, hz + dz - t[2] * hh];
+    nFront = t;
+    nSide = [dx, 0, dz];
+  }
+  T00 = [C00[0], y + 1, C00[2]];
+  T10 = [C10[0], y + 1, C10[2]];
+  T11 = [C11[0], y + 1, C11[2]];
+  T01 = [C01[0], y + 1, C01[2]];
+
+  const sM = shadeMain * light;
+  const sE = shadeEdge * light;
+
+  // Ön yüz (+nFront)
+  pushQuad(bucket, C01, C11, T11, T01, nFront,
+    [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]], sM, sM, sM);
+  // Arka yüz (-nFront)
+  pushQuad(bucket, C10, C00, T00, T10, [-nFront[0], 0, -nFront[2]],
+    [[rect.u1, rect.v0], [rect.u0, rect.v0], [rect.u0, rect.v1], [rect.u1, rect.v1]], sM, sM, sM);
+  // Sol kenar (-nSide)
+  pushQuad(bucket, C00, C01, T01, T00, [-nSide[0], 0, -nSide[2]],
+    [[rect.u0, rect.v0], [rect.u0 + du, rect.v0], [rect.u0 + du, rect.v1], [rect.u0, rect.v1]], sE, sE, sE);
+  // Sağ kenar (+nSide)
+  pushQuad(bucket, C11, C10, T10, T11, nSide,
+    [[rect.u1 - du, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u1 - du, rect.v1]], sE, sE, sE);
+  // Üst kapak (+y) — sadece üst yarı (id 26), dokunun ÜST şeridinden (v1-dv..v1)
+  if (isTop) {
+    const sT = 1.0 * light;
+    pushQuad(bucket, T00, T01, T11, T10, [0, 1, 0],
+      [[rect.u0, rect.v1 - dv], [rect.u0, rect.v1], [rect.u1, rect.v1], [rect.u1, rect.v1 - dv]], sT, sT, sT);
+  }
+  // Alt kapak (-y) — sadece alt yarıda ve altta opak blok yoksa (z-fighting önlenir)
+  if (isBottom && !belowOpaque) {
+    const sB = 0.5 * light;
+    pushQuad(bucket, C01, C00, C10, C11, [0, -1, 0],
+      [[rect.u0, rect.v0], [rect.u0, rect.v0 + dv], [rect.u1, rect.v0 + dv], [rect.u1, rect.v0]], sB, sB, sB);
+  }
+}
+
+// MC 1.21.1 3D Sandık: 14/16 x 14/16 x 14/16 (çift sandıkta bitişik kenar dikişsiz birleşir) + 3D kilit
+function addChest(bucket, wx, y, wz, uvMap, st, light) {
+  const face = st ? (st.face & 3) : 0; // 0:+z, 1:-z, 2:+x, 3:-x
+  const dbl = st ? (st.dbl | 0) : 0;   // 0 tek, 1 sol yarı (viewer's left), 2 sağ yarı (viewer's right)
+  const cc = chestCode(st);
+  const pad = 1 / 16;
+
+  // Bitişik kenarın (seam) yönü:
+  // face 0 (+z): sol(-X) dbl=1, sağ(+X) dbl=2 -> dbl=1'in +X kenarı seam, dbl=2'nin -X kenarı seam
+  // face 1 (-z): sol(+X) dbl=1, sağ(-X) dbl=2 -> dbl=1'in -X kenarı seam, dbl=2'nin +X kenarı seam
+  // face 2 (+x): sol(+Z) dbl=1, sağ(-Z) dbl=2 -> dbl=1'in -Z kenarı seam, dbl=2'nin +Z kenarı seam
+  // face 3 (-x): sol(-Z) dbl=1, sağ(+Z) dbl=2 -> dbl=1'in +Z kenarı seam, dbl=2'nin -Z kenarı seam
+  let skipDir = null;
+  if (dbl === 1) skipDir = ['px', 'nx', 'nz', 'pz'][face];
+  else if (dbl === 2) skipDir = ['nx', 'px', 'pz', 'nz'][face];
+
+  const x0 = wx + (skipDir === 'nx' ? 0 : pad);
+  const x1 = wx + (skipDir === 'px' ? 1 : 1 - pad);
+  const z0 = wz + (skipDir === 'nz' ? 0 : pad);
+  const z1 = wz + (skipDir === 'pz' ? 1 : 1 - pad);
+  const y0 = y;
+  const y1 = y + 14 / 16;
+
+  const boxFaces = [
+    { dir: 'px', n: [1, 0, 0],  shade: 0.8, p: [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]] },
+    { dir: 'nx', n: [-1, 0, 0], shade: 0.8, p: [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]] },
+    { dir: 'py', n: [0, 1, 0],  shade: 1.0, p: [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]] },
+    { dir: 'ny', n: [0, -1, 0], shade: 0.5, p: [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]] },
+    { dir: 'pz', n: [0, 0, 1],  shade: 0.7, p: [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]] },
+    { dir: 'nz', n: [0, 0, -1], shade: 0.7, p: [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]] },
+  ];
+
+  // Üst/alt yüz UV rotasyonu: çift sandıkta topL/topR dikişsiz birleşsin diye face'e göre döndürülür.
+  const TOP_ROT = [0, 2, 1, 3][face]; // 0:+z, 1:-z (180°), 2:+x (90°), 3:-x (270°)
+  for (const f of boxFaces) {
+    if (f.dir === skipDir) continue;
+    const tex = faceTextureName(27, f.dir, 0, cc);
+    const rect = uvMap[tex] || uvMap['chest_side'] || uvMap['stone'];
+    const uvs = [];
+    for (let i = 0; i < 4; i++) {
+      const idx = (f.dir === 'py' || f.dir === 'ny') ? (i + TOP_ROT) & 3 : i;
+      const [fu, fv] = FACE_UV[idx];
+      uvs.push([rect.u0 + (rect.u1 - rect.u0) * fu, rect.v0 + (rect.v1 - rect.v0) * fv]);
+    }
+    const s = f.shade * light;
+    pushQuad(bucket, f.p[0], f.p[1], f.p[2], f.p[3], f.n, uvs, s, s, s);
+  }
+
+  // 3D Demir Kilit (2/16 x 4/16 x 1/16): tek sandıkta ortada, çift sandıkta birleşim yerinin tam ortasında
+  const lRect = uvMap['chest_latch'] || uvMap['iron_block'] || uvMap['stone'];
+  const lUV = [[lRect.u0, lRect.v0], [lRect.u1, lRect.v0], [lRect.u1, lRect.v1], [lRect.u0, lRect.v1]];
+  const ly0 = y + 7 / 16, ly1 = y + 11 / 16;
+  const lt = 1 / 16;
+  // Çift sandıkta kilit yarım yarım her iki bloğun seam kenarında birleşir (toplam 2/16 genişlik)
+  let lx0, lx1, lz0, lz1;
+  if (face === 0) { // +z ön
+    lz0 = z1; lz1 = z1 + lt;
+    if (dbl === 0) { lx0 = wx + 7 / 16; lx1 = wx + 9 / 16; }
+    else if (dbl === 1) { lx0 = wx + 15 / 16; lx1 = wx + 1; }
+    else { lx0 = wx; lx1 = wx + 1 / 16; }
+  } else if (face === 1) { // -z ön
+    lz0 = z0 - lt; lz1 = z0;
+    if (dbl === 0) { lx0 = wx + 7 / 16; lx1 = wx + 9 / 16; }
+    else if (dbl === 1) { lx0 = wx; lx1 = wx + 1 / 16; }
+    else { lx0 = wx + 15 / 16; lx1 = wx + 1; }
+  } else if (face === 2) { // +x ön
+    lx0 = x1; lx1 = x1 + lt;
+    if (dbl === 0) { lz0 = wz + 7 / 16; lz1 = wz + 9 / 16; }
+    else if (dbl === 1) { lz0 = wz; lz1 = wz + 1 / 16; }
+    else { lz0 = wz + 15 / 16; lz1 = wz + 1; }
+  } else { // -x ön
+    lx0 = x0 - lt; lx1 = x0;
+    if (dbl === 0) { lz0 = wz + 7 / 16; lz1 = wz + 9 / 16; }
+    else if (dbl === 1) { lz0 = wz + 15 / 16; lz1 = wz + 1; }
+    else { lz0 = wz; lz1 = wz + 1 / 16; }
+  }
+  const ls = 0.9 * light;
+  pushQuad(bucket, [lx0,ly0,lz1],[lx1,ly0,lz1],[lx1,ly1,lz1],[lx0,ly1,lz1], [0,0,1], lUV, ls, ls, ls);
+  pushQuad(bucket, [lx1,ly0,lz0],[lx0,ly0,lz0],[lx0,ly1,lz0],[lx1,ly1,lz0], [0,0,-1], lUV, ls, ls, ls);
+  pushQuad(bucket, [lx1,ly0,lz1],[lx1,ly0,lz0],[lx1,ly1,lz0],[lx1,ly1,lz1], [1,0,0], lUV, ls, ls, ls);
+  pushQuad(bucket, [lx0,ly0,lz0],[lx0,ly0,lz1],[lx0,ly1,lz1],[lx0,ly1,lz0], [-1,0,0], lUV, ls, ls, ls);
+  pushQuad(bucket, [lx0,ly1,lz1],[lx1,ly1,lz1],[lx1,ly1,lz0],[lx0,ly1,lz0], [0,1,0], lUV, light, light, light);
+  pushQuad(bucket, [lx0,ly0,lz0],[lx1,ly0,lz0],[lx1,ly0,lz1],[lx0,ly0,lz1], [0,-1,0], lUV, 0.5*light, 0.5*light, 0.5*light);
+}
+
+export function buildChunkGeometry(
+  blocks, cx, cz, getBlockGlobal, uvMap, MIN_Y, WORLD_HEIGHT,
+  getTorch, getFurnace, getDoor, getChest, getTorchList
+) {
+  const op = { pos: [], nor: [], uv: [], col: [], idx: [] };
+  const tr = { pos: [], nor: [], uv: [], col: [], idx: [] };
+  const em = { pos: [], nor: [], uv: [], col: [], idx: [] };
+
+  // Gökyüzü tıkanması tamponu (yeniden kullanılır — GC yok)
+  const colBlocked = getColBlockedBuffer(WORLD_HEIGHT);
+  for (let lz = 0; lz < 16; lz++) {
+    for (let lx = 0; lx < 16; lx++) {
+      let shade = 1.0;
+      const colOff = (lz * 16 + lx) * WORLD_HEIGHT;
+      for (let yi = WORLD_HEIGHT - 1; yi >= 0; yi--) {
+        colBlocked[colOff + yi] = shade;
+        if (isOpaqueFast(blocks[yi * 256 + lz * 16 + lx])) {
+          shade = shade * 0.55;
+          if (shade < 0.24) shade = 0.24;
+        }
+      }
+    }
+  }
+
+  const torchList = (typeof getTorchList === 'function') ? (getTorchList(cx, cz) || []) : (Array.isArray(getTorchList) ? getTorchList : []);
+  const hasTorches = torchList.length > 0;
+  function torchLightAt(wx, y, wz) {
+    if (!hasTorches) return 0;
+    let best = 0;
+    for (let i = 0; i < torchList.length; i++) {
+      const t = torchList[i];
+      const d = Math.abs(t[0] - wx) + Math.abs(t[1] - y) + Math.abs(t[2] - wz);
+      const lvl = t[3] === 15 ? 15 : 14;
+      const l = lvl - d;
+      if (l > best) best = l;
+    }
+    if (best <= 0) return 0;
+    return Math.pow(best / 15, 2.3);
+  }
+
+  const baseWX = cx * 16, baseWZ = cz * 16;
+  const maxY = MIN_Y + WORLD_HEIGHT - 1;
+
+  for (let yi = 0; yi < WORLD_HEIGHT; yi++) {
+    const y = MIN_Y + yi;
+    const yBase = yi * 256;
+    for (let lz = 0; lz < 16; lz++) {
+      const wz = baseWZ + lz;
+      const zBase = yBase + lz * 16;
+      for (let lx = 0; lx < 16; lx++) {
+        const id = blocks[zBase + lx];
+        if (!id || id === 86) continue;
+        const b = BLOCKS[id];
+        if (!b) continue;
+
+        // Meşale: her zaman çiz (3D prizma)
+        if (id === 21) {
+          const wx = baseWX + lx;
+          const rect = uvMap['torch'] || uvMap['stone'];
+          addTorch(em, wx, y, wz, rect, getTorch ? getTorch(wx, y, wz) : 0);
+          continue;
+        }
+
+        // Kapı: 3D ince panel (alt/üst yarı)
+        if (id === 25 || id === 26) {
+          const wx = baseWX + lx;
+          const by = id === 25 ? y : y - 1;
+          const st = getDoor ? getDoor(wx, by, wz) : null;
+          const face = (st && st.face | 0) || 0;
+          const open = !!(st && st.open);
+          const hinge = (st && st.hinge) || 1;
+          const rect = uvMap[b.all] || uvMap['stone'];
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          const belowId = yi > 0 ? blocks[(yi - 1) * 256 + lz * 16 + lx] : 10;
+          addDoor(op, wx, y, wz, rect, face, open, hinge, id === 26, id === 25, isOpaqueFast(belowId), faceLight);
+          continue;
+        }
+
+        // Sandık: 14/16 3D sandık + dikişsiz çift sandık + 3D kilit
+        if (id === 27) {
+          const wx = baseWX + lx;
+          const st = getChest ? getChest(wx, y, wz) : null;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addChest(op, wx, y, wz, uvMap, st, faceLight);
+          continue;
+        }
+
+        // Standart bloklar: su/lav/cam saydam (tr), yapraklar dahil diğerleri opak/cutout (op)
+        const isTrans = b.sivi === true || id === 9;
+        const isSaydam = b.saydam === true;
+        const isCutout = b.cutout === true;
+        const bucket = isTrans ? tr : op;
+
+        // Performans: ışık hesabını sadece en az 1 yüzü görünür bloklarda yap!
+        let faceLight = -1;
+        const wx = baseWX + lx;
+
+        for (let fi = 0; fi < 6; fi++) {
+          const f = FACES[fi];
+          const nx2 = lx + f.n[0], ny2 = y + f.n[1], nz2 = lz + f.n[2];
+          let nid;
+          if (ny2 < MIN_Y || ny2 > maxY) nid = 0;
+          else if (nx2 >= 0 && nx2 < 16 && nz2 >= 0 && nz2 < 16) nid = blocks[(ny2 - MIN_Y) * 256 + nz2 * 16 + nx2];
+          else nid = getBlockGlobal(baseWX + nx2, ny2, baseWZ + nz2);
+
+          if (isOpaqueFast(nid)) continue;
+          // Cam-cam ve su-su iç yüzü gizlenir; yaprak-yaprak (cutout) MC Fancy gibi çizilir!
+          if (nid === id && isSaydam && !isCutout) continue;
+
+          if (faceLight < 0) {
+            const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+            const tf = torchLightAt(wx, y, wz);
+            faceLight = Math.max(blocked, tf * 0.97 + 0.03);
+          }
+
+          const ff = (id === 22 || id === 24) && getFurnace ? (getFurnace(wx, y, wz) || 0) : 0;
+          const tex = faceTextureName(id, f.dir, ff, 0);
+          const rect = uvMap[tex] || uvMap['stone'];
+          const tint = TINTS[tex] || WHITE;
+          const cr = tint[0] * f.shade * faceLight;
+          const cg = tint[1] * f.shade * faceLight;
+          const cb = tint[2] * f.shade * faceLight;
+
+          const base = bucket.pos.length / 3;
+          for (let i = 0; i < 4; i++) {
+            const c = f.corners[i];
+            bucket.pos.push(wx + c[0], y + c[1], wz + c[2]);
+            bucket.nor.push(f.n[0], f.n[1], f.n[2]);
+            const [fu, fv] = FACE_UV[i];
+            bucket.uv.push(
+              rect.u0 + (rect.u1 - rect.u0) * fu,
+              rect.v0 + (rect.v1 - rect.v0) * fv
+            );
+            bucket.col.push(cr, cg, cb);
+          }
+          bucket.idx.push(base, base + 1, base + 2, base + 2, base + 3, base);
+        }
+      }
+    }
+  }
+  return { op, tr, em };
+}

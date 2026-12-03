@@ -1,8 +1,13 @@
 import { CHUNK_SIZE, WORLD_HEIGHT, MIN_Y, MAX_Y, UNLOAD_DISTANCE } from '../core/config.js';
-// Dünya yükleme hızı artık oyun ayarı (chunkSpeedFlush: sakin/dengeli/hizli) — config sabiti değil, pencere ayarı
-function getGenBudget() { try { const v = window.gameSettings?.chunkLoad; return v === 'hizli' ? 4 : v === 'sakin' ? 1 : 2; } catch { return 2; } }
-function getMeshBudget() { try { const v = window.gameSettings?.chunkLoad; return v === 'hizli' ? 6 : v === 'sakin' ? 1 : 3; } catch { return 3; } }
-// Render distance: ayarlar panelinden dinamik okunur (varsayılan config'deki değer)
+import { generateChunk, generateFlatChunk } from './worldgen.js';
+import { buildChunkGeometry, bucketToMesh } from './mesher.js';
+import { dbChunks } from '../core/idb.js';
+
+// ChunkManager: Web Worker havuzlu sonsuz streaming, zaman bütçeli GPU yükleme,
+// LRU unload, kirli chunk persist ve anlık blok düzenleme remesh'i.
+
+function getGenBudget() { try { const v = window.gameSettings?.chunkLoad; return v === 'hizli' ? 6 : v === 'sakin' ? 2 : 4; } catch { return 4; } }
+function getMeshBudget() { try { const v = window.gameSettings?.chunkLoad; return v === 'hizli' ? 8 : v === 'sakin' ? 2 : 4; } catch { return 4; } }
 function getRenderDistance() {
   try {
     const gs = window && window.gameSettings;
@@ -10,14 +15,36 @@ function getRenderDistance() {
   } catch {}
   return 5;
 }
-import { generateChunk, generateFlatChunk } from './worldgen.js';
-import { buildChunkGeometry, bucketToMesh } from './mesher.js';
-import { dbChunks } from '../core/idb.js';
-
-// ChunkManager: sonsuz streaming, LRU unload, kirli chunk persist, komşu remesh.
-// blocks: Map<key, {cx,cz,blocks:Uint8Array,dirty,meshOp,meshTr}>
 
 const key = (cx, cz) => cx + ',' + cz;
+
+// Komşu chunk'ın yalnızca 1 blok kalınlığındaki sınır dilimini çıkarır (6 KB, 16x daha az IPC)
+function extractEdgeSlice(blocks, edge) {
+  if (!blocks) return null;
+  const out = new Uint8Array(16 * WORLD_HEIGHT);
+  if (edge === 'nx') { // komşunun x=0 sütunu (+X komşumuz)
+    for (let yi = 0; yi < WORLD_HEIGHT; yi++) {
+      const yb = yi * 256, ob = yi * 16;
+      for (let lz = 0; lz < 16; lz++) out[ob + lz] = blocks[yb + lz * 16];
+    }
+  } else if (edge === 'px') { // komşunun x=15 sütunu (-X komşumuz)
+    for (let yi = 0; yi < WORLD_HEIGHT; yi++) {
+      const yb = yi * 256, ob = yi * 16;
+      for (let lz = 0; lz < 16; lz++) out[ob + lz] = blocks[yb + lz * 16 + 15];
+    }
+  } else if (edge === 'nz') { // komşunun z=0 satırı (+Z komşumuz)
+    for (let yi = 0; yi < WORLD_HEIGHT; yi++) {
+      const yb = yi * 256, ob = yi * 16;
+      for (let lx = 0; lx < 16; lx++) out[ob + lx] = blocks[yb + lx];
+    }
+  } else if (edge === 'pz') { // komşunun z=15 satırı (-Z komşumuz)
+    for (let yi = 0; yi < WORLD_HEIGHT; yi++) {
+      const yb = yi * 256 + 15 * 16, ob = yi * 16;
+      for (let lx = 0; lx < 16; lx++) out[ob + lx] = blocks[yb + lx];
+    }
+  }
+  return out;
+}
 
 export class ChunkManager {
   constructor(scene, atlas, worldId, seedStr, seedNum, materials, worldType = 'default') {
@@ -26,31 +53,126 @@ export class ChunkManager {
     this.worldId = worldId;
     this.seedStr = seedStr;
     this.seedNum = seedNum;
-    this.materials = materials; // {opaque, transparent}
+    this.materials = materials; // {opaque, transparent, emissive}
     this.worldType = worldType === 'flat' ? 'flat' : 'default';
     this.chunks = new Map();
     this.genQueue = [];
+    this.genInFlight = new Set();
     this.meshQueue = new Set();
-    this.saveQueue = new Map(); // key -> {cx,cz,blocks snapshot} (karede max 1 yazım)
-    this.meshBuilt = 0; // gölge tazeleme takibi için
+    this.urgentMeshQueue = new Set(); // oyuncu blok kırma/koyma: anında ana thread remesh
+    this.meshInFlight = new Set();
+    this.uploadQueue = [];            // Worker'dan gelen hazır geometri tamponları
+    this.saveQueue = new Map();       // key -> {cx,cz,blocks snapshot}
+    this.meshBuilt = 0;
     this.lastCenter = [Infinity, Infinity];
-    // main.js: chunk yükleme/çıkarma bildirimleri (ışık kaynağı registrisi)
     this.onChunkLoaded = null;
     this.onChunkUnloaded = null;
+
+    // Web Worker havuzu (2..4 worker, destek yoksa otomatik senkron fallback)
+    this.workers = [];
+    this.workerIdx = 0;
+    this.reqId = 1;
+    this._pendingGen = new Map(); // reqId -> {k, resolve}
+    this._initWorkers();
+  }
+
+  _initWorkers() {
+    try {
+      const count = Math.min(4, Math.max(2, ((navigator && navigator.hardwareConcurrency) || 4) - 1));
+      const url = new URL('./chunk.worker.js', import.meta.url);
+      for (let i = 0; i < count; i++) {
+        const w = new Worker(url, { type: 'module' });
+        w.onmessage = (e) => this._onWorkerMessage(e.data);
+        w.onerror = () => { /* worker hatasında fallback'e düş */ this._disableWorkers(); };
+        w.postMessage({ type: 'init', uvMap: this.atlas.uvMap });
+        this.workers.push(w);
+      }
+    } catch {
+      this._disableWorkers();
+    }
+  }
+
+  _disableWorkers() {
+    for (const w of this.workers) { try { w.terminate(); } catch {} }
+    this.workers = [];
+    this.genInFlight.clear();
+    this.meshInFlight.clear();
+  }
+
+  dispose() {
+    this._disableWorkers();
+    for (const c of this.chunks.values()) {
+      if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); }
+      if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); }
+      if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); }
+    }
+    this.chunks.clear();
+    this.uploadQueue.length = 0;
+  }
+
+  _nextWorker() {
+    const w = this.workers[this.workerIdx % this.workers.length];
+    this.workerIdx++;
+    return w;
+  }
+
+  _onWorkerMessage(msg) {
+    if (!msg) return;
+    if (msg.type === 'genDone') {
+      const { reqId, cx, cz, blocks } = msg;
+      const k = key(cx, cz);
+      this.genInFlight.delete(k);
+      const pending = this._pendingGen.get(reqId);
+      if (pending) this._pendingGen.delete(reqId);
+      // Hâlâ istenen menzil içindeyse chunk'ı ekle
+      const rd = getRenderDistance();
+      const unloadDist = Math.max(UNLOAD_DISTANCE, rd + 2);
+      if (Math.max(Math.abs(cx - this.lastCenter[0]), Math.abs(cz - this.lastCenter[1])) > unloadDist && !pending) {
+        return;
+      }
+      const c = this._registerChunk(cx, cz, blocks, false);
+      if (pending) pending.resolve(c);
+      return;
+    }
+
+    if (msg.type === 'meshDone') {
+      const { cx, cz, version, op, tr, em } = msg;
+      const k = key(cx, cz);
+      this.meshInFlight.delete(k);
+      const c = this.chunks.get(k);
+      if (!c || c.meshVersion !== version) return; // eski veya unload edilmiş
+      this.uploadQueue.push({ k, c, version, op, tr, em });
+    }
+  }
+
+  _registerChunk(cx, cz, blocks, fromSave) {
+    const k = key(cx, cz);
+    if (this.chunks.has(k)) return this.chunks.get(k);
+    const c = { cx, cz, blocks, dirty: false, meshOp: null, meshTr: null, meshEm: null, meshVersion: 1, hasMeshed: false };
+    this.chunks.set(k, c);
+    this.meshQueue.add(k);
+    try { this.onChunkLoaded?.(c); } catch {}
+    // Sadece daha önce mesh'lenmiş komşuların sınırını yenile (henüz mesh'lenmemiş olanlar zaten güncel komşuyu görecek)
+    for (const [nx, nz] of [[cx - 1, cz], [cx + 1, cz], [cx, cz - 1], [cx, cz + 1]]) {
+      const nc = this.chunks.get(key(nx, nz));
+      if (nc && nc.hasMeshed) {
+        nc.meshVersion++;
+        this.meshQueue.add(key(nx, nz));
+      }
+    }
+    return c;
   }
 
   getBlock(x, y, z) {
-    if (y < MIN_Y) return 10; // altı bedrock say
+    if (y < MIN_Y) return 10;
     if (y > MAX_Y) return 0;
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const c = this.chunks.get(key(cx, cz));
-    if (!c) return 0; // yüklenmemiş komşu hava sayılır (mesh düzeltilir)
+    if (!c) return 0;
     const lx = x - cx * 16, lz = z - cz * 16;
     return c.blocks[(y - MIN_Y) * 256 + lz * 16 + lx];
   }
 
-  // Yüklenmemiş chunk'ta null döner (0=hava ile karışmaz).
-  // Drop fiziği gibi "bilinmeyende güvenli dur" gereken yerler için.
   getBlockOrUnknown(x, y, z) {
     if (y < MIN_Y) return 10;
     if (y > MAX_Y) return 0;
@@ -69,19 +191,22 @@ export class ChunkManager {
     const lx = x - cx * 16, lz = z - cz * 16;
     c.blocks[(y - MIN_Y) * 256 + lz * 16 + lx] = id;
     c.dirty = true;
-    this.enqueueMesh(cx, cz);
-    // sınırda ise komşuyu da yenile
-    if (lx === 0) this.enqueueMesh(cx - 1, cz);
-    if (lx === 15) this.enqueueMesh(cx + 1, cz);
-    if (lz === 0) this.enqueueMesh(cx, cz - 1);
-    if (lz === 15) this.enqueueMesh(cx, cz + 1);
-    // fizik kancası (kum/su): main.js bağlar, yoksa sessiz
+    this.enqueueMesh(cx, cz, true);
+    if (lx === 0) this.enqueueMesh(cx - 1, cz, true);
+    if (lx === 15) this.enqueueMesh(cx + 1, cz, true);
+    if (lz === 0) this.enqueueMesh(cx, cz - 1, true);
+    if (lz === 15) this.enqueueMesh(cx, cz + 1, true);
     try { this.onEdit?.(x, y, z, id); } catch {}
     return true;
   }
 
-  enqueueMesh(cx, cz) {
-    if (this.chunks.has(key(cx, cz))) this.meshQueue.add(key(cx, cz));
+  enqueueMesh(cx, cz, urgent = false) {
+    const k = key(cx, cz);
+    const c = this.chunks.get(k);
+    if (!c) return;
+    c.meshVersion++;
+    if (urgent) this.urgentMeshQueue.add(k);
+    else this.meshQueue.add(k);
   }
 
   async ensureChunk(cx, cz) {
@@ -91,47 +216,160 @@ export class ChunkManager {
     try {
       const saved = await dbChunks.get(this.worldId, cx, cz);
       if (saved?.blocks && saved.blocks.length === 16 * WORLD_HEIGHT * 16) {
-        const c = { cx, cz, blocks: new Uint8Array(saved.blocks), dirty: false, meshOp: null, meshTr: null };
-        this.chunks.set(k, c);
-        this.meshQueue.add(k);
-        try { this.onChunkLoaded?.(c); } catch {}
-        this.enqueueMesh(cx - 1, cz); this.enqueueMesh(cx + 1, cz);
-        this.enqueueMesh(cx, cz - 1); this.enqueueMesh(cx, cz + 1);
-        return c;
+        return this._registerChunk(cx, cz, new Uint8Array(saved.blocks), true);
       }
     } catch { /* DB yoksa üret */ }
-    // 2. Üret (dünya tipine göre: Varsayılan voksel arazi / Düz superflat)
+    // 2. Worker ile veya senkron üret
+    if (this.workers.length > 0) {
+      return new Promise((resolve) => {
+        const reqId = this.reqId++;
+        this.genInFlight.add(k);
+        this._pendingGen.set(reqId, { k, resolve });
+        this._nextWorker().postMessage({
+          type: 'gen', reqId, cx, cz,
+          seedStr: this.seedStr, seedNum: this.seedNum, worldType: this.worldType,
+        });
+      });
+    }
     const blocks = this.worldType === 'flat'
       ? generateFlatChunk(cx, cz, this.seedStr, this.seedNum)
       : generateChunk(cx, cz, this.seedStr, this.seedNum);
-    const c = { cx, cz, blocks, dirty: false, meshOp: null, meshTr: null };
-    this.chunks.set(k, c);
-    this.meshQueue.add(k);
-    try { this.onChunkLoaded?.(c); } catch {}
-    // Komşu chunk'ların sınır yüzlerini düzelt (önce hava sanılmıştı)
-    this.enqueueMesh(cx - 1, cz); this.enqueueMesh(cx + 1, cz);
-    this.enqueueMesh(cx, cz - 1); this.enqueueMesh(cx, cz + 1);
-    return c;
+    return this._registerChunk(cx, cz, blocks, false);
+  }
+
+  _dispatchGen(cx, cz) {
+    const k = key(cx, cz);
+    if (this.chunks.has(k) || this.genInFlight.has(k)) return;
+    this.genInFlight.add(k);
+    // Önce DB kontrol et (async), yoksa worker'a gönder
+    dbChunks.get(this.worldId, cx, cz).then((saved) => {
+      if (this.chunks.has(k)) { this.genInFlight.delete(k); return; }
+      if (saved?.blocks && saved.blocks.length === 16 * WORLD_HEIGHT * 16) {
+        this.genInFlight.delete(k);
+        this._registerChunk(cx, cz, new Uint8Array(saved.blocks), true);
+        return;
+      }
+      if (this.workers.length > 0) {
+        const reqId = this.reqId++;
+        this._nextWorker().postMessage({
+          type: 'gen', reqId, cx, cz,
+          seedStr: this.seedStr, seedNum: this.seedNum, worldType: this.worldType,
+        });
+      } else {
+        this.genInFlight.delete(k);
+        const blocks = this.worldType === 'flat'
+          ? generateFlatChunk(cx, cz, this.seedStr, this.seedNum)
+          : generateChunk(cx, cz, this.seedStr, this.seedNum);
+        this._registerChunk(cx, cz, blocks, false);
+      }
+    }).catch(() => {
+      this.genInFlight.delete(k);
+      if (this.chunks.has(k)) return;
+      if (this.workers.length > 0) {
+        this.genInFlight.add(k);
+        const reqId = this.reqId++;
+        this._nextWorker().postMessage({
+          type: 'gen', reqId, cx, cz,
+          seedStr: this.seedStr, seedNum: this.seedNum, worldType: this.worldType,
+        });
+      } else {
+        const blocks = this.worldType === 'flat'
+          ? generateFlatChunk(cx, cz, this.seedStr, this.seedNum)
+          : generateChunk(cx, cz, this.seedStr, this.seedNum);
+        this._registerChunk(cx, cz, blocks, false);
+      }
+    });
+  }
+
+  _dispatchMesh(c) {
+    const k = key(c.cx, c.cz);
+    if (this.workers.length === 0) {
+      this.remesh(c);
+      return;
+    }
+    this.meshInFlight.add(k);
+    const { cx, cz, blocks } = c;
+    const nPx = extractEdgeSlice(this.chunks.get(key(cx + 1, cz))?.blocks, 'nx');
+    const nNx = extractEdgeSlice(this.chunks.get(key(cx - 1, cz))?.blocks, 'px');
+    const nPz = extractEdgeSlice(this.chunks.get(key(cx, cz + 1))?.blocks, 'nz');
+    const nNz = extractEdgeSlice(this.chunks.get(key(cx, cz - 1))?.blocks, 'pz');
+
+    // Bu chunk içindeki özel blokların (meşale, fırın, kapı, sandık) durumunu topla
+    let torches = null, furnaces = null, doors = null, chests = null;
+    const baseWX = cx * 16, baseWZ = cz * 16;
+    for (let i = 0; i < blocks.length; i++) {
+      const id = blocks[i];
+      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27) continue;
+      const y = MIN_Y + Math.floor(i / 256);
+      const lz = Math.floor((i % 256) / 16), lx = i % 16;
+      const wx = baseWX + lx, wz = baseWZ + lz;
+      const ck = wx + ',' + y + ',' + wz;
+      if (id === 21 && this.torchFacing) {
+        if (!torches) torches = {};
+        torches[ck] = this.torchFacing(wx, y, wz) || 0;
+      } else if ((id === 22 || id === 24) && this.furnaceFacing) {
+        if (!furnaces) furnaces = {};
+        furnaces[ck] = this.furnaceFacing(wx, y, wz) || 0;
+      } else if ((id === 25 || id === 26) && this.doorState) {
+        const by = id === 25 ? y : y - 1;
+        const dk = wx + ',' + by + ',' + wz;
+        if (!doors) doors = {};
+        if (!doors[dk]) doors[dk] = this.doorState(wx, by, wz) || null;
+      } else if (id === 27 && this.chestState) {
+        if (!chests) chests = {};
+        chests[ck] = this.chestState(wx, y, wz) || null;
+      }
+    }
+
+    const torchList = typeof this.torchListFn === 'function' ? (this.torchListFn(cx, cz) || []) : [];
+    const transfers = [];
+    if (nPx) transfers.push(nPx.buffer);
+    if (nNx) transfers.push(nNx.buffer);
+    if (nPz) transfers.push(nPz.buffer);
+    if (nNz) transfers.push(nNz.buffer);
+
+    this._nextWorker().postMessage({
+      type: 'mesh',
+      reqId: this.reqId++,
+      cx, cz, version: c.meshVersion,
+      blocks, // structured clone (ana thread'deki blocks korunur)
+      nPx, nNx, nPz, nNz,
+      torches, furnaces, doors, chests, torchList,
+    }, transfers);
+  }
+
+  _applyMeshBuckets(c, op, tr, em) {
+    if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); c.meshOp = null; }
+    if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); c.meshTr = null; }
+    if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); c.meshEm = null; }
+    c.meshOp = bucketToMesh(op, this.materials.opaque, true);
+    c.meshTr = bucketToMesh(tr, this.materials.transparent, false);
+    c.meshEm = bucketToMesh(em, this.materials.emissive, false);
+    c.hasMeshed = true;
+    this.meshBuilt++;
+    if (c.meshOp) this.scene.add(c.meshOp);
+    if (c.meshTr) this.scene.add(c.meshTr);
+    if (c.meshEm) this.scene.add(c.meshEm);
   }
 
   updateStreaming(px, pz) {
     const pcx = Math.floor(px / 16), pcz = Math.floor(pz / 16);
     if (pcx === this.lastCenter[0] && pcz === this.lastCenter[1]) return;
     this.lastCenter = [pcx, pcz];
-    // spiral öncelik
     const want = [];
     const rd = getRenderDistance();
+    const unloadDist = Math.max(UNLOAD_DISTANCE, rd + 2);
     for (let r = 0; r <= rd; r++) {
       for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         want.push([pcx + dx, pcz + dz]);
       }
     }
-    want.sort((a, b) => (Math.abs(a[0]-pcx)+Math.abs(a[1]-pcz)) - (Math.abs(b[0]-pcx)+Math.abs(b[1]-pcz)));
-    this.genQueue = want.filter(([cx, cz]) => !this.chunks.has(key(cx, cz)));
-    // unload (kirli chunk DB'ye anında değil kuyrukla yazılır — takılma yapmaz)
+    want.sort((a, b) => (Math.abs(a[0] - pcx) + Math.abs(a[1] - pcz)) - (Math.abs(b[0] - pcx) + Math.abs(b[1] - pcz)));
+    this.genQueue = want.filter(([cx, cz]) => !this.chunks.has(key(cx, cz)) && !this.genInFlight.has(key(cx, cz)));
+
     for (const [k, c] of this.chunks) {
-      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > UNLOAD_DISTANCE) {
+      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > unloadDist) {
         if (c.dirty && !this.saveQueue.has(k)) this.saveQueue.set(k, { cx: c.cx, cz: c.cz, blocks: c.blocks.slice() });
         if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); }
         if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); }
@@ -139,6 +377,7 @@ export class ChunkManager {
         try { this.onChunkUnloaded?.(c); } catch {}
         this.chunks.delete(k);
         this.meshQueue.delete(k);
+        this.urgentMeshQueue.delete(k);
       }
     }
   }
@@ -150,14 +389,12 @@ export class ChunkManager {
     } catch {}
   }
 
-  // Kare başına max 1 DB yazımı (structured-clone ana thread'i kilitlemesin)
   async processSaves(budget = 1) {
     let n = 0;
     for (const [k, s] of [...this.saveQueue]) {
       if (n >= budget) break;
       this.saveQueue.delete(k);
       try {
-        // hâlâ yüklüyse güncel veriyi yaz (sonradan değişmiş olabilir)
         const live = this.chunks.get(k);
         if (live && live.dirty) await this.persistChunk(live);
         else await dbChunks.put(this.worldId, s.cx, s.cz, s.blocks);
@@ -170,25 +407,55 @@ export class ChunkManager {
     for (const [k, c] of this.chunks) {
       if (c.dirty && !this.saveQueue.has(k)) this.saveQueue.set(k, { cx: c.cx, cz: c.cz, blocks: c.blocks.slice() });
     }
-    await this.processSaves(4); // otomatik kayıtta biraz daha agresif
+    await this.processSaves(4);
   }
 
-  async processQueues() {
-    // üretim bütçesi
-    let n = 0;
-    const genBudget = getGenBudget();
-    while (this.genQueue.length && n < genBudget) {
-      const [cx, cz] = this.genQueue.shift();
-      if (!this.chunks.has(key(cx, cz))) { await this.ensureChunk(cx, cz); n++; }
-    }
-    // mesh bütçesi
-    let m = 0;
-    const meshBudget = getMeshBudget();
-    for (const k of [...this.meshQueue]) {
-      if (m >= meshBudget) break;
+  processQueues() {
+    const t0 = performance.now();
+
+    // 1) Acil meshler (oyuncu blok kırdı/koydu): 0 gecikme ile anında ana thread'de güncelle
+    for (const k of [...this.urgentMeshQueue]) {
+      this.urgentMeshQueue.delete(k);
       this.meshQueue.delete(k);
       const c = this.chunks.get(k);
-      if (c) { this.remesh(c); m++; }
+      if (c) this.remesh(c);
+    }
+
+    // 2) Worker'dan tamamlanmış mesh'leri zaman bütçeli (max 3.5 ms/kare) GPU'ya yükle
+    while (this.uploadQueue.length > 0) {
+      const item = this.uploadQueue.shift();
+      if (item.c && this.chunks.get(item.k) === item.c && item.c.meshVersion === item.version) {
+        this._applyMeshBuckets(item.c, item.op, item.tr, item.em);
+      }
+      if (performance.now() - t0 > 3.5) break;
+    }
+
+    // 3) Yeni chunk üretim görevlerini Worker havuzuna dağıt
+    const maxInFlightGen = this.workers.length ? this.workers.length * 2 : getGenBudget();
+    let genDispatched = 0;
+    const genBudget = getGenBudget();
+    while (this.genQueue.length && this.genInFlight.size < maxInFlightGen && genDispatched < genBudget) {
+      const [cx, cz] = this.genQueue.shift();
+      const k = key(cx, cz);
+      if (!this.chunks.has(k) && !this.genInFlight.has(k)) {
+        this._dispatchGen(cx, cz);
+        genDispatched++;
+      }
+    }
+
+    // 4) Bekleyen mesh görevlerini Worker havuzuna dağıt
+    const maxInFlightMesh = this.workers.length ? this.workers.length * 2 : getMeshBudget();
+    let meshDispatched = 0;
+    const meshBudget = getMeshBudget();
+    for (const k of [...this.meshQueue]) {
+      if (this.meshInFlight.size >= maxInFlightMesh || meshDispatched >= meshBudget) break;
+      if (this.meshInFlight.has(k)) continue;
+      this.meshQueue.delete(k);
+      const c = this.chunks.get(k);
+      if (c) {
+        this._dispatchMesh(c);
+        meshDispatched++;
+      }
     }
   }
 
@@ -202,15 +469,6 @@ export class ChunkManager {
       this.chestState || null,
       this.torchListFn || null
     );
-    if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); c.meshOp = null; }
-    if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); c.meshTr = null; }
-    if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); c.meshEm = null; }
-    c.meshOp = bucketToMesh(op, this.materials.opaque, true);
-    c.meshTr = bucketToMesh(tr, this.materials.transparent, false);
-    c.meshEm = bucketToMesh(em, this.materials.emissive, false);
-    this.meshBuilt++;
-    if (c.meshOp) this.scene.add(c.meshOp);
-    if (c.meshTr) this.scene.add(c.meshTr);
-    if (c.meshEm) this.scene.add(c.meshEm);
+    this._applyMeshBuckets(c, op, tr, em);
   }
 }

@@ -77,6 +77,12 @@ export const ITEMS = {
   211: { ad: 'Çiğ Dana', adEn: 'Raw Beef', tex: 'beef', max: 64, food: { hunger: 3, saturation: 1.8 } },
   212: { ad: 'Çiğ Domuz Pirzolası', adEn: 'Raw Porkchop', tex: 'porkchop', max: 64, food: { hunger: 3, saturation: 1.8 } },
   213: { ad: 'Çiğ Tavuk', adEn: 'Raw Chicken', tex: 'chicken', max: 64, food: { hunger: 2, saturation: 1.2 } },
+  // --- Mob Düşürmeleri (MC 1.21.1) ---
+  220: { ad: 'Çürük Et', adEn: 'Rotten Flesh', tex: 'rotten_flesh', max: 64, food: { hunger: 4, saturation: 0.8 } },
+  221: { ad: 'Kemik', adEn: 'Bone', tex: 'bone', max: 64 },
+  222: { ad: 'Ok', adEn: 'Arrow', tex: 'arrow', max: 64 },
+  223: { ad: 'İp', adEn: 'String', tex: 'string', max: 64 },
+  224: { ad: 'Örümcek Gözü', adEn: 'Spider Eye', tex: 'spider_eye', max: 64, food: { hunger: 2, saturation: 3.2 } },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

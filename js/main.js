@@ -23,9 +23,11 @@ import { TNTSim } from './world/tnt.js';
 import { playIgnite, playExplode, playEat } from './core/audio.js';
 import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
+import { MobManager } from './world/mobs.js';
+import { FirstPersonHand } from './world/hand.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
-const BUILD = 'v14';
+const BUILD = 'v15';
 window.__BUILD = BUILD;
 try { console.log('%cThree.js Minecraft ' + BUILD, 'font-weight:bold'); } catch {}
 try { document.getElementById('buildTag').textContent = BUILD; } catch {}
@@ -107,6 +109,8 @@ let atlas = null;
 let matOpaque = null, matTransparent = null, matEmissive = null;
 let effects = null;
 let sky = null;
+let mobMgr = null;
+let fpHand = null;
 const DAY_LENGTH_S = 1200; // tam gün 20 dk (MC gibi), /time ile atlanabilir
 
 // ---- UI durum makinesi: menu (ilk) / pause / overlay / death ----
@@ -921,6 +925,7 @@ function renderHotbar() {
     };
     hotbarEl.appendChild(d);
   });
+  try { fpHand?.setHeldSlot(inventory ? inventory.selectedSlot() : null); } catch {}
 }
 
 // MC 1.21.1: envanterde seçili eşyanın adı kısa süreyle görünür (seçim değişince),
@@ -2066,6 +2071,28 @@ document.addEventListener('mousedown', (e) => {
   if (inventory?.isOpen || chat?.isOpen) return;
   if (craftTable?.isOpen || furnaceUI?.isOpen) return;
   if (e.button === 0) {
+    fpHand?.triggerSwing();
+    // Önce mob vuruş kontrolü (MC 1.21.1 savaş sistemi)
+    if (mobMgr) {
+      camera.getWorldDirection(_rayDirTmp);
+      _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+      const hitMob = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.5);
+      if (hitMob) {
+        const slot = inventory ? inventory.selectedSlot() : null;
+        const itemDef = (slot && slot.kind === 'item') ? ITEMS[slot.id] : null;
+        let dmg = 1;
+        if (itemDef?.tool === 'sword') dmg = [0, 4, 5, 6, 7][itemDef.tier] || 4;
+        else if (itemDef?.tool === 'axe') dmg = [0, 3, 4, 5, 6][itemDef.tier] || 3;
+        else if (itemDef?.tool === 'pickaxe') dmg = [0, 2, 3, 4, 5][itemDef.tier] || 2;
+        else if (itemDef?.tool === 'shovel') dmg = 2;
+        // Düşerken kritik vuruş (%50 ekstra hasar, MC)
+        if (!player.onGround && !player.flying && player.vel.y < -0.5) dmg = Math.round(dmg * 1.5);
+        mobMgr.hitMob(hitMob, dmg, _rayDirTmp, {
+          spawnDrop: (dropSlot, x, y, z) => effects?.spawnDrop(dropSlot, x, y, z),
+        });
+        return;
+      }
+    }
     if (GAMEMODE === 'creative') {
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
@@ -2080,6 +2107,7 @@ document.addEventListener('mousedown', (e) => {
     if (startEating()) { mouseR = false; return; }
     // MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
+    if (r) fpHand?.triggerSwing();
     if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire') { mouseR = false; return; }
     mouseR = true; placeCd = PLACE_INTERVAL;
   } else if (e.button === 1) {
@@ -2121,6 +2149,12 @@ const seedEl = document.getElementById('seedInfo');
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0;
 const perfAcc = { ms: 0, max: 0, n: 0 };
 
+const _skyNightCol = new THREE.Color(0x070b18);
+const _skyDayCol = new THREE.Color(0x87ceeb);
+const _skyCurCol = new THREE.Color();
+const _rayDirTmp = new THREE.Vector3();
+const _rayEyeTmp = new THREE.Vector3();
+
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
@@ -2139,9 +2173,7 @@ function animate() {
 
   if (chunkManager) {
     chunkManager.updateStreaming(player.pos.x, player.pos.z);
-    // Adaptif bütçe: önceki kare yavaşsa (<30fps) bu kare üretim/mesh atlanır.
-    // Oyun davranışı değişmez, sadece takılma anında kuyruk bir kare bekler.
-    if (dt <= 0.034) chunkManager.processQueues();
+    chunkManager.processQueues();
     chunkManager.processSaves(1);
   }
   const targetEye = (player.sneaking && !player.flying) ? (EYE - 0.24) : EYE;
@@ -2173,10 +2205,9 @@ function animate() {
     const ang = ((timeOfDay - 6000) / 24000) * Math.PI * 2; // öğle=0
     const elev = Math.cos(ang); // 1 öğle, -1 gece
     const dayF = Math.max(0, Math.min(1, (elev + 0.25) / 1.25));
-    const night = new THREE.Color(0x070b18), day = new THREE.Color(0x87ceeb);
-    const skyCol = night.clone().lerp(day, dayF);
-    scene.background = skyCol;
-    if (scene.fog) scene.fog.color.copy(skyCol);
+    _skyCurCol.copy(_skyNightCol).lerp(_skyDayCol, dayF);
+    scene.background = _skyCurCol;
+    if (scene.fog) scene.fog.color.copy(_skyCurCol);
     sun.intensity = 0.08 + 1.15 * dayF;
     hemi.intensity = 0.32 + 0.68 * dayF;
     sun.color.setHSL(0.12, 0.5, 0.5 + 0.5 * dayF);
@@ -2188,7 +2219,8 @@ function animate() {
   // ---- su altı (MC gibi: yoğun mavi fog + perde) ----
   {
     const headY = player.pos.y + EYE;
-    const uw = !!chunkManager && getBlock(Math.floor(camera.position.x), Math.floor(headY), Math.floor(camera.position.z)) === 16;
+    const headBid = chunkManager ? getBlock(Math.floor(camera.position.x), Math.floor(headY), Math.floor(camera.position.z)) : 0;
+    const uw = fluidTypeOf(headBid) === FLUID_WATER;
     if (uw !== headUnderwater) {
       headUnderwater = uw;
       document.getElementById('waterOverlay')?.classList.toggle('hidden', !uw);
@@ -2223,8 +2255,9 @@ function animate() {
       scene.fog.far = 14;
       scene.background = WATER_FOG;
     } else {
-      scene.fog.near = RENDER_DISTANCE * 16 * 0.45;
-      scene.fog.far = RENDER_DISTANCE * 16 * 0.95;
+      const rd = (window.gameSettings && typeof window.gameSettings.renderDistance === 'number') ? window.gameSettings.renderDistance : RENDER_DISTANCE;
+      scene.fog.near = rd * 16 * 0.45;
+      scene.fog.far = rd * 16 * 0.95;
     }
   }
   clouds.children.forEach(c => {
@@ -2246,10 +2279,9 @@ function animate() {
   }
 
   if (locked && chunkManager && !player.dead) {
-    const dir = new THREE.Vector3();
-    camera.getWorldDirection(dir);
-    const eye = player.pos.clone(); eye.y += EYE;
-    const hit = raycastVoxel(eye, dir, REACH);
+    camera.getWorldDirection(_rayDirTmp);
+    _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+    const hit = raycastVoxel(_rayEyeTmp, _rayDirTmp, REACH);
     if (hit && !DBG_NOHIGHLIGHT && SHOW_SELECTION) {
       highlight.visible = true;
       if (hit.id === 21) {
@@ -2433,13 +2465,76 @@ function animate() {
     }
   }
 
+  // Gece Mob Sistemi: Zombi, İskelet, Creeper, Örümcek güncellemesi
+  if (chunkManager && mobMgr && !paused) {
+    try {
+      mobMgr.update(simDt, {
+        playerPos: player.pos,
+        timeOfDay,
+        gamemode: GAMEMODE,
+        playerDead: player.dead,
+        getBlock: simGet,
+        isNearLight: (sx, sy, sz) => {
+          for (const k of torchMap.keys()) {
+            const [tx, ty, tz] = k.split(',').map(Number);
+            if (Math.abs(tx - sx) + Math.abs(ty - sy) + Math.abs(tz - sz) < 10) return true;
+          }
+          return false;
+        },
+        damagePlayer: (n, mobType) => {
+          const names = { zombie: 'Zombi', skeleton: 'İskelet', creeper: 'Creeper', spider: 'Örümcek' };
+          damage(n, names[mobType] || mobType);
+        },
+        spawnDrop: (dropSlot, x, y, z) => effects?.spawnDrop(dropSlot, x, y, z),
+        onCreeperExplode: (ex, ey, ez, power) => {
+          try { explosionEffect(ex, ey, ez); } catch {}
+          const r = Math.ceil(power);
+          const cx0 = Math.floor(ex), cy0 = Math.floor(ey), cz0 = Math.floor(ez);
+          for (let dx = -r; dx <= r; dx++) {
+            for (let dy = -r; dy <= r; dy++) {
+              for (let dz = -r; dz <= r; dz++) {
+                if (dx * dx + dy * dy + dz * dz > power * power) continue;
+                const bx = cx0 + dx, by = cy0 + dy, bz = cz0 + dz;
+                const bid = chunkManager.getBlock(bx, by, bz);
+                if (!bid || bid === 10 || bid === 16 || bid === 87 || bid === 98) continue;
+                const blast = BLOCKS[bid]?.blast ?? 1;
+                if (blast < 18) chunkManager.setBlock(bx, by, bz, 0);
+              }
+            }
+          }
+          const d = Math.hypot(player.pos.x - ex, player.pos.y + 0.9 - ey, player.pos.z - ez);
+          if (d < power * 2.2) {
+            const dmg = Math.max(2, Math.round((1 - d / (power * 2.2)) * 18));
+            damage(dmg, 'Creeper');
+          }
+        },
+      });
+    } catch (e) { console.warn('Mob tick hatası:', e); }
+  }
+
+  // Birinci şahıs oyuncu eli & elde tutulan eşya animasyonu
+  if (fpHand) {
+    if (mouseL && locked && !fpHand.swinging && GAMEMODE === 'survival') fpHand.triggerSwing();
+    fpHand.update(dt, {
+      moveSpeed: locked ? Math.hypot(player.vel.x, player.vel.z) : 0,
+      onGround: player.onGround && !player.flying,
+      eating: !!player.eating,
+      sunIntensity: sun.intensity,
+      hemiIntensity: hemi.intensity,
+    });
+  }
+
   renderer.render(scene, camera);
+  if (fpHand && hasStarted && !player.dead) {
+    fpHand.render(renderer);
+  }
 }
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  fpHand?.resize(innerWidth, innerHeight);
 });
 
 // ============ BOOT (hafif: menü anında gelir, ağır iş YOK) ============
@@ -2459,6 +2554,7 @@ function hideLoading() { loadingEl?.classList.add('hidden'); }
 
 function disposeWorld() {
   try { tntSim.clear(); } catch {}
+  try { mobMgr?.clear(); } catch {}
   for (const f of flashLights) { try { scene.remove(f.L); } catch {} }
   flashLights.length = 0;
   if (!chunkManager) return;
@@ -2607,6 +2703,8 @@ async function enterWorld(id) {
     }
     if (!border) border = new WorldBorder(scene);
     if (!sky) sky = new Sky(scene);
+    if (!mobMgr) mobMgr = new MobManager(scene);
+    if (!fpHand) fpHand = new FirstPersonHand(atlas);
     if (torchLights.length === 0) {
       for (let i = 0; i < 5; i++) {
         const L = new THREE.PointLight(0xffb648, 0, 15, 1.8);
@@ -2630,6 +2728,7 @@ async function enterWorld(id) {
         }
       } catch {}
     }
+    if (chunkManager) { try { chunkManager.dispose(); } catch {} }
     chunkManager = new ChunkManager(scene, atlas, WORLD_ID, SEED_STR, SEED_NUM, {
       opaque: matOpaque, transparent: matTransparent, emissive: matEmissive,
     }, WORLD_TYPE);
@@ -2732,6 +2831,15 @@ async function enterWorld(id) {
         seed: () => SEED_STR,
         clearInv: () => { inventory.clear(); renderHotbar(); },
         kill: () => kill(t('chat.killUsed')),
+        summon: (mobType) => {
+          if (!mobMgr) return { ok: false, msg: 'Mob sistemi hazır değil' };
+          camera.getWorldDirection(_rayDirTmp);
+          const sx = player.pos.x + _rayDirTmp.x * 4;
+          const sz = player.pos.z + _rayDirTmp.z * 4;
+          const sy = player.pos.y + 0.2;
+          const m = mobMgr.summon(mobType, sx, sy, sz);
+          return m ? { ok: true } : { ok: false, msg: 'Bilinmeyen mob: ' + mobType };
+        },
       });
       craftInv = new CraftUI({
         size: 2, embed: true, inventory, getIcon: (id, kind) => iconFor(id, kind),
@@ -2796,6 +2904,7 @@ async function enterWorld(id) {
         try { torchMap.clear(); } catch {}
         try { chestMgr.clear(); } catch {}
         try { tntSim.clear(); } catch {}
+  try { mobMgr?.clear(); } catch {}
       }
       selected = inventory.sel || 0;
     } catch {

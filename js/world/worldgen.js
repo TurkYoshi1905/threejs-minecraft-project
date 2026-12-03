@@ -288,6 +288,7 @@ export function generateChunk(cx, cz, seedStr, seedNum) {
     const trunkId = spruceHere ? 68 : birchHere ? 65 : 5;
     const leafId = spruceHere ? 70 : birchHere ? 67 : 6;
     const trunk = 4 + Math.floor(rng() * 3) + (spruceHere ? 2 : 0); // ladin daha uzun
+    set(lx, h, lz, 2); // ağaç gövdesi altı toprak olur (MC)
     for (let y = 1; y <= trunk; y++) set(lx, h + y, lz, trunkId);
     for (let dy = trunk - 2; dy <= trunk + 1; dy++) {
       const r = dy >= trunk ? 1 : 2;

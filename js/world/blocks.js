@@ -30,8 +30,10 @@ export const BLOCKS = {
   24: { ad: 'Yanık Fırın', adEn: 'Lit Furnace', top: 'furnace_top', side: 'furnace_side', front: 'furnace_front_on', bottom: 'furnace_top', furnace: true, lit: true, blast: 3.5 },
   25: { ad: 'Meşe Kapı', adEn: 'Oak Door', all: 'oak_door_bottom', door: true, saydam: true, blast: 3 },
   26: { ad: 'Kapı Üstü', adEn: 'Door Top', all: 'oak_door_top', door: true, gizli: true, saydam: true, blast: 3 },
-  27: { ad: 'Sandık', adEn: 'Chest', top: 'chest_top', topL: 'chest_top_l', topR: 'chest_top_r', side: 'chest_side', bottom: 'chest_bottom',
-        front: 'chest_front', frontL: 'chest_front_l', frontR: 'chest_front_r', chest: true, blast: 2.5 },
+  27: { ad: 'Sandık', adEn: 'Chest', top: 'chest_top', topL: 'chest_top_l', topR: 'chest_top_r', side: 'chest_side',
+        bottom: 'chest_bottom', bottomL: 'chest_bottom_l', bottomR: 'chest_bottom_r',
+        front: 'chest_front', frontL: 'chest_front_l', frontR: 'chest_front_r',
+        backL: 'chest_back_l', backR: 'chest_back_r', chest: true, saydam: true, blast: 2.5 },
   // --- Renkli Yünler (16 renk, Faithful 1.21.1) ---
   28: { ad: 'Beyaz Yün', adEn: 'White Wool', all: 'white_wool', blast: 0.8 },
   29: { ad: 'Turuncu Yün', adEn: 'Orange Wool', all: 'orange_wool', blast: 0.8 },
@@ -122,6 +124,30 @@ export function isOpaque(id) {
   const b = BLOCKS[id];
   if (!b) return true;
   return !b.saydam;
+}
+
+export function faceTextureName(id, dir, facing = 0, code = 0) {
+  const b = BLOCKS[id];
+  if (!b) return 'stone';
+  if (b.all) return b.all;
+  if (b.chest) {
+    const face = code % 4, dbl = Math.floor(code / 4) % 3;
+    const FDIR = ['pz', 'nz', 'px', 'nx'];
+    const BDIR = ['nz', 'pz', 'nx', 'px'];
+    if (dir === 'py') return dbl === 1 ? (b.topL || b.top) : dbl === 2 ? (b.topR || b.top) : b.top;
+    if (dir === 'ny') return dbl === 1 ? (b.bottomL || b.bottom) : dbl === 2 ? (b.bottomR || b.bottom) : b.bottom;
+    if (dir === (FDIR[face] || 'pz')) return dbl === 1 ? (b.frontL || b.front) : dbl === 2 ? (b.frontR || b.front) : b.front;
+    if (dir === (BDIR[face] || 'nz')) return dbl === 1 ? (b.backL || b.side) : dbl === 2 ? (b.backR || b.side) : b.side;
+    return b.side;
+  }
+  if (dir === 'py') return b.top;
+  if (dir === 'ny') return b.bottom;
+  if (b.furnace) {
+    const FDIR = ['pz', 'nz', 'px', 'nx'];
+    return dir === (FDIR[facing] || 'pz') ? (id === 24 ? 'furnace_front_on' : b.front) : b.side;
+  }
+  if (b.door) return b.all;
+  return b.side;
 }
 
 // Kırma süreleri: EL ile saniye = MC sertlik x 1.5 (Wiki tablosu).

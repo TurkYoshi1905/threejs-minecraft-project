@@ -1,0 +1,368 @@
+import * as THREE from 'three';
+import { BLOCKS, faceTextureName } from './blocks.js';
+import { ITEMS } from './items.js';
+
+// MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
+// Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
+
+const TINTS = {
+  grass_block_top: [145 / 255, 189 / 255, 89 / 255],
+  oak_leaves: [119 / 255, 171 / 255, 47 / 255],
+  birch_leaves: [128 / 255, 167 / 255, 85 / 255],
+  spruce_leaves: [97 / 255, 153 / 255, 97 / 255],
+};
+
+// Steve sağ kol UV eşlemesi (64x64 steve.png -> sağ kol (40,16), 4x12x4)
+function steveArmGeometry(w, h, d, u, v, tw = 64, th = 64, scale = 1 / 16) {
+  const g = new THREE.BoxGeometry(w * scale, h * scale, d * scale);
+  const setFaceUV = (faceIdx, x, y, fw, fh) => {
+    const u0 = x / tw, u1 = (x + fw) / tw;
+    const v1 = 1 - y / th, v0 = 1 - (y + fh) / th;
+    const uv = g.attributes.uv;
+    const o = faceIdx * 4;
+    uv.setXY(o + 0, u0, v1);
+    uv.setXY(o + 1, u1, v1);
+    uv.setXY(o + 2, u0, v0);
+    uv.setXY(o + 3, u1, v0);
+  };
+  setFaceUV(0, u + d + w, v + d, d, h);
+  setFaceUV(1, u,         v + d, d, h);
+  setFaceUV(2, u + d,     v,     w, d);
+  setFaceUV(3, u + d + w, v,     w, d);
+  setFaceUV(4, u + d,     v + d, w, h);
+  setFaceUV(5, u + d + w + d, v + d, w, h);
+  g.attributes.uv.needsUpdate = true;
+  return g;
+}
+
+// 16x16 eşya dokusundan MC 1.21.1 tarzı 3D kalınlaştırılmış (extruded pixel) mesh üretir
+function buildExtrudedItemMesh(img) {
+  const w = Math.min(32, img.width || 16);
+  const h = Math.min(32, img.height || 16);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+
+  const isOpaquePx = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    return data[(y * w + x) * 4 + 3] > 20;
+  };
+
+  const pos = [], nor = [], col = [], idx = [];
+  const depth = 1 / 16;
+  const pxW = 1 / w, pxH = 1 / h;
+
+  const pushFace = (p0, p1, p2, p3, n, r, g, b) => {
+    const base = pos.length / 3;
+    pos.push(...p0, ...p1, ...p2, ...p3);
+    nor.push(...n, ...n, ...n, ...n);
+    col.push(r, g, b, r, g, b, r, g, b, r, g, b);
+    idx.push(base, base + 1, base + 2, base + 2, base + 3, base);
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (data[o + 3] <= 20) continue;
+      // sRGB -> linear yaklaşımı (vertexColors için doğru parlaklık)
+      const r = Math.pow(data[o] / 255, 2.2);
+      const g = Math.pow(data[o + 1] / 255, 2.2);
+      const b = Math.pow(data[o + 2] / 255, 2.2);
+
+      const x0 = x * pxW - 0.5, x1 = (x + 1) * pxW - 0.5;
+      const y1 = 0.5 - y * pxH, y0 = 0.5 - (y + 1) * pxH;
+      const z0 = -depth * 0.5, z1 = depth * 0.5;
+
+      // Ön (+Z) ve Arka (-Z)
+      pushFace([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], r, g, b);
+      pushFace([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], r * 0.85, g * 0.85, b * 0.85);
+
+      // Sadece dış kenarlarda yan yüzler
+      if (!isOpaquePx(x - 1, y)) pushFace([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], r * 0.8, g * 0.8, b * 0.8);
+      if (!isOpaquePx(x + 1, y)) pushFace([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], r * 0.8, g * 0.8, b * 0.8);
+      if (!isOpaquePx(x, y - 1)) pushFace([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], r, g, b);
+      if (!isOpaquePx(x, y + 1)) pushFace([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], r * 0.65, g * 0.65, b * 0.65);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  return new THREE.Mesh(geo, mat);
+}
+
+// Elde tutulan 3D blok modeli (atlas UV + biyom rengi dahil)
+function buildHeldBlockMesh(id, atlas) {
+  const b = BLOCKS[id];
+  if (!b) return null;
+
+  // Meşale: 3D dik prizma
+  if (id === 21) {
+    const g = new THREE.BoxGeometry(0.11, 0.56, 0.11);
+    const rect = atlas.uvMap['torch'] || atlas.uvMap['stone'];
+    const du = rect.u1 - rect.u0, dv = rect.v1 - rect.v0;
+    const uA = rect.u0 + du * (7 / 16), uB = rect.u0 + du * (9 / 16);
+    const uv = g.attributes.uv;
+    for (let f = 0; f < 6; f++) {
+      const o = f * 4;
+      const v0 = f === 2 ? rect.v0 + dv * (8 / 16) : rect.v0;
+      const v1 = f === 3 ? rect.v0 + dv * (2 / 16) : rect.v0 + dv * (10 / 16);
+      uv.setXY(o + 0, uA, v1);
+      uv.setXY(o + 1, uB, v1);
+      uv.setXY(o + 2, uA, v0);
+      uv.setXY(o + 3, uB, v0);
+    }
+    uv.needsUpdate = true;
+    const mat = new THREE.MeshLambertMaterial({ map: atlas.texture, emissive: 0xffffff, emissiveMap: atlas.texture, emissiveIntensity: 0.7 });
+    return new THREE.Mesh(g, mat);
+  }
+
+  const g = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+  // BoxGeometry yüz sırası: px, nx, py, ny, pz, nz
+  const dirs = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
+  const uv = g.attributes.uv;
+  const colors = new Float32Array(24 * 3);
+  for (let f = 0; f < 6; f++) {
+    const tex = faceTextureName(id, dirs[f], 0, 0);
+    const rect = atlas.uvMap[tex] || atlas.uvMap['stone'];
+    const tint = TINTS[tex] || [1, 1, 1];
+    const o = f * 4;
+    uv.setXY(o + 0, rect.u0, rect.v1);
+    uv.setXY(o + 1, rect.u1, rect.v1);
+    uv.setXY(o + 2, rect.u0, rect.v0);
+    uv.setXY(o + 3, rect.u1, rect.v0);
+    for (let k = 0; k < 4; k++) {
+      colors[(o + k) * 3 + 0] = tint[0];
+      colors[(o + k) * 3 + 1] = tint[1];
+      colors[(o + k) * 3 + 2] = tint[2];
+    }
+  }
+  uv.needsUpdate = true;
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const isTrans = b.sivi === true || id === 9;
+  const mat = new THREE.MeshLambertMaterial({
+    map: atlas.texture,
+    vertexColors: true,
+    alphaTest: isTrans ? 0 : 0.5,
+    transparent: isTrans,
+    opacity: isTrans ? 0.8 : 1,
+  });
+  return new THREE.Mesh(g, mat);
+}
+
+export class FirstPersonHand {
+  constructor(atlas) {
+    this.atlas = atlas;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 10);
+
+    // Viewmodel ışıkları (ana dünya gün/gece ışığı ile senkron)
+    this.hemi = new THREE.HemisphereLight(0xe4f1ff, 0x5f7f4a, 1.0);
+    this.dir = new THREE.DirectionalLight(0xfff6e0, 1.0);
+    this.dir.position.set(1.5, 3, 2);
+    this.scene.add(this.hemi, this.dir);
+
+    this.pivot = new THREE.Group();
+    this.scene.add(this.pivot);
+
+    // Steve boş sağ kolu (MC 1.21.1 Faithful 1.21.1 steve.png)
+    const steveTex = new THREE.TextureLoader().load('textures/entity/steve.png');
+    steveTex.magFilter = THREE.NearestFilter;
+    steveTex.minFilter = THREE.NearestFilter;
+    steveTex.colorSpace = THREE.SRGBColorSpace;
+    steveTex.generateMipmaps = false;
+
+    const armMat = new THREE.MeshLambertMaterial({ map: steveTex });
+    const sleeveMat = new THREE.MeshLambertMaterial({ map: steveTex, alphaTest: 0.5, transparent: true });
+    this.armGroup = new THREE.Group();
+    const armMesh = new THREE.Mesh(steveArmGeometry(4, 12, 4, 40, 16, 64, 64, 1 / 16), armMat);
+    const sleeveMesh = new THREE.Mesh(steveArmGeometry(4.35, 12.35, 4.35, 40, 32, 64, 64, 1 / 16), sleeveMat);
+    this.armGroup.add(armMesh, sleeveMesh);
+    // MC 1.21.1 sağ alt boş el pozisyonu ve açısı
+    this.armGroup.position.set(0.46, -0.44, -0.68);
+    this.armGroup.rotation.set(0.95, 0.25, -0.42);
+
+    this.itemHolder = new THREE.Group();
+    this.pivot.add(this.armGroup, this.itemHolder);
+
+    this._blockCache = new Map();
+    this._itemCache = new Map();
+    this._loadingItems = new Set();
+    this._currentKey = 'empty';
+    this._activeMesh = null;
+    this._isBlock = false;
+    this._isTool = false;
+
+    // Animasyon durumları
+    this.swingT = 0;        // 0..1 savurma animasyonu
+    this.swinging = false;
+    this.equipY = 0;        // slot değişiminde aşağıdan kalkma
+    this.bobPhase = 0;
+    this.bobAmp = 0;
+  }
+
+  resize(w, h) {
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  triggerSwing() {
+    this.swinging = true;
+    this.swingT = 0;
+  }
+
+  setHeldSlot(slot) {
+    let key = 'empty';
+    if (slot && slot.id) key = (slot.kind === 'item' ? 'item:' : 'block:') + slot.id;
+    if (key === this._currentKey) return;
+    this._currentKey = key;
+    this.equipY = -0.35; // MC slot değişim animasyonu
+
+    // Önceki elde tutulan mesh'i temizle
+    while (this.itemHolder.children.length) {
+      this.itemHolder.remove(this.itemHolder.children[0]);
+    }
+    this._activeMesh = null;
+    this._isBlock = false;
+    this._isTool = false;
+
+    if (key === 'empty') {
+      this.armGroup.visible = true;
+      return;
+    }
+
+    if (slot.kind === 'block' && slot.id !== 25) {
+      this.armGroup.visible = false;
+      this._isBlock = true;
+      let mesh = this._blockCache.get(slot.id);
+      if (!mesh) {
+        mesh = buildHeldBlockMesh(slot.id, this.atlas);
+        if (mesh) this._blockCache.set(slot.id, mesh);
+      }
+      if (mesh) {
+        this._activeMesh = mesh;
+        this.itemHolder.add(mesh);
+        if (slot.id === 21) {
+          // Meşale elde dik tutulur
+          this.itemHolder.position.set(0.42, -0.34, -0.72);
+          this.itemHolder.rotation.set(0.08, -0.3, 0.08);
+          this.itemHolder.scale.set(1, 1, 1);
+        } else {
+          // MC 1.21.1 izometrik blok tutuşu
+          this.itemHolder.position.set(0.46, -0.40, -0.78);
+          this.itemHolder.rotation.set(0.12, Math.PI * 0.25, -0.05);
+          this.itemHolder.scale.set(1, 1, 1);
+        }
+      }
+      return;
+    }
+
+    // Eşya / Alet (veya kapı eşya ikonu)
+    this.armGroup.visible = false;
+    const itemDef = slot.kind === 'item' ? ITEMS[slot.id] : null;
+    const texName = slot.kind === 'block' && slot.id === 25 ? 'oak_door_item' : itemDef?.tex;
+    if (!texName) { this.armGroup.visible = true; return; }
+    this._isTool = !!itemDef?.tool;
+
+    const placeItemMesh = (mesh) => {
+      if (this._currentKey !== key) return;
+      while (this.itemHolder.children.length) this.itemHolder.remove(this.itemHolder.children[0]);
+      this._activeMesh = mesh;
+      this.itemHolder.add(mesh);
+      if (this._isTool) {
+        // Kılıç/Kazma/Balta/Kürek: MC 1.21.1 klasik ileri-yukarı tutuş açısı
+        this.itemHolder.position.set(0.46, -0.34, -0.72);
+        this.itemHolder.rotation.set(-0.22, -Math.PI * 0.42, -0.18);
+        this.itemHolder.scale.set(0.62, 0.62, 0.62);
+      } else {
+        // Yemek/Külçe/Kova/Eşya tutuşu
+        this.itemHolder.position.set(0.44, -0.38, -0.72);
+        this.itemHolder.rotation.set(0.05, -Math.PI * 0.28, -0.1);
+        this.itemHolder.scale.set(0.48, 0.48, 0.48);
+      }
+    };
+
+    if (this._itemCache.has(texName)) {
+      placeItemMesh(this._itemCache.get(texName));
+      return;
+    }
+    if (!this._loadingItems.has(texName)) {
+      this._loadingItems.add(texName);
+      const img = new Image();
+      img.onload = () => {
+        this._loadingItems.delete(texName);
+        const mesh = buildExtrudedItemMesh(img);
+        this._itemCache.set(texName, mesh);
+        placeItemMesh(mesh);
+      };
+      img.onerror = () => { this._loadingItems.delete(texName); };
+      img.src = `textures/${texName}.png`;
+    }
+  }
+
+  update(dt, state) {
+    const { moveSpeed = 0, onGround = false, eating = false, sunIntensity = 1.0, hemiIntensity = 0.8 } = state;
+
+    // Işık senkronizasyonu (gündüz parlak, gece loş)
+    this.dir.intensity = Math.max(0.25, sunIntensity * 0.95);
+    this.hemi.intensity = Math.max(0.4, hemiIntensity * 0.95);
+
+    // Slot değişim kalkışı
+    if (this.equipY < 0) {
+      this.equipY = Math.min(0, this.equipY + dt * 2.2);
+    }
+
+    // Yürüme sallanması (view bobbing)
+    const targetAmp = onGround ? Math.min(1, moveSpeed / 5.5) : 0;
+    this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 10);
+    if (this.bobAmp > 0.01) this.bobPhase += dt * (7.5 + moveSpeed * 0.6);
+    const bobX = Math.cos(this.bobPhase) * 0.03 * this.bobAmp;
+    const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.032 * this.bobAmp;
+
+    // Savurma (swing) animasyonu
+    let swX = 0, swY = 0, swZ = 0, swRotX = 0, swRotY = 0, swRotZ = 0;
+    if (this.swinging) {
+      this.swingT += dt * 4.5;
+      if (this.swingT >= 1) {
+        this.swingT = 0;
+        this.swinging = false;
+      } else {
+        const s = Math.sin(this.swingT * Math.PI);
+        const s2 = Math.sin(Math.sqrt(this.swingT) * Math.PI);
+        swX = -0.22 * s2;
+        swY = 0.08 * Math.sin(this.swingT * Math.PI * 2) - 0.08 * s;
+        swZ = -0.14 * s;
+        swRotX = -0.72 * s;
+        swRotY = 0.45 * s2;
+        swRotZ = 0.35 * s;
+      }
+    }
+
+    // Yemek yeme animasyonu (ağıza götürme)
+    let eatX = 0, eatY = 0, eatZ = 0, eatRot = 0;
+    if (eating) {
+      const m = Math.sin(performance.now() * 0.025);
+      eatX = -0.24;
+      eatY = 0.06 + m * 0.035;
+      eatZ = 0.14;
+      eatRot = 0.25 + m * 0.12;
+    }
+
+    this.pivot.position.set(bobX + swX + eatX, -bobY + this.equipY + swY + eatY, swZ + eatZ);
+    this.pivot.rotation.set(swRotX + eatRot, swRotY, swRotZ);
+  }
+
+  render(renderer) {
+    const prevAuto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(this.scene, this.camera);
+    renderer.autoClear = prevAuto;
+  }
+}

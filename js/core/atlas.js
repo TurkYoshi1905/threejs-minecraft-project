@@ -16,11 +16,15 @@ function collectTextureNames() {
     if (b.front) names.add(b.front);
     if (b.frontL) names.add(b.frontL);
     if (b.frontR) names.add(b.frontR);
+    if (b.backL) names.add(b.backL);
+    if (b.backR) names.add(b.backR);
     if (b.topL) names.add(b.topL);
     if (b.topR) names.add(b.topR);
-    if (b.bottom) names.add(b.bottom);
+    if (b.bottomL) names.add(b.bottomL);
+    if (b.bottomR) names.add(b.bottomR);
   }
   names.add('furnace_front_on'); // yanık fırın ağzı
+  names.add('chest_latch');      // sandık 3D kilit dokusu
   return [...names];
 }
 
@@ -142,7 +146,123 @@ function proceduralTile(name) {
   return c;
 }
 
+// Faithful 1.21.1 entity/chest/normal*.png dokularından kusursuz tek/çift sandık yüzleri üretir.
+let chestSheetsPromise = null;
+function loadChestSheets() {
+  if (!chestSheetsPromise) {
+    const loader = new THREE.TextureLoader();
+    const loadOne = (p) => loader.loadAsync(p).then((t) => t.image).catch(() => null);
+    chestSheetsPromise = Promise.all([
+      loadOne('textures/entity/chest/normal.png'),
+      loadOne('textures/entity/chest/normal_left.png'),
+      loadOne('textures/entity/chest/normal_right.png'),
+    ]).then(([normal, left, right]) => ({ normal, left, right }));
+  }
+  return chestSheetsPromise;
+}
+
+// 14x14 veya 15x14 sandık yüzünü 16x16 atlas tile'ına piksel netliğinde çizer.
+function sliceChestFace(img, sx, sy, sw, sh, flipX = false) {
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  if (flipX) {
+    g.translate(TILE, 0);
+    g.scale(-1, 1);
+  }
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, TILE, TILE);
+  return c;
+}
+
+// 5px kapak + 9px gövde = 14px yüksekliğindeki sandık ön/arka/yan yüzünü birleştirir.
+function sliceChestSide(img, lidX, lidY, baseX, baseY, w, flipX = false) {
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  if (flipX) {
+    g.translate(TILE, 0);
+    g.scale(-1, 1);
+  }
+  // Üst kapak (5/14) -> 0..6px, Alt gövde (9/14) -> 6..16px
+  g.drawImage(img, lidX, lidY, w, 5, 0, 0, TILE, 6);
+  g.drawImage(img, baseX, baseY + 1, w, 9, 0, 6, TILE, 10);
+  return c;
+}
+
+async function buildChestTileFromEntity(name) {
+  const { normal, left, right } = await loadChestSheets();
+  if (!normal) return null;
+  // MC 1.21.1 entity/chest/normal.png (64x64):
+  // Lid top: (28,0,14,14), Base bottom: (14,19,14,14)
+  // Lid front: (42,14,14,5), Base front: (42,33,14,10)
+  // Lid side: (0,14,14,5), Base side: (0,33,14,10)
+  // Latch: (1,1,2,4)
+  if (name === 'chest_latch') return sliceChestFace(normal, 1, 1, 2, 4);
+  if (name === 'chest_top') return sliceChestFace(normal, 28, 0, 14, 14);
+  if (name === 'chest_bottom') return sliceChestFace(normal, 14, 19, 14, 14);
+  if (name === 'chest_front') return sliceChestSide(normal, 42, 14, 42, 33, 14);
+  if (name === 'chest_side') return sliceChestSide(normal, 0, 14, 0, 33, 14);
+
+  // Çift sandık: normal_right.png = izleyiciye göre SOL yarı (sağ kenarı dikişsiz),
+  // normal_left.png = izleyiciye göre SAĞ yarı (sol kenarı dikişsiz).
+  if (left && right) {
+    if (name === 'chest_front_l') return sliceChestSide(right, 43, 14, 43, 33, 15);
+    if (name === 'chest_front_r') return sliceChestSide(left, 43, 14, 43, 33, 15);
+    // Arka yüz: arkadan bakıldığında sol ve sağ yer değiştirir (dikişsiz kenar ortada birleşir)
+    if (name === 'chest_back_l') return sliceChestSide(left, 14, 14, 14, 33, 15);
+    if (name === 'chest_back_r') return sliceChestSide(right, 14, 14, 14, 33, 15);
+    if (name === 'chest_top_l') return sliceChestFace(right, 29, 0, 15, 14);
+    if (name === 'chest_top_r') return sliceChestFace(left, 29, 0, 15, 14);
+    if (name === 'chest_bottom_l') return sliceChestFace(right, 14, 19, 15, 14);
+    if (name === 'chest_bottom_r') return sliceChestFace(left, 14, 19, 15, 14);
+  }
+  return null;
+}
+
+// Çim blok yan yüzü: grass_block_side.png + Plains (#91BD59) boyalı grass_block_side_overlay.png
+async function compositeGrassSide(baseImg) {
+  try {
+    const ovTex = await new THREE.TextureLoader().loadAsync('textures/grass_block_side_overlay.png');
+    const ov = ovTex.image;
+    if (!ov) return baseImg;
+    const w = baseImg.width || TILE, h = baseImg.height || TILE;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(baseImg, 0, 0, w, h);
+
+    // Overlay'i Plains çimen rengi (#91BD59) ile çarp (grass_block_top ile %100 birebir ton)
+    const oc = document.createElement('canvas');
+    oc.width = w; oc.height = h;
+    const og = oc.getContext('2d');
+    og.imageSmoothingEnabled = false;
+    og.drawImage(ov, 0, 0, w, h);
+    const idata = og.getImageData(0, 0, w, h);
+    const d = idata.data;
+    const tr = 145 / 255, tg = 189 / 255, tb = 89 / 255;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      d[i] = Math.round(d[i] * tr);
+      d[i + 1] = Math.round(d[i + 1] * tg);
+      d[i + 2] = Math.round(d[i + 2] * tb);
+    }
+    og.putImageData(idata, 0, 0);
+    g.drawImage(oc, 0, 0);
+    return c;
+  } catch {
+    return baseImg;
+  }
+}
+
 async function loadImage(name) {
+  // Sandık dokuları önce Faithful 1.21.1 entity/chest/ sheet'lerinden üretilir (dikişsiz çift sandık!)
+  if (name.startsWith('chest_')) {
+    const chestTile = await buildChestTileFromEntity(name);
+    if (chestTile) return { image: chestTile, usedName: name };
+  }
   // Sıra: gerçek dosya (Faithful 1.21.1) -> prosedürel fallback -> placeholder.
   const tryNames = [name];
   for (const n of tryNames) {
@@ -150,6 +270,10 @@ async function loadImage(name) {
       const tex = await new THREE.TextureLoader().loadAsync(`textures/${n}.png`);
       if (tex.image) {
         const img = tex.image;
+        if (n === 'grass_block_side') {
+          const comp = await compositeGrassSide(img);
+          return { image: comp, usedName: n };
+        }
         // Animasyonlu şerit (water_still 16x512): sadece ilk 16x16 frame
         if (img.height > img.width) {
           const c = document.createElement('canvas');
@@ -227,19 +351,19 @@ export function faceTextureName(id, dir, facing = 0, code = 0) {
   const b = BLOCKS[id];
   if (!b) return 'stone';
   if (b.all) return b.all;
-  if (dir === 'py') return b.top;
-  if (dir === 'ny') return b.bottom;
-  // Fırın: ön yüz (+z) farklı, diğer yanlar side
-  // Firin on yuzu oyuncuya bakar (face: 0:+z 1:-z 2:+x 3:-x, MC)
-    // Sandik: kod = dbl*4+face (0 tek, 1 sol/min, 2 sag/max). On yuze varyant, uste kapak.
+  // Sandık: kod = dbl*4+face (0 tek, 1 sol, 2 sağ). py/ny kontrolünden ÖNCE gelmeli!
   if (b.chest) {
     const face = code % 4, dbl = Math.floor(code / 4) % 3;
     const FDIR = ['pz', 'nz', 'px', 'nx'];
+    const BDIR = ['nz', 'pz', 'nx', 'px'];
     if (dir === 'py') return dbl === 1 ? (b.topL || b.top) : dbl === 2 ? (b.topR || b.top) : b.top;
-    if (dir === 'ny') return b.bottom;
+    if (dir === 'ny') return dbl === 1 ? (b.bottomL || b.bottom) : dbl === 2 ? (b.bottomR || b.bottom) : b.bottom;
     if (dir === (FDIR[face] || 'pz')) return dbl === 1 ? (b.frontL || b.front) : dbl === 2 ? (b.frontR || b.front) : b.front;
+    if (dir === (BDIR[face] || 'nz')) return dbl === 1 ? (b.backL || b.side) : dbl === 2 ? (b.backR || b.side) : b.side;
     return b.side;
   }
+  if (dir === 'py') return b.top;
+  if (dir === 'ny') return b.bottom;
   if (b.furnace) {
     const FDIR = ['pz', 'nz', 'px', 'nx'];
     return dir === (FDIR[facing] || 'pz') ? (id === 24 ? 'furnace_front_on' : b.front) : b.side;

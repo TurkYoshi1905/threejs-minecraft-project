@@ -93,3 +93,52 @@ export function playEat() {
     o.start(t); o.stop(t + 0.1);
   }
 }
+
+export function playHit() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(220, t0);
+  o.frequency.exponentialRampToValueAtTime(75, t0 + 0.08);
+  g.gain.setValueAtTime(0.18 * masterGain(window.gameSettings?.volume), t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+  o.connect(g).connect(a.destination);
+  o.start(t0); o.stop(t0 + 0.11);
+}
+
+export function playCreeperHiss() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const dur = 0.7;
+  const len = Math.floor(a.sampleRate * dur);
+  const buf = a.createBuffer(1, len, a.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len * 0.4);
+  const src = a.createBufferSource();
+  src.buffer = buf;
+  const hp = a.createBiquadFilter();
+  hp.type = 'bandpass';
+  hp.frequency.setValueAtTime(3200, t0);
+  hp.Q.value = 1.2;
+  const g = a.createGain();
+  g.gain.setValueAtTime(0.28 * masterGain(window.gameSettings?.volume), t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  src.connect(hp).connect(g).connect(a.destination);
+  src.start(t0);
+}
+
+export function playBowShoot() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(520, t0);
+  o.frequency.exponentialRampToValueAtTime(160, t0 + 0.12);
+  g.gain.setValueAtTime(0.15 * masterGain(window.gameSettings?.volume), t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+  o.connect(g).connect(a.destination);
+  o.start(t0); o.stop(t0 + 0.15);
+}
