@@ -151,9 +151,17 @@ function normalize(grid, size) {
   return rows;
 }
 
+const WOOL_IDS = new Set([28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]);
+const PLANK_IDS = new Set([7, 66, 69, 179]);
+
 export function matchRecipe(grid, size) {
   const n = normalize(grid, size);
   if (!n) return null;
+  // Kırmızı Yatak (MC 1.21.1): 3x3'te üst sıra herhangi 3 Yün (beyaz/kırmızı/renkli) + alt sıra herhangi 3 Tahta
+  if (n.length === 2 && n[0].length === 3 && n[1].length === 3 &&
+      n[0].every((id) => WOOL_IDS.has(id)) && n[1].every((id) => PLANK_IDS.has(id))) {
+    return { id: 190, count: 1 };
+  }
   const key = JSON.stringify(n);
   for (const r of RECIPES) {
     if (JSON.stringify(r.p) === key) return r.out;
