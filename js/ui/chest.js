@@ -1,4 +1,4 @@
-import { BLOCKS } from '../world/blocks.js';
+import { BLOCKS, defaultKindOf } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
 import { nameOf } from '../core/names.js';
 import { t } from '../core/i18n.js';
@@ -7,7 +7,7 @@ import { t } from '../core/i18n.js';
 // Yarılar ayrı 27'lik depolar; çift görünümde yan yana birleşir.
 // Tüm sürükle-bırak işlemleri InventoryUI üzerinden yönetilir.
 
-function kindOf(id) { return id >= 100 ? 'item' : 'block'; }
+function kindOf(id) { return defaultKindOf(id); }
 function maxOf(kind, id) {
   if (kind === 'item') return ITEMS[id]?.max ?? 64;
   return 64;

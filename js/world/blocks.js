@@ -115,7 +115,37 @@ export const BLOCKS = {
   98: { ad: 'Obsidyen', adEn: 'Obsidian', all: 'obsidian', blast: 50 },
   // Kova bloğu: boş kova katı yüzeye sağ tıkla yerleştirilir (MC)
   99: { ad: 'Kova', adEn: 'Bucket', all: 'bucket', blast: 0.3, gizli: true },
+  // --- Yeni İnşa Blokları (Faithful 1.21.1, ID 170-181) ---
+  170: { ad: 'Cilalı Andezit', adEn: 'Polished Andesite', all: 'polished_andesite', blast: 6 },
+  171: { ad: 'Cilalı Diyorit', adEn: 'Polished Diorite', all: 'polished_diorite', blast: 6 },
+  172: { ad: 'Cilalı Granit', adEn: 'Polished Granite', all: 'polished_granite', blast: 6 },
+  173: { ad: 'Çatlak Taş Tuğla', adEn: 'Cracked Stone Bricks', all: 'cracked_stone_bricks', blast: 6 },
+  174: { ad: 'Yontulmuş Taş Tuğla', adEn: 'Chiseled Stone Bricks', all: 'chiseled_stone_bricks', blast: 6 },
+  175: { ad: 'Kuvars Bloğu', adEn: 'Quartz Block', top: 'quartz_block_top', side: 'quartz_block_side', bottom: 'quartz_block_top', blast: 0.8 },
+  176: { ad: 'Işıktaşı', adEn: 'Glowstone', all: 'glowstone', isik: 15, blast: 0.3 },
+  177: { ad: 'Kitaplık', adEn: 'Bookshelf', top: 'oak_planks', side: 'bookshelf', bottom: 'oak_planks', blast: 1.5 },
+  178: { ad: 'Koyu Meşe Kütüğü', adEn: 'Dark Oak Log', top: 'dark_oak_log_top', side: 'dark_oak_log', bottom: 'dark_oak_log_top', blast: 2 },
+  179: { ad: 'Koyu Meşe Tahtası', adEn: 'Dark Oak Planks', all: 'dark_oak_planks', blast: 2 },
+  180: { ad: 'Yosun Bloğu', adEn: 'Moss Block', all: 'moss_block', blast: 0.1 },
+  181: { ad: 'Deniz Feneri', adEn: 'Sea Lantern', all: 'sea_lantern', isik: 15, blast: 0.3 },
+  // --- Yarım Basamaklar (Slabs, ID 182-185) ---
+  182: { ad: 'Meşe Basamak', adEn: 'Oak Slab', all: 'oak_planks', slab: true, fullBlock: 7, saydam: true, blast: 2 },
+  183: { ad: 'Kırık Taş Basamak', adEn: 'Cobblestone Slab', all: 'cobblestone', slab: true, fullBlock: 4, saydam: true, blast: 6 },
+  184: { ad: 'Taş Tuğla Basamak', adEn: 'Stone Brick Slab', all: 'stone_bricks', slab: true, fullBlock: 62, saydam: true, blast: 6 },
+  185: { ad: 'Tuğla Basamak', adEn: 'Brick Slab', all: 'bricks', slab: true, fullBlock: 14, saydam: true, blast: 6 },
+  // --- Merdivenler (Stairs, ID 186-189) ---
+  186: { ad: 'Meşe Merdiven', adEn: 'Oak Stairs', all: 'oak_planks', stair: true, saydam: true, blast: 2 },
+  187: { ad: 'Kırık Taş Merdiven', adEn: 'Cobblestone Stairs', all: 'cobblestone', stair: true, saydam: true, blast: 6 },
+  188: { ad: 'Taş Tuğla Merdiven', adEn: 'Stone Brick Stairs', all: 'stone_bricks', stair: true, saydam: true, blast: 6 },
+  189: { ad: 'Tuğla Merdiven', adEn: 'Brick Stairs', all: 'bricks', stair: true, saydam: true, blast: 6 },
+  // --- Kırmızı Yatak (Red Bed, ID 190-191) ---
+  190: { ad: 'Kırmızı Yatak', adEn: 'Red Bed', all: 'bed_icon', bed: true, bedFoot: true, saydam: true, blast: 0.2 },
+  191: { ad: 'Yatak Başlığı', adEn: 'Bed Head', all: 'bed_icon', bed: true, bedHead: true, gizli: true, saydam: true, blast: 0.2 },
 };
+
+export function defaultKindOf(id) {
+  return BLOCKS[id] ? 'block' : 'item';
+}
 
 export const HOTBAR_DEFAULT = [1, 2, 3, 4, 7, 5, 6, 8, 9, 14];
 
@@ -177,4 +207,9 @@ export const BREAK_TIME = {
   95: 100, 96: 100, 97: 100, // akan lav
   98: 75,  // obsidyen (MC sertlik 50 -> 75 sn)
   99: 0.45, // kova bloğu
+  170: 2.25, 171: 2.25, 172: 2.25, 173: 2.25, 174: 2.25, 175: 1.2,
+  176: 0.45, 177: 2.25, 178: 3.0, 179: 3.0, 180: 0.15, 181: 0.45,
+  182: 3.0, 183: 3.0, 184: 2.25, 185: 3.0,
+  186: 3.0, 187: 3.0, 188: 2.25, 189: 3.0,
+  190: 0.3, 191: 0.3,
 };

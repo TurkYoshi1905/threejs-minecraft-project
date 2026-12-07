@@ -1,5 +1,5 @@
 // Dil-duyarlı blok/eşya isimleri: getLang() === 'en' ise adEn, yoksa ad
-import { BLOCKS } from '../world/blocks.js';
+import { BLOCKS, defaultKindOf } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
 import { getLang } from './i18n.js';
 
@@ -14,6 +14,6 @@ export function itemName(id) {
   return getLang() === 'en' && b.adEn ? b.adEn : b.ad;
 }
 export function nameOf(kind, id) {
-  const k = kind || (id >= 100 ? 'item' : 'block');
+  const k = kind || defaultKindOf(id);
   return k === 'item' ? itemName(id) : blockName(id);
 }

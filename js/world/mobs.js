@@ -1,46 +1,44 @@
 import * as THREE from 'three';
 import { BLOCKS, isOpaque } from './blocks.js';
-import { playHit, playCreeperHiss, playBowShoot, playExplode } from '../core/audio.js';
+import { playHit, playCreeperHiss, playBowShoot, playExplode, playShear } from '../core/audio.js';
 
-// MC 1.21.1 Gece Mob Sistemi: Zombi, İskelet, Creeper, Örümcek.
-// Faithful 1.21.1 entity dokuları ile eklemli 3D modeller, gece spawn, gündüz yanma,
-// fizik/çarpışma, AI, iskelet okları, creeper patlaması ve savaş/drop entegrasyonu.
+// MC 1.21.1 Birleşik Canavar & Hayvan Sistemi (4 Canavar + 7 Hayvan):
+// - Faithful 1.21.1 entity dokularıyla eklemli 3D modeller
+// - Gerçek MC 1.21.1 Wander AI (idle, baş çevirme, hedef noktaya yumuşak dönüş, su/uçurum kaçınma)
+// - Hayvanlarda hasar alınca 4.5-6 sn panik kaçış (Flee AI) + koyun kırkma + gerçek eşya düşürme
 
-const PX = 1 / 16; // 1 Minecraft pikseli = 1/16 blok
-const MAX_MOBS = 9;          // MC 1.21.1 dengeli yerel mob limiti (oyuncu çevresi dolmasın)
-const MAX_NEAR_MOBS = 4;     // 32 blok yakında en fazla 4 düşman mob
-const MIN_SPAWN_DIST = 24;   // MC 1.21.1 güvenli çember: 24 blok içine asla doğmaz
-const MAX_SPAWN_DIST = 60;
-const DESPAWN_DIST = 68;     // anında despawn mesafesi
-const SOFT_DESPAWN_DIST = 32;
+const PX = 1 / 16;
+const MAX_HOSTILE = 14;
+const MAX_PASSIVE = 14;
+const MIN_SPAWN_DIST = 24;
+const MAX_SPAWN_DIST = 56;
+const DESPAWN_DIST = 72;
+const SOFT_DESPAWN_DIST = 34;
 
-// Minecraft standart kutu UV eşlemesi: (w, h, d) piksel boyutu, (u, v) sol-üst köşe, (tw, th) doku boyutu
+function lerpAngle(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * Math.min(1, t);
+}
+
 function mcBoxGeometry(w, h, d, u, v, tw, th) {
   const g = new THREE.BoxGeometry(w * PX, h * PX, d * PX);
-  // BoxGeometry yüz sırası: 0:+X(left), 1:-X(right), 2:+Y(top), 3:-Y(bottom), 4:+Z(front), 5:-Z(back)
-  const setFaceUV = (faceIdx, x, y, fw, fh, flipX = false) => {
+  const setFaceUV = (faceIdx, x, y, fw, fh) => {
     const u0 = x / tw, u1 = (x + fw) / tw;
     const v1 = 1 - y / th, v0 = 1 - (y + fh) / th;
     const uv = g.attributes.uv;
     const o = faceIdx * 4;
-    if (!flipX) {
-      uv.setXY(o + 0, u0, v1);
-      uv.setXY(o + 1, u1, v1);
-      uv.setXY(o + 2, u0, v0);
-      uv.setXY(o + 3, u1, v0);
-    } else {
-      uv.setXY(o + 0, u1, v1);
-      uv.setXY(o + 1, u0, v1);
-      uv.setXY(o + 2, u1, v0);
-      uv.setXY(o + 3, u0, v0);
-    }
+    uv.setXY(o + 0, u0, v1);
+    uv.setXY(o + 1, u1, v1);
+    uv.setXY(o + 2, u0, v0);
+    uv.setXY(o + 3, u1, v0);
   };
-  setFaceUV(0, u + d + w, v + d, d, h);      // +X (sol yan)
-  setFaceUV(1, u,         v + d, d, h);      // -X (sağ yan)
-  setFaceUV(2, u + d,     v,     w, d);      // +Y (üst)
-  setFaceUV(3, u + d + w, v,     w, d);      // -Y (alt)
-  setFaceUV(4, u + d,     v + d, w, h);      // +Z (ön)
-  setFaceUV(5, u + d + w + d, v + d, w, h);  // -Z (arka)
+  setFaceUV(0, u + d + w,     v + d, d, h); // +X
+  setFaceUV(1, u,             v + d, d, h); // -X
+  setFaceUV(2, u + d,         v,     w, d); // +Y
+  setFaceUV(3, u + d + w,     v,     w, d); // -Y
+  setFaceUV(4, u + d,         v + d, w, h); // +Z
+  setFaceUV(5, u + d + w + d, v + d, w, h); // -Z
   g.attributes.uv.needsUpdate = true;
   return g;
 }
@@ -82,9 +80,10 @@ function createFireSprite() {
   return sp;
 }
 
+// ===== CANAVAR MODELLERİ =====
 function buildZombieModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(8, 12, 4, 16, 16, 64, 64, mat, 0, 18, 0, 0, 0, 0);
+  const body = makePart(8, 12, 4, 16, 16, 64, 64, mat, 0, 18, 0);
   const head = makePart(8, 8, 8, 0, 0, 64, 64, mat, 0, 24, 0, 0, 4, 0);
   const armL = makePart(4, 12, 4, 40, 16, 64, 64, mat, 6, 22, 0, 0, -4, 0);
   const armR = makePart(4, 12, 4, 40, 16, 64, 64, mat, -6, 22, 0, 0, -4, 0);
@@ -92,92 +91,223 @@ function buildZombieModel(mat) {
   armR.pivot.rotation.x = -Math.PI * 0.45;
   const legL = makePart(4, 12, 4, 0, 16, 64, 64, mat, 2, 12, 0, 0, -6, 0);
   const legR = makePart(4, 12, 4, 0, 16, 64, 64, mat, -2, 12, 0, 0, -6, 0);
-  root.add(body.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot);
   const fire = createFireSprite();
-  root.add(fire);
-  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], arms: [armL.pivot, armR.pivot], fire };
+  root.add(body.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot, fire);
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], fire };
 }
 
 function buildSkeletonModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(8, 12, 4, 16, 16, 64, 32, mat, 0, 18, 0, 0, 0, 0);
+  const body = makePart(8, 12, 4, 16, 16, 64, 32, mat, 0, 18, 0);
   const head = makePart(8, 8, 8, 0, 0, 64, 32, mat, 0, 24, 0, 0, 4, 0);
   const armL = makePart(2, 12, 2, 40, 16, 64, 32, mat, 5, 22, 0, 0, -5, 0);
   const armR = makePart(2, 12, 2, 40, 16, 64, 32, mat, -5, 22, 0, 0, -5, 0);
   armL.pivot.rotation.x = -Math.PI * 0.42;
   armR.pivot.rotation.x = -Math.PI * 0.42;
-  // Basit 3D yay iskeletin sağ elinde
-  const bowMat = new THREE.MeshLambertMaterial({ color: 0x6b4a26 });
-  const bow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.14), bowMat);
+  const bow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.14), new THREE.MeshLambertMaterial({ color: 0x6b4a26 }));
   bow.position.set(0, -0.58, 0.18);
   armR.pivot.add(bow);
   const legL = makePart(2, 12, 2, 0, 16, 64, 32, mat, 2, 12, 0, 0, -6, 0);
   const legR = makePart(2, 12, 2, 0, 16, 64, 32, mat, -2, 12, 0, 0, -6, 0);
-  root.add(body.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot);
   const fire = createFireSprite();
-  root.add(fire);
-  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], arms: [armL.pivot, armR.pivot], fire };
+  root.add(body.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot, fire);
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], fire };
 }
 
 function buildCreeperModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(8, 12, 4, 16, 16, 64, 32, mat, 0, 12, 0, 0, 0, 0);
+  const body = makePart(8, 12, 4, 16, 16, 64, 32, mat, 0, 12, 0);
   const head = makePart(8, 8, 8, 0, 0, 64, 32, mat, 0, 18, 0, 0, 4, 0);
   const fl = makePart(4, 6, 4, 0, 16, 64, 32, mat, 2, 6, 4, 0, -3, 0);
   const fr = makePart(4, 6, 4, 0, 16, 64, 32, mat, -2, 6, 4, 0, -3, 0);
   const bl = makePart(4, 6, 4, 0, 16, 64, 32, mat, 2, 6, -4, 0, -3, 0);
   const br = makePart(4, 6, 4, 0, 16, 64, 32, mat, -2, 6, -4, 0, -3, 0);
   root.add(body.pivot, head.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
-  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], arms: [], fire: null };
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
 }
 
 function buildSpiderModel(mat, eyesMat) {
   const root = new THREE.Group();
-  const head = makePart(8, 8, 8, 32, 4, 64, 32, mat, 0, 9, 7, 0, 0, 0);
-  // Parlayan kırmızı gözler
-  if (eyesMat) {
-    const eyes = new THREE.Mesh(mcBoxGeometry(8.1, 8.1, 8.1, 32, 4, 64, 32), eyesMat);
-    head.pivot.add(eyes);
-  }
-  const thorax = makePart(6, 6, 6, 0, 0, 64, 32, mat, 0, 9, 0, 0, 0, 0);
-  const abdomen = makePart(10, 8, 12, 0, 12, 64, 32, mat, 0, 9, -9, 0, 0, 0);
+  const head = makePart(8, 8, 8, 32, 4, 64, 32, mat, 0, 9, 7);
+  if (eyesMat) head.pivot.add(new THREE.Mesh(mcBoxGeometry(8.1, 8.1, 8.1, 32, 4, 64, 32), eyesMat));
+  const thorax = makePart(6, 6, 6, 0, 0, 64, 32, mat, 0, 9, 0);
+  const abdomen = makePart(10, 8, 12, 0, 12, 64, 32, mat, 0, 9, -9);
   const limbs = [];
   const legAngles = [0.65, 0.25, -0.25, -0.65];
   for (let i = 0; i < 4; i++) {
     const zOff = 2 - i * 2.2;
     const legL = makePart(16, 2, 2, 18, 0, 64, 32, mat, 3, 9, zOff, 7, 0, 0);
-    legL.pivot.rotation.y = legAngles[i];
-    legL.pivot.rotation.z = -0.58;
+    legL.pivot.rotation.y = legAngles[i]; legL.pivot.rotation.z = -0.58;
     const legR = makePart(16, 2, 2, 18, 0, 64, 32, mat, -3, 9, zOff, -7, 0, 0);
-    legR.pivot.rotation.y = -legAngles[i];
-    legR.pivot.rotation.z = 0.58;
+    legR.pivot.rotation.y = -legAngles[i]; legR.pivot.rotation.z = 0.58;
     root.add(legL.pivot, legR.pivot);
     limbs.push(legL.pivot, legR.pivot);
   }
   root.add(head.pivot, thorax.pivot, abdomen.pivot);
-  return { root, head: head.pivot, limbs, arms: [], fire: null };
+  return { root, head: head.pivot, limbs, fire: null };
 }
 
+// ===== HAYVAN MODELLERİ (Faithful 1.21.1 Entity Dokuları) =====
+function buildSheepModel(mat, furMat) {
+  const root = new THREE.Group();
+  const body = makePart(8, 6, 16, 28, 8, 64, 32, mat, 0, 15, 0);
+  const head = makePart(6, 6, 8, 0, 0, 64, 32, mat, 0, 18, 8, 0, 0, 2);
+  const fl = makePart(4, 12, 4, 0, 16, 64, 32, mat, 3, 12, 5, 0, -6, 0);
+  const fr = makePart(4, 12, 4, 0, 16, 64, 32, mat, -3, 12, 5, 0, -6, 0);
+  const bl = makePart(4, 12, 4, 0, 16, 64, 32, mat, 3, 12, -5, 0, -6, 0);
+  const br = makePart(4, 12, 4, 0, 16, 64, 32, mat, -3, 12, -5, 0, -6, 0);
+  // Yün katmanı (kırkılınca gizlenir!)
+  const woolGroup = new THREE.Group();
+  if (furMat) {
+    const wBody = new THREE.Mesh(mcBoxGeometry(10, 8, 17, 28, 8, 64, 32), furMat);
+    wBody.position.set(0, 15 * PX, 0);
+    const wHead = new THREE.Mesh(mcBoxGeometry(7, 7, 7, 0, 0, 64, 32), furMat);
+    wHead.position.set(0, 0, 1.5 * PX);
+    head.pivot.add(wHead);
+    woolGroup.add(wBody);
+    woolGroup.userData.headWool = wHead;
+  }
+  root.add(body.pivot, head.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot, woolGroup);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], woolGroup, fire: null };
+}
+
+function buildCowModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(12, 10, 18, 18, 4, 64, 32, mat, 0, 17, 0);
+  const head = makePart(8, 8, 6, 0, 0, 64, 32, mat, 0, 20, 10, 0, 0, 2);
+  const hornL = makePart(1, 3, 1, 22, 0, 64, 32, mat, 4.5, 4, 1);
+  const hornR = makePart(1, 3, 1, 22, 0, 64, 32, mat, -4.5, 4, 1);
+  head.pivot.add(hornL.pivot, hornR.pivot);
+  const fl = makePart(4, 12, 4, 0, 16, 64, 32, mat, 4, 12, 6, 0, -6, 0);
+  const fr = makePart(4, 12, 4, 0, 16, 64, 32, mat, -4, 12, 6, 0, -6, 0);
+  const bl = makePart(4, 12, 4, 0, 16, 64, 32, mat, 4, 12, -6, 0, -6, 0);
+  const br = makePart(4, 12, 4, 0, 16, 64, 32, mat, -4, 12, -6, 0, -6, 0);
+  root.add(body.pivot, head.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+}
+
+function buildPigModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(10, 8, 16, 28, 8, 64, 32, mat, 0, 10, 0);
+  const head = makePart(8, 8, 8, 0, 0, 64, 32, mat, 0, 12, 8, 0, 0, 2);
+  const snout = makePart(4, 3, 1, 16, 16, 64, 32, mat, 0, -1, 6.5);
+  head.pivot.add(snout.pivot);
+  const fl = makePart(4, 6, 4, 0, 16, 64, 32, mat, 3, 6, 5, 0, -3, 0);
+  const fr = makePart(4, 6, 4, 0, 16, 64, 32, mat, -3, 6, 5, 0, -3, 0);
+  const bl = makePart(4, 6, 4, 0, 16, 64, 32, mat, 3, 6, -5, 0, -3, 0);
+  const br = makePart(4, 6, 4, 0, 16, 64, 32, mat, -3, 6, -5, 0, -3, 0);
+  root.add(body.pivot, head.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+}
+
+function buildChickenModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(6, 6, 8, 0, 9, 64, 32, mat, 0, 8, 0);
+  const head = makePart(4, 6, 3, 0, 0, 64, 32, mat, 0, 12, 4, 0, 2, 0);
+  const beak = makePart(4, 2, 2, 14, 0, 64, 32, mat, 0, 2, 2);
+  const wattle = makePart(2, 2, 2, 14, 4, 64, 32, mat, 0, 0, 1.5);
+  head.pivot.add(beak.pivot, wattle.pivot);
+  const wingL = makePart(1, 4, 6, 24, 13, 64, 32, mat, 3.5, 9, 0);
+  const wingR = makePart(1, 4, 6, 24, 13, 64, 32, mat, -3.5, 9, 0);
+  const legL = makePart(3, 5, 3, 26, 0, 64, 32, mat, 1.5, 5, 0, 0, -2.5, 0);
+  const legR = makePart(3, 5, 3, 26, 0, 64, 32, mat, -1.5, 5, 0, 0, -2.5, 0);
+  root.add(body.pivot, head.pivot, wingL.pivot, wingR.pivot, legL.pivot, legR.pivot);
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], wings: [wingL.pivot, wingR.pivot], fire: null };
+}
+
+function buildWolfModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(6, 6, 9, 18, 14, 64, 32, mat, 0, 10, -1);
+  const mane = makePart(8, 6, 7, 21, 0, 64, 32, mat, 0, 10.5, 5);
+  const head = makePart(6, 6, 4, 0, 0, 64, 32, mat, 0, 11, 9, 0, 0, 1);
+  const snout = makePart(3, 3, 4, 0, 10, 64, 32, mat, 0, -1, 4.5);
+  const earL = makePart(2, 2, 1, 16, 14, 64, 32, mat, 2, 4, 0.5);
+  const earR = makePart(2, 2, 1, 16, 14, 64, 32, mat, -2, 4, 0.5);
+  head.pivot.add(snout.pivot, earL.pivot, earR.pivot);
+  const tail = makePart(2, 2, 8, 9, 18, 64, 32, mat, 0, 11, -6, 0, 0, -4);
+  tail.pivot.rotation.x = -0.35;
+  const fl = makePart(2, 8, 2, 0, 18, 64, 32, mat, 2, 8, 5, 0, -4, 0);
+  const fr = makePart(2, 8, 2, 0, 18, 64, 32, mat, -2, 8, 5, 0, -4, 0);
+  const bl = makePart(2, 8, 2, 0, 18, 64, 32, mat, 2, 8, -4, 0, -4, 0);
+  const br = makePart(2, 8, 2, 0, 18, 64, 32, mat, -2, 8, -4, 0, -4, 0);
+  root.add(body.pivot, mane.pivot, head.pivot, tail.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+}
+
+function buildRabbitModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(6, 5, 10, 0, 0, 64, 32, mat, 0, 5, 0);
+  const head = makePart(5, 4, 5, 32, 0, 64, 32, mat, 0, 8, 5, 0, 0, 1);
+  const earL = makePart(2, 5, 1, 52, 0, 64, 32, mat, 1.5, 4.5, 0);
+  const earR = makePart(2, 5, 1, 58, 0, 64, 32, mat, -1.5, 4.5, 0);
+  head.pivot.add(earL.pivot, earR.pivot);
+  const tail = makePart(3, 3, 2, 52, 6, 64, 32, mat, 0, 6, -6);
+  const fl = makePart(2, 4, 2, 8, 15, 64, 32, mat, 2, 4, 3, 0, -2, 0);
+  const fr = makePart(2, 4, 2, 0, 15, 64, 32, mat, -2, 4, 3, 0, -2, 0);
+  const bl = makePart(2, 4, 5, 26, 24, 64, 32, mat, 2.5, 3, -3, 0, -1.5, 0);
+  const br = makePart(2, 4, 5, 8, 24, 64, 32, mat, -2.5, 3, -3, 0, -1.5, 0);
+  root.add(body.pivot, head.pivot, tail.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+}
+
+function buildFoxModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(6, 6, 11, 24, 15, 48, 32, mat, 0, 7, 0);
+  const head = makePart(8, 6, 6, 1, 5, 48, 32, mat, 0, 8, 7, 0, 0, 2);
+  const snout = makePart(4, 2, 3, 6, 18, 48, 32, mat, 0, -1.5, 5.5);
+  const earL = makePart(2, 2, 1, 15, 1, 48, 32, mat, 2.5, 4, 1);
+  const earR = makePart(2, 2, 1, 8, 1, 48, 32, mat, -2.5, 4, 1);
+  head.pivot.add(snout.pivot, earL.pivot, earR.pivot);
+  const tail = makePart(4, 5, 9, 30, 0, 48, 32, mat, 0, 6.5, -6, 0, 0, -4.5);
+  const fl = makePart(2, 6, 2, 4, 24, 48, 32, mat, 2, 6, 4, 0, -3, 0);
+  const fr = makePart(2, 6, 2, 13, 24, 48, 32, mat, -2, 6, 4, 0, -3, 0);
+  const bl = makePart(2, 6, 2, 4, 24, 48, 32, mat, 2, 6, -4, 0, -3, 0);
+  const br = makePart(2, 6, 2, 13, 24, 48, 32, mat, -2, 6, -4, 0, -3, 0);
+  root.add(body.pivot, head.pivot, tail.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+}
+
+// drops: [id, min, max, kind]
 const MOB_SPECS = {
-  zombie:   { hp: 20, speed: 2.6, dmg: 3, radius: 0.35, height: 1.9, burns: true,  range: 1.75, cd: 1.0, drops: [[220, 1, 2]] },
-  skeleton: { hp: 20, speed: 2.5, dmg: 3, radius: 0.32, height: 1.9, burns: true,  range: 13.0, cd: 2.0, drops: [[221, 1, 2], [222, 1, 2]] },
-  creeper:  { hp: 20, speed: 2.4, dmg: 0, radius: 0.35, height: 1.7, burns: false, range: 3.0,  cd: 1.5, drops: [[132, 1, 2]] },
-  spider:   { hp: 16, speed: 3.7, dmg: 2, radius: 0.65, height: 0.9, burns: false, range: 1.85, cd: 0.85, drops: [[223, 1, 2], [224, 0, 1]] },
+  // Canavarlar
+  zombie:   { hostile: true,  hp: 20, speed: 2.6, dmg: 3, radius: 0.35, height: 1.9, burns: true,  range: 1.75, cd: 1.0,  drops: [[220, 1, 2, 'item']] },
+  skeleton: { hostile: true,  hp: 20, speed: 2.5, dmg: 3, radius: 0.32, height: 1.9, burns: true,  range: 13.0, cd: 2.0,  drops: [[221, 1, 2, 'item'], [222, 1, 2, 'item']] },
+  creeper:  { hostile: true,  hp: 20, speed: 2.4, dmg: 0, radius: 0.35, height: 1.7, burns: false, range: 3.0,  cd: 1.5,  drops: [[132, 1, 2, 'item']] },
+  spider:   { hostile: true,  hp: 16, speed: 3.7, dmg: 2, radius: 0.65, height: 0.9, burns: false, range: 1.85, cd: 0.85, drops: [[223, 1, 2, 'item'], [224, 0, 1, 'item']] },
+  // Hayvanlar (Pasif, hasar alınca 4.5-6 sn kaçarlar!)
+  sheep:    { hostile: false, hp: 8,  speed: 1.9, dmg: 0, radius: 0.45, height: 1.3, burns: false, drops: [[227, 1, 2, 'item']] },
+  cow:      { hostile: false, hp: 10, speed: 1.8, dmg: 0, radius: 0.5,  height: 1.4, burns: false, drops: [[211, 1, 3, 'item'], [225, 1, 2, 'item']] },
+  pig:      { hostile: false, hp: 10, speed: 2.0, dmg: 0, radius: 0.45, height: 0.9, burns: false, drops: [[212, 1, 3, 'item']] },
+  chicken:  { hostile: false, hp: 4,  speed: 2.1, dmg: 0, radius: 0.28, height: 0.7, burns: false, drops: [[213, 1, 1, 'item'], [226, 1, 2, 'item']] },
+  wolf:     { hostile: false, hp: 8,  speed: 2.6, dmg: 0, radius: 0.35, height: 0.85, burns: false, drops: [] },
+  rabbit:   { hostile: false, hp: 3,  speed: 2.9, dmg: 0, radius: 0.28, height: 0.6, burns: false, hops: true, drops: [[225, 0, 1, 'item']] },
+  fox:      { hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.35, height: 0.7, burns: false, drops: [] },
 };
+
+const PASSIVE_TYPES = ['sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox'];
 
 export class MobManager {
   constructor(scene) {
     this.scene = scene;
     this.mobs = [];
     this.arrows = [];
-    this.spawnTimer = 0;
-    this.nextSpawnIn = 6 + Math.random() * 4;
+    this.hostileTimer = 0;
+    this.nextHostileIn = 4.5 + Math.random() * 2.5;
+    this.passiveTimer = 0;
     this._textures = {
       zombie: loadEntityTexture('textures/entity/zombie.png'),
       skeleton: loadEntityTexture('textures/entity/skeleton.png'),
       creeper: loadEntityTexture('textures/entity/creeper.png'),
       spider: loadEntityTexture('textures/entity/spider.png'),
       spiderEyes: loadEntityTexture('textures/entity/spider_eyes.png'),
+      sheep: loadEntityTexture('textures/entity/sheep.png'),
+      sheepFur: loadEntityTexture('textures/entity/sheep_fur.png'),
+      cow: loadEntityTexture('textures/entity/cow.png'),
+      pig: loadEntityTexture('textures/entity/pig.png'),
+      chicken: loadEntityTexture('textures/entity/chicken.png'),
+      wolf: loadEntityTexture('textures/entity/wolf.png'),
+      rabbit: loadEntityTexture('textures/entity/rabbit.png'),
+      fox: loadEntityTexture('textures/entity/fox.png'),
     };
   }
 
@@ -185,11 +315,10 @@ export class MobManager {
     for (const m of this.mobs) {
       this.scene.remove(m.model.root);
       m.mat.dispose();
+      if (m.furMat) m.furMat.dispose();
     }
     this.mobs.length = 0;
-    for (const a of this.arrows) {
-      this.scene.remove(a.mesh);
-    }
+    for (const a of this.arrows) this.scene.remove(a.mesh);
     this.arrows.length = 0;
   }
 
@@ -205,47 +334,75 @@ export class MobManager {
     const spec = MOB_SPECS[type];
     if (!spec) return null;
     const mat = this._makeMaterial(type);
+    let furMat = null;
     let model;
     if (type === 'zombie') model = buildZombieModel(mat);
     else if (type === 'skeleton') model = buildSkeletonModel(mat);
     else if (type === 'creeper') model = buildCreeperModel(mat);
-    else {
+    else if (type === 'spider') {
       const eyesMat = new THREE.MeshBasicMaterial({
-        map: this._textures.spiderEyes,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
+        map: this._textures.spiderEyes, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
       });
       model = buildSpiderModel(mat, eyesMat);
-    }
+    } else if (type === 'sheep') {
+      furMat = new THREE.MeshLambertMaterial({ map: this._textures.sheepFur, alphaTest: 0.4, transparent: true });
+      model = buildSheepModel(mat, furMat);
+    } else if (type === 'cow') model = buildCowModel(mat);
+    else if (type === 'pig') model = buildPigModel(mat);
+    else if (type === 'chicken') model = buildChickenModel(mat);
+    else if (type === 'wolf') model = buildWolfModel(mat);
+    else if (type === 'rabbit') model = buildRabbitModel(mat);
+    else model = buildFoxModel(mat);
+
     model.root.position.set(x, y, z);
     this.scene.add(model.root);
 
     const mob = {
-      type,
-      spec,
-      mat,
-      model,
+      type, spec, mat, furMat, model,
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
       yaw: Math.random() * Math.PI * 2,
+      headYaw: 0,
+      targetHeadYaw: 0,
       hp: spec.hp,
       maxHp: spec.hp,
       onGround: false,
       walkPhase: Math.random() * 6,
-      attackCd: 0.5,
+      attackCd: 0.6,
       hurtTimer: 0,
       burnTimer: 0,
-      fuseTimer: -1, // Creeper fünyesi
+      fuseTimer: -1,
       aggro: false,
-      wanderYaw: Math.random() * Math.PI * 2,
-      wanderT: 2 + Math.random() * 3,
+      // Gelişmiş MC 1.21.1 Wander + Flee durum makinesi
+      aiState: 'idle', // 'idle' | 'wander' | 'flee'
+      aiTimer: 1.5 + Math.random() * 3.0,
+      wanderTarget: null,
+      fleeTimer: 0,
+      fleeYaw: 0,
+      sheared: false,
+      woolRegrowT: 0,
       dead: false,
       deathTimer: 0,
       farTimer: 0,
     };
     this.mobs.push(mob);
     return mob;
+  }
+
+  // Koyun kırkma (Makas + sağ tık): 1 Beyaz Yün düşürür
+  shearSheep(mob, hooks) {
+    if (!mob || mob.dead || mob.type !== 'sheep' || mob.sheared) return false;
+    mob.sheared = true;
+    mob.woolRegrowT = 60;
+    if (mob.model.woolGroup) {
+      mob.model.woolGroup.visible = false;
+      if (mob.model.woolGroup.userData.headWool) mob.model.woolGroup.userData.headWool.visible = false;
+    }
+    playShear();
+    if (hooks?.spawnDrop) {
+      hooks.spawnDrop(28, mob.pos.x - 0.5, mob.pos.y + 0.3, mob.pos.z - 0.5, 'block');
+    }
+    return true;
   }
 
   _isSolid(getBlock, bx, by, bz) {
@@ -278,56 +435,89 @@ export class MobManager {
     return true;
   }
 
-  _isValidSpawnFloor(id) {
+  _isValidSpawnFloor(id, grassOnly = false) {
     if (!id || !isOpaque(id)) return false;
-    // Yaprak, cam, ana kaya, kapı, sandık, meşale, sıvı üstüne mob doğmaz (MC 1.21.1)
-    if (id === 6 || id === 9 || id === 10 || id === 21 || id === 25 || id === 26 || id === 27 || id === 67 || id === 70) return false;
+    if (grassOnly) return id === 1 || id === 18;
+    if (id === 6 || id === 9 || id === 10 || id === 21 || id === 25 || id === 26 || id === 27 || id === 67 || id === 70 || id >= 182) return false;
     return true;
   }
 
-  _trySpawnNightMob(hooks) {
-    if (this.mobs.length >= MAX_MOBS) return;
-    const { playerPos, getBlock, isNearLight } = hooks;
-    // Yakın 32 blok içinde zaten yeterli mob varsa yeni doğurma
-    let nearCount = 0;
-    for (const m of this.mobs) {
-      if (m.pos.distanceToSquared(playerPos) < SOFT_DESPAWN_DIST * SOFT_DESPAWN_DIST) nearCount++;
-    }
-    if (nearCount >= MAX_NEAR_MOBS) return;
-
-    // En fazla 4 deneme ile geçerli karanlık yüzey bul
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
-      const sx = Math.floor(playerPos.x + Math.cos(angle) * dist);
-      const sz = Math.floor(playerPos.z + Math.sin(angle) * dist);
-
-      // Başka bir mobun 9 blok yakınına üst üste doğma
-      let crowded = false;
-      for (const m of this.mobs) {
-        const dx = m.pos.x - (sx + 0.5), dz = m.pos.z - (sz + 0.5);
-        if (dx * dx + dz * dz < 81) { crowded = true; break; }
+  // Su/lav/uçurumdan kaçınarak 4..10 blok mesafede geçerli dolaşma hedefi seç
+  _pickWanderTarget(m, getBlock) {
+    for (let t = 0; t < 6; t++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 4 + Math.random() * 6;
+      const tx = m.pos.x + Math.cos(ang) * dist;
+      const tz = m.pos.z + Math.sin(ang) * dist;
+      const bx = Math.floor(tx), bz = Math.floor(tz);
+      const baseY = Math.floor(m.pos.y);
+      // Uçurum veya sıvı kontrolü
+      let ok = false;
+      for (let dy = 1; dy >= -2; dy--) {
+        const floor = getBlock(bx, baseY + dy - 1, bz);
+        const at = getBlock(bx, baseY + dy, bz);
+        if (isOpaque(floor) && at === 0) { ok = true; break; }
       }
-      if (crowded) continue;
+      if (ok) return { x: tx, z: tz };
+    }
+    return null;
+  }
 
+  _trySpawnHostilePack(hooks) {
+    let hostileCount = 0;
+    for (const m of this.mobs) if (m.spec.hostile) hostileCount++;
+    if (hostileCount >= MAX_HOSTILE) return;
+
+    const { playerPos, getBlock, isNearLight } = hooks;
+    const r = Math.random();
+    const type = r < 0.35 ? 'zombie' : r < 0.60 ? 'skeleton' : r < 0.80 ? 'creeper' : 'spider';
+    const packSize = Math.min(MAX_HOSTILE - hostileCount, 1 + Math.floor(Math.random() * 2));
+
+    const angle = Math.random() * Math.PI * 2;
+    const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
+    const centerX = Math.floor(playerPos.x + Math.cos(angle) * dist);
+    const centerZ = Math.floor(playerPos.z + Math.sin(angle) * dist);
+
+    for (let p = 0; p < packSize; p++) {
+      const sx = centerX + Math.floor((Math.random() - 0.5) * 6);
+      const sz = centerZ + Math.floor((Math.random() - 0.5) * 6);
       const baseY = Math.floor(playerPos.y);
       let sy = null;
       for (let y = baseY + 14; y >= baseY - 14; y--) {
-        const below = getBlock(sx, y - 1, sz);
-        const b0 = getBlock(sx, y, sz);
-        const b1 = getBlock(sx, y + 1, sz);
-        if (this._isValidSpawnFloor(below) && b0 === 0 && b1 === 0) {
-          sy = y;
-          break;
+        if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz)) && getBlock(sx, y, sz) === 0 && getBlock(sx, y + 1, sz) === 0) {
+          sy = y; break;
         }
       }
       if (sy === null) continue;
       if (isNearLight && isNearLight(sx, sy, sz)) continue;
-
-      const r = Math.random();
-      const type = r < 0.35 ? 'zombie' : r < 0.60 ? 'skeleton' : r < 0.80 ? 'creeper' : 'spider';
       this.summon(type, sx + 0.5, sy, sz + 0.5);
-      return;
+    }
+  }
+
+  _trySpawnPassivePack(hooks) {
+    let passiveCount = 0;
+    for (const m of this.mobs) if (!m.spec.hostile) passiveCount++;
+    if (passiveCount >= MAX_PASSIVE) return;
+
+    const { playerPos, getBlock } = hooks;
+    const type = PASSIVE_TYPES[Math.floor(Math.random() * PASSIVE_TYPES.length)];
+    const packSize = Math.min(MAX_PASSIVE - passiveCount, 1 + Math.floor(Math.random() * 2));
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 18 + Math.random() * 34;
+    const cx = Math.floor(playerPos.x + Math.cos(angle) * dist);
+    const cz = Math.floor(playerPos.z + Math.sin(angle) * dist);
+
+    for (let p = 0; p < packSize; p++) {
+      const sx = cx + Math.floor((Math.random() - 0.5) * 5);
+      const sz = cz + Math.floor((Math.random() - 0.5) * 5);
+      const baseY = Math.floor(playerPos.y);
+      let sy = null;
+      for (let y = baseY + 14; y >= baseY - 14; y--) {
+        if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz), true) && getBlock(sx, y, sz) === 0 && getBlock(sx, y + 1, sz) === 0) {
+          sy = y; break;
+        }
+      }
+      if (sy !== null) this.summon(type, sx + 0.5, sy, sz + 0.5);
     }
   }
 
@@ -338,31 +528,18 @@ export class MobManager {
     to.y += 1.1;
     const diff = to.sub(start);
     const horiz = Math.hypot(diff.x, diff.z);
-    diff.y += horiz * 0.14; // yerçekimi telafisi
+    diff.y += horiz * 0.14;
     diff.normalize();
-    const speed = 22;
 
     const grp = new THREE.Group();
-    const shaft = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05, 0.05, 0.55),
-      new THREE.MeshLambertMaterial({ color: 0x8b6b3e })
-    );
-    const tip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.08, 0.1),
-      new THREE.MeshLambertMaterial({ color: 0xbfc4cc })
-    );
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.55), new THREE.MeshLambertMaterial({ color: 0x8b6b3e }));
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.1), new THREE.MeshLambertMaterial({ color: 0xbfc4cc }));
     tip.position.z = 0.28;
     grp.add(shaft, tip);
     grp.position.copy(start);
     grp.lookAt(start.clone().add(diff));
     this.scene.add(grp);
-
-    this.arrows.push({
-      mesh: grp,
-      pos: start,
-      vel: diff.multiplyScalar(speed),
-      life: 6.0,
-    });
+    this.arrows.push({ mesh: grp, pos: start, vel: diff.multiplyScalar(22), life: 6.0 });
     playBowShoot();
   }
 
@@ -370,21 +547,17 @@ export class MobManager {
     let best = null, bestDist = maxDist;
     for (const m of this.mobs) {
       if (m.dead) continue;
-      // Küre/silindir yaklaşımı ile hızlı ve tutarlı isabet
-      const r = m.spec.radius + 0.25;
-      const cx = m.pos.x, cy = m.pos.y + m.spec.height * 0.5, cz = m.pos.z;
-      const ox = cx - origin.x, oy = cy - origin.y, oz = cz - origin.z;
+      const r = m.spec.radius + 0.28;
+      const cx = m.pos.x, cz = m.pos.z;
+      const ox = cx - origin.x, oy = (m.pos.y + m.spec.height * 0.5) - origin.y, oz = cz - origin.z;
       const proj = ox * dir.x + oy * dir.y + oz * dir.z;
       if (proj < 0 || proj > bestDist) continue;
       const px = origin.x + dir.x * proj;
       const py = origin.y + dir.y * proj;
       const pz = origin.z + dir.z * proj;
-      if (py < m.pos.y - 0.15 || py > m.pos.y + m.spec.height + 0.15) continue;
+      if (py < m.pos.y - 0.15 || py > m.pos.y + m.spec.height + 0.2) continue;
       const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
-      if (d2 <= r * r) {
-        bestDist = proj;
-        best = m;
-      }
+      if (d2 <= r * r) { bestDist = proj; best = m; }
     }
     return best;
   }
@@ -400,16 +573,26 @@ export class MobManager {
     mob.onGround = false;
     playHit();
 
+    // Pasif hayvan hasar alınca 4.5–6 saniye panikleyip kaçar, sonra durur!
+    if (!mob.spec.hostile && mob.hp > 0) {
+      mob.aiState = 'flee';
+      mob.fleeTimer = 4.5 + Math.random() * 1.5;
+      mob.fleeYaw = Math.atan2(knockDir.x, knockDir.z) + (Math.random() - 0.5) * 0.7;
+    }
+
     if (mob.hp <= 0) {
       mob.dead = true;
       mob.deathTimer = 0.45;
-      // Gerçek eşyaları tek tek yere düşür (MC 1.21.1 mob drop tablosu — alınabilir item)
       if (hooks?.spawnDrop) {
-        for (const [itemId, minC, maxC] of mob.spec.drops) {
+        for (const [itemId, minC, maxC, kind] of mob.spec.drops) {
           const count = minC + Math.floor(Math.random() * (maxC - minC + 1));
           for (let c = 0; c < count; c++) {
-            hooks.spawnDrop(itemId, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, 'item');
+            hooks.spawnDrop(itemId, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, kind || 'item');
           }
+        }
+        // Yünlü koyun ölünce 1 Beyaz Yün de düşürür (MC 1.21.1)
+        if (mob.type === 'sheep' && !mob.sheared) {
+          hooks.spawnDrop(28, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, 'block');
         }
       }
     }
@@ -419,24 +602,31 @@ export class MobManager {
   update(dt, hooks) {
     if (!dt || dt <= 0) return;
     const { playerPos, timeOfDay, gamemode, playerDead, getBlock, damagePlayer, onCreeperExplode } = hooks;
-    const isNight = timeOfDay >= 13188 && timeOfDay <= 22812; // MC 1.21.1 gerçek düşman mob gecesi
+    const isNight = timeOfDay >= 13188 && timeOfDay <= 22812;
     const isDay = timeOfDay < 12542 || timeOfDay > 23460;
 
-    // 1) Gece olunca MC 1.21.1 ritmiyle dengeli mob spawn (8–12 sn aralık)
+    // 1) Gece canavar paketi doğuşu (MC 1.21.1 temposu: 4.5-7 sn)
     if (isNight) {
-      this.spawnTimer += dt;
-      if (this.spawnTimer >= this.nextSpawnIn) {
-        this.spawnTimer = 0;
-        this.nextSpawnIn = 8 + Math.random() * 4;
-        this._trySpawnNightMob(hooks);
+      this.hostileTimer += dt;
+      if (this.hostileTimer >= this.nextHostileIn) {
+        this.hostileTimer = 0;
+        this.nextHostileIn = 4.5 + Math.random() * 2.5;
+        this._trySpawnHostilePack(hooks);
       }
     }
 
-    // 2) Mob güncelleme
+    // 2) Gündüz çim alanlarda doğal hayvan doğuşu
+    if (isDay) {
+      this.passiveTimer += dt;
+      if (this.passiveTimer >= 5.5) {
+        this.passiveTimer = 0;
+        this._trySpawnPassivePack(hooks);
+      }
+    }
+
+    // 3) Mob & Hayvan güncellemesi
     for (let i = this.mobs.length - 1; i >= 0; i--) {
       const m = this.mobs[i];
-
-      // Ölüm animasyonu
       if (m.dead) {
         m.deathTimer -= dt;
         m.mat.color.setHex(0xff6666);
@@ -444,6 +634,7 @@ export class MobManager {
         if (m.deathTimer <= 0) {
           this.scene.remove(m.model.root);
           m.mat.dispose();
+          if (m.furMat) m.furMat.dispose();
           this.mobs.splice(i, 1);
         }
         continue;
@@ -452,18 +643,30 @@ export class MobManager {
       const dx = playerPos.x - m.pos.x;
       const dy = playerPos.y - m.pos.y;
       const dz = playerPos.z - m.pos.z;
-      const distSq = dx * dx + dy * dy + dz * dz;
-      const dist = Math.sqrt(distSq);
+      const dist = Math.hypot(dx, dy, dz);
 
-      // Uzaklaşınca anında despawn (>68) veya 32+ blokta 30 sn sonra yumuşak despawn (MC 1.21.1)
-      if (dist > SOFT_DESPAWN_DIST) m.farTimer += dt;
+      // Despawn kontrolü (pasif hayvanlar sadece çok uzaklaşınca silinir)
+      if (dist > SOFT_DESPAWN_DIST && m.spec.hostile) m.farTimer += dt;
       else m.farTimer = 0;
-      const softDespawn = m.farTimer > 30 && Math.random() < dt * 0.08;
+      const softDespawn = m.spec.hostile && m.farTimer > 30 && Math.random() < dt * 0.08;
       if (dist > DESPAWN_DIST || m.pos.y < -80 || softDespawn) {
         this.scene.remove(m.model.root);
         m.mat.dispose();
+        if (m.furMat) m.furMat.dispose();
         this.mobs.splice(i, 1);
         continue;
+      }
+
+      // Koyun yün uzaması
+      if (m.type === 'sheep' && m.sheared) {
+        m.woolRegrowT -= dt;
+        if (m.woolRegrowT <= 0) {
+          m.sheared = false;
+          if (m.model.woolGroup) {
+            m.model.woolGroup.visible = true;
+            if (m.model.woolGroup.userData.headWool) m.model.woolGroup.userData.headWool.visible = true;
+          }
+        }
       }
 
       // Gündüz güneş yanması (Zombi & İskelet)
@@ -479,25 +682,24 @@ export class MobManager {
         m.model.fire.visible = false;
       }
 
-      // Hasar flaşı
+      // Hasar / Creeper fünye flaşı
       if (m.hurtTimer > 0) {
         m.hurtTimer -= dt;
         m.mat.color.setHex(0xff6666);
       } else if (m.type === 'creeper' && m.fuseTimer >= 0) {
-        const flash = Math.floor(m.fuseTimer * 12) % 2 === 0;
-        m.mat.color.setHex(flash ? 0xffffff : 0xcccccc);
+        m.mat.color.setHex(Math.floor(m.fuseTimer * 12) % 2 === 0 ? 0xffffff : 0xcccccc);
       } else {
         m.mat.color.setHex(0xffffff);
       }
 
-      // Hedefleme: creative modda veya oyuncu ölüyse saldırmaz; örümcek gündüz nötr (vurulmazsa)
-      const canTarget = gamemode === 'survival' && !playerDead && dist < 30 &&
+      const canTarget = m.spec.hostile && gamemode === 'survival' && !playerDead && dist < 30 &&
         (m.type !== 'spider' || isNight || m.aggro);
 
       let moveX = 0, moveZ = 0;
       if (canTarget) {
         const targetYaw = Math.atan2(dx, dz);
-        m.yaw = targetYaw;
+        m.yaw = lerpAngle(m.yaw, targetYaw, dt * 10);
+        m.targetHeadYaw = 0;
 
         if (m.type === 'creeper') {
           if (dist < 3.2) {
@@ -506,7 +708,6 @@ export class MobManager {
             const s = 1 + Math.sin(m.fuseTimer * 18) * 0.08 + m.fuseTimer * 0.16;
             m.model.root.scale.set(s, 1 + m.fuseTimer * 0.08, s);
             if (m.fuseTimer >= 1.5) {
-              // Creeper patlar!
               playExplode();
               if (onCreeperExplode) onCreeperExplode(m.pos.x, m.pos.y + 0.8, m.pos.z, 3);
               this.scene.remove(m.model.root);
@@ -515,108 +716,126 @@ export class MobManager {
               continue;
             }
           } else {
-            if (dist > 6.0 && m.fuseTimer >= 0) {
-              m.fuseTimer = -1;
-              m.model.root.scale.set(1, 1, 1);
-            }
+            if (dist > 6.0 && m.fuseTimer >= 0) { m.fuseTimer = -1; m.model.root.scale.set(1, 1, 1); }
             moveX = (dx / dist) * m.spec.speed;
             moveZ = (dz / dist) * m.spec.speed;
           }
         } else if (m.type === 'skeleton') {
-          if (dist > 11) {
-            moveX = (dx / dist) * m.spec.speed;
-            moveZ = (dz / dist) * m.spec.speed;
-          } else if (dist < 5.5) {
-            moveX = -(dx / dist) * m.spec.speed * 0.7;
-            moveZ = -(dz / dist) * m.spec.speed * 0.7;
-          } else {
-            // Yan strafe
-            moveX = -(dz / dist) * m.spec.speed * 0.45;
-            moveZ = (dx / dist) * m.spec.speed * 0.45;
-          }
+          if (dist > 11) { moveX = (dx / dist) * m.spec.speed; moveZ = (dz / dist) * m.spec.speed; }
+          else if (dist < 5.5) { moveX = -(dx / dist) * m.spec.speed * 0.7; moveZ = -(dz / dist) * m.spec.speed * 0.7; }
+          else { moveX = -(dz / dist) * m.spec.speed * 0.45; moveZ = (dx / dist) * m.spec.speed * 0.45; }
           m.attackCd -= dt;
-          if (m.attackCd <= 0 && dist < 18) {
-            m.attackCd = m.spec.cd;
-            this._shootArrow(m, playerPos);
-          }
+          if (m.attackCd <= 0 && dist < 18) { m.attackCd = m.spec.cd; this._shootArrow(m, playerPos); }
         } else {
-          // Zombi & Örümcek: yaklaş + yakın dövüş
           moveX = (dx / dist) * m.spec.speed;
           moveZ = (dz / dist) * m.spec.speed;
           m.attackCd -= dt;
           if (m.type === 'spider' && dist < 4.0 && dist > 1.8 && m.onGround) {
-            // Örümcek sıçraması
-            m.vel.y = 6.2;
-            m.vel.x = (dx / dist) * 6.0;
-            m.vel.z = (dz / dist) * 6.0;
-            m.onGround = false;
+            m.vel.y = 6.2; m.vel.x = (dx / dist) * 6.0; m.vel.z = (dz / dist) * 6.0; m.onGround = false;
           }
           if (dist < m.spec.range && m.attackCd <= 0) {
             m.attackCd = m.spec.cd;
             if (damagePlayer) damagePlayer(m.spec.dmg, m.type);
           }
         }
-      } else {
-        // Hedef yoksa sakin dolaşma
-        m.wanderT -= dt;
-        if (m.wanderT <= 0) {
-          m.wanderT = 2.5 + Math.random() * 4;
-          m.wanderYaw = Math.random() * Math.PI * 2;
+      } else if (m.aiState === 'flee' && m.fleeTimer > 0) {
+        // Panik kaçış (hasar alan hayvan 4.5-6 sn koşarak kaçar, sonra durur!)
+        m.fleeTimer -= dt;
+        if (Math.random() < dt * 1.2) m.fleeYaw += (Math.random() - 0.5) * 0.8;
+        m.yaw = lerpAngle(m.yaw, m.fleeYaw, dt * 10);
+        const fleeSpd = m.spec.speed * 1.85;
+        moveX = Math.sin(m.yaw) * fleeSpd;
+        moveZ = Math.cos(m.yaw) * fleeSpd;
+        if (m.fleeTimer <= 0) {
+          m.aiState = 'idle';
+          m.aiTimer = 2.0 + Math.random() * 2.5;
         }
-        m.yaw = m.wanderYaw;
-        moveX = Math.sin(m.yaw) * m.spec.speed * 0.35;
-        moveZ = Math.cos(m.yaw) * m.spec.speed * 0.35;
+      } else {
+        // Gerçek MC 1.21.1 Wander AI (idle <-> hedefe yürüme)
+        m.aiTimer -= dt;
+        if (m.aiState === 'idle') {
+          if (Math.random() < dt * 0.8) m.targetHeadYaw = (Math.random() - 0.5) * 1.1;
+          if (m.aiTimer <= 0) {
+            const target = this._pickWanderTarget(m, getBlock);
+            if (target) {
+              m.aiState = 'wander';
+              m.wanderTarget = target;
+              m.aiTimer = 4.0 + Math.random() * 4.0;
+            } else {
+              m.aiTimer = 2.0 + Math.random() * 2.0;
+            }
+          }
+        } else {
+          // 'wander'
+          const wt = m.wanderTarget;
+          if (!wt || m.aiTimer <= 0) {
+            m.aiState = 'idle';
+            m.aiTimer = 2.5 + Math.random() * 3.5;
+            m.wanderTarget = null;
+          } else {
+            const wdx = wt.x - m.pos.x, wdz = wt.z - m.pos.z;
+            const wd = Math.hypot(wdx, wdz);
+            if (wd < 0.7) {
+              m.aiState = 'idle';
+              m.aiTimer = 2.5 + Math.random() * 4.0;
+              m.wanderTarget = null;
+            } else {
+              const desiredYaw = Math.atan2(wdx, wdz);
+              m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 6);
+              m.targetHeadYaw = 0;
+              const spd = m.spec.speed * 0.58;
+              moveX = Math.sin(m.yaw) * spd;
+              moveZ = Math.cos(m.yaw) * spd;
+            }
+          }
+        }
       }
 
-      // Yatay hız karışımı (knockback'i ezmeden yumuşak yaklaşım)
+      // Fizik & çarpışma
       m.vel.x += (moveX - m.vel.x) * Math.min(1, dt * 8);
       m.vel.z += (moveZ - m.vel.z) * Math.min(1, dt * 8);
-      m.vel.y -= 24 * dt;
-      if (m.vel.y < -30) m.vel.y = -30;
+      // Tavuk yavaş süzülür
+      const grav = (m.type === 'chicken' && m.vel.y < 0) ? 7 : 24;
+      m.vel.y -= grav * dt;
+      if (m.vel.y < (m.type === 'chicken' ? -3.5 : -30)) m.vel.y = (m.type === 'chicken' ? -3.5 : -30);
 
-      // X ekseni hareketi + engel aşma (zıplama / örümcek tırmanışı)
-      const nx = m.pos.x + m.vel.x * dt;
+      // Tavşan yürürken zıplar (hop)
+      if (m.spec.hops && m.onGround && Math.hypot(moveX, moveZ) > 0.3) {
+        m.vel.y = 5.4; m.onGround = false;
+      }
+
       let hitWall = false;
-      if (!this._collides(getBlock, nx, m.pos.y, m.pos.z, m.spec.radius, m.spec.height)) {
-        m.pos.x = nx;
-      } else {
-        hitWall = true;
-        m.vel.x = 0;
-      }
+      const nx = m.pos.x + m.vel.x * dt;
+      if (!this._collides(getBlock, nx, m.pos.y, m.pos.z, m.spec.radius, m.spec.height)) m.pos.x = nx;
+      else { hitWall = true; m.vel.x = 0; }
 
-      // Z ekseni hareketi
       const nz = m.pos.z + m.vel.z * dt;
-      if (!this._collides(getBlock, m.pos.x, m.pos.y, nz, m.spec.radius, m.spec.height)) {
-        m.pos.z = nz;
-      } else {
-        hitWall = true;
-        m.vel.z = 0;
-      }
+      if (!this._collides(getBlock, m.pos.x, m.pos.y, nz, m.spec.radius, m.spec.height)) m.pos.z = nz;
+      else { hitWall = true; m.vel.z = 0; }
 
       if (hitWall) {
-        if (m.type === 'spider') m.vel.y = 4.2; // Örümcek duvara tırmanır!
+        if (m.type === 'spider') m.vel.y = 4.2;
         else if (m.onGround) { m.vel.y = 8.4; m.onGround = false; }
       }
 
-      // Y ekseni hareketi
       const ny = m.pos.y + m.vel.y * dt;
       if (!this._collides(getBlock, m.pos.x, ny, m.pos.z, m.spec.radius, m.spec.height)) {
-        m.pos.y = ny;
-        m.onGround = false;
+        m.pos.y = ny; m.onGround = false;
       } else {
-        if (m.vel.y < 0) {
-          m.pos.y = Math.floor(m.pos.y);
-          m.onGround = true;
-        }
+        if (m.vel.y < 0) { m.pos.y = Math.floor(m.pos.y); m.onGround = true; }
         m.vel.y = 0;
       }
 
-      // Model pozisyonu ve yürüme animasyonu
+      // Model & animasyonlar
       m.model.root.position.copy(m.pos);
       m.model.root.rotation.y = m.yaw;
+      if (m.model.head) {
+        m.headYaw += (m.targetHeadYaw - m.headYaw) * Math.min(1, dt * 6);
+        m.model.head.rotation.y = m.headYaw;
+      }
       const spd = Math.hypot(m.vel.x, m.vel.z);
-      if (spd > 0.2) {
-        m.walkPhase += dt * spd * 2.8;
+      if (spd > 0.15) {
+        m.walkPhase += dt * spd * 3.0;
         const swing = Math.sin(m.walkPhase) * 0.55;
         if (m.type === 'spider') {
           for (let li = 0; li < m.model.limbs.length; li++) {
@@ -627,10 +846,17 @@ export class MobManager {
             m.model.limbs[li].rotation.x = (li % 2 === 0 ? swing : -swing);
           }
         }
+      } else {
+        for (const limb of m.model.limbs) limb.rotation.x *= Math.max(0, 1 - dt * 10);
+      }
+      if (m.model.wings) {
+        const flap = !m.onGround ? Math.sin(performance.now() * 0.03) * 0.8 + 0.5 : 0;
+        m.model.wings[0].rotation.z = flap;
+        m.model.wings[1].rotation.z = -flap;
       }
     }
 
-    // 3) İskelet okları güncellemesi
+    // 4) İskelet okları
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i];
       a.life -= dt;
@@ -639,10 +865,8 @@ export class MobManager {
       a.mesh.position.copy(a.pos);
       a.mesh.lookAt(a.pos.clone().add(a.vel));
 
-      // Oyuncuya isabet kontrolü
       if (gamemode === 'survival' && !playerDead) {
-        const dx = a.pos.x - playerPos.x;
-        const dz = a.pos.z - playerPos.z;
+        const dx = a.pos.x - playerPos.x, dz = a.pos.z - playerPos.z;
         if (dx * dx + dz * dz < 0.45 * 0.45 && a.pos.y >= playerPos.y && a.pos.y <= playerPos.y + 1.8) {
           if (damagePlayer) damagePlayer(3, 'skeleton');
           this.scene.remove(a.mesh);
@@ -650,8 +874,6 @@ export class MobManager {
           continue;
         }
       }
-
-      // Bloğa çarpma veya ömür bitimi
       if (a.life <= 0 || this._isSolid(getBlock, Math.floor(a.pos.x), Math.floor(a.pos.y), Math.floor(a.pos.z))) {
         this.scene.remove(a.mesh);
         this.arrows.splice(i, 1);

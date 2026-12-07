@@ -142,3 +142,21 @@ export function playBowShoot() {
   o.connect(g).connect(a.destination);
   o.start(t0); o.stop(t0 + 0.15);
 }
+
+export function playShear() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const vol = masterGain(window.gameSettings?.volume);
+  for (let i = 0; i < 2; i++) {
+    const t = t0 + i * 0.055;
+    const o = a.createOscillator();
+    const g = a.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1600 - i * 350, t);
+    o.frequency.exponentialRampToValueAtTime(600, t + 0.04);
+    g.gain.setValueAtTime(0.14 * vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    o.connect(g).connect(a.destination);
+    o.start(t); o.stop(t + 0.055);
+  }
+}

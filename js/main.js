@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MIN_Y, MAX_Y, SEA_LEVEL, REACH, EYE, PW, PH, RENDER_DISTANCE, DEFAULT_SEED, SAVE_AUTOSAVE_MS } from './core/config.js';
-import { BLOCKS, HOTBAR_DEFAULT, BREAK_TIME } from './world/blocks.js';
+import { BLOCKS, HOTBAR_DEFAULT, BREAK_TIME, defaultKindOf } from './world/blocks.js';
 import { ITEMS, breakInfo, armorReduction } from './world/items.js';
 import { buildAtlas } from './core/atlas.js';
 import { ChunkManager } from './world/chunks.js';
@@ -26,9 +26,10 @@ import { Effects } from './world/effects.js';
 import { MobManager } from './world/mobs.js';
 import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
+import { getBind } from './core/keybinds.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
-const BUILD = 'v16';
+const BUILD = 'v17';
 window.__BUILD = BUILD;
 try { console.log('%cThree.js Minecraft ' + BUILD, 'font-weight:bold'); } catch {}
 try { document.getElementById('buildTag').textContent = BUILD; } catch {}
@@ -177,6 +178,10 @@ let lastLeafDecayCheck = 0;
 
 // Meşale ışık takibi: koyulan/kırılan meşaleler + sarı ışık havuzu
 const torchMap = new Map(); // "x,y,z" -> facing (0 yerde, 1..4 duvarda)
+const stairMap = new Map(); // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
+const bedMap = new Map();   // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
+let bedSpawnPos = null;     // uyunan yatağın respawn koordinatı
+let sleepState = null;      // { remaining: 10, bedX, bedY, bedZ } | null
 const lavaSet = new Set();  // "x,y,z" lav blokları (meşale gibi statik ışık kaynağı; dünya gen + kova + sim)
 const TORCH_DIR = [[0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]; // mesaleden destega yon
 const torchLights = [];
@@ -285,6 +290,24 @@ function isFloorSolid(x, y, z) {
   if (id === 21 || id === 25 || id === 26 || id === 86) return false;
   return true;
 }
+function blockTopHeight(bx, by, bz, wx, wz) {
+  const id = getBlock(bx, by, bz);
+  if (!id || isFluid(id) || id === 21 || id === 86) return 0;
+  const b = BLOCKS[id];
+  if (!b) return 1;
+  if (b.slab) return 0.5;
+  if (b.bed) return 9 / 16;
+  if (b.stair) {
+    const f = stairMap.get(tkey(bx, by, bz)) || 0;
+    const lx = wx - bx, lz = wz - bz;
+    // Üst arka basamaktaysa 1.0, ön alt basamaktaysa 0.5
+    if (f === 0) return lz < 0.5 ? 1.0 : 0.5;
+    if (f === 1) return lz >= 0.5 ? 1.0 : 0.5;
+    if (f === 2) return lx < 0.5 ? 1.0 : 0.5;
+    return lx >= 0.5 ? 1.0 : 0.5;
+  }
+  return 1;
+}
 function solidAt(x, y, z) {
   const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
   const id = getBlock(bx, by, bz);
@@ -296,18 +319,16 @@ function solidAt(x, y, z) {
     try {
       const st = doorMgr.map.get(bx + ',' + doorBaseY + ',' + bz);
       if (st && st.open) return false;
-      // Kapı kapalı: Oyuncu bu kapı bloğunun içindeyse serbestçe adım atıp çıkabilsin
       if (typeof player !== 'undefined' && player && player.pos) {
-        if (Math.floor(player.pos.x) === bx && Math.floor(player.pos.z) === bz) {
-          return false;
-        }
+        if (Math.floor(player.pos.x) === bx && Math.floor(player.pos.z) === bz) return false;
       }
       return true;
     } catch { return true; }
   }
-  return true;
+  const h = blockTopHeight(bx, by, bz, x, z);
+  return (y - by) < h;
 }
-function inWater(px, py, pz) { return getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz)) === 16; }
+function inWater(px, py, pz) { return fluidTypeOf(getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz))) === FLUID_WATER; }
 // Lav içinde mi? (kaynak 87 veya akan lav 95-97)
 function inLava(px, py, pz) { return fluidTypeOf(getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz))) === FLUID_LAVA; }
 function collides(px, py, pz) {
@@ -355,8 +376,8 @@ function movePlayer(dt) {
   const slwLv = statusEffects.levelOf('slowness');
   const effSpdMul = Math.max(0.2, 1 + spdLv * 0.2 - slwLv * 0.15);
   const speed = currentSpeed * (inLavaNow ? 0.45 : 1) * effSpdMul;
-  const f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
-  const s = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+  const f = (keys[getBind('forward')] ? 1 : 0) - (keys[getBind('back')] ? 1 : 0);
+  const s = (keys[getBind('right')] ? 1 : 0) - (keys[getBind('left')] ? 1 : 0);
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   let dx = (-sin * f + cos * s), dz = (-cos * f - sin * s);
   const len = Math.hypot(dx, dz) || 1;
@@ -374,20 +395,31 @@ function movePlayer(dt) {
     }
   }
 
-  if (!collides(player.pos.x + dx, player.pos.y, player.pos.z)) player.pos.x += dx;
-  if (!collides(player.pos.x, player.pos.y, player.pos.z + dz)) player.pos.z += dz;
+  // Otomatik Basamak Çıkma (MC 1.21.1 Auto Step-Up: yarım basamak & merdivenlere zıplamadan çık)
+  if (!collides(player.pos.x + dx, player.pos.y, player.pos.z)) {
+    player.pos.x += dx;
+  } else if (player.onGround && !player.flying && !collides(player.pos.x + dx, player.pos.y + 0.56, player.pos.z)) {
+    player.pos.y += 0.52;
+    player.pos.x += dx;
+  }
+  if (!collides(player.pos.x, player.pos.y, player.pos.z + dz)) {
+    player.pos.z += dz;
+  } else if (player.onGround && !player.flying && !collides(player.pos.x, player.pos.y + 0.56, player.pos.z + dz)) {
+    player.pos.y += 0.52;
+    player.pos.z += dz;
+  }
 
   const water = inWater(player.pos.x, player.pos.y, player.pos.z);
   const lava = inLava(player.pos.x, player.pos.y, player.pos.z);
 
   if (player.flying) {
     player.vel.y = 0;
-    if (keys['Space']) player.pos.y += 10 * dt;
-    if (keys['ShiftLeft']) player.pos.y -= 10 * dt;
+    if (keys[getBind('jump')]) player.pos.y += 10 * dt;
+    if (keys[getBind('sneak')]) player.pos.y -= 10 * dt;
     // uçarken çarpışma: yukarı/aşağı da kontrol
     if (collides(player.pos.x, player.pos.y, player.pos.z)) {
-      if (keys['Space']) player.pos.y -= 10 * dt;
-      if (keys['ShiftLeft']) player.pos.y += 10 * dt;
+      if (keys[getBind('jump')]) player.pos.y -= 10 * dt;
+      if (keys[getBind('sneak')]) player.pos.y += 10 * dt;
     }
     if (player.pos.y > MAX_Y + 10) player.pos.y = MAX_Y + 10;
     if (player.pos.y < MIN_Y + 1) player.pos.y = MIN_Y + 1;
@@ -447,7 +479,7 @@ function movePlayer(dt) {
 
   player.vel.y -= (water ? 8 : 28) * dt;
   if (player.vel.y < (water ? -6 : -40)) player.vel.y = (water ? -6 : -40);
-  if (keys['Space']) {
+  if (keys[getBind('jump')]) {
     if (water) player.vel.y = 5;
     else if (player.onGround) player.vel.y = 9 + statusEffects.levelOf('jump_boost') * 1.25;
   }
@@ -466,8 +498,8 @@ function movePlayer(dt) {
         const by2 = Math.floor(player.pos.y - 0.0001);
         for (let by = by1; by <= by2; by++) {
           if (isFloorSolid(bx, by, bz)) {
-            const floorTop = by + 1;
-            if (floorTop > maxFloor) maxFloor = floorTop;
+            const floorTop = by + blockTopHeight(bx, by, bz, player.pos.x + dx, player.pos.z + dz);
+            if (floorTop <= player.pos.y + 0.55 && floorTop > maxFloor) maxFloor = floorTop;
           }
         }
       }
@@ -853,7 +885,7 @@ const iconCache = {};
 function iconFor(id, kind = null) {
   if (id === 25) return 'textures/oak_door_item.png'; // kapı ikonu = eşya dokusu (MC)
   if (id === 22 || id === 24) return 'textures/furnace_front_on.png'; // fırın ikonu = yanan fırın önü (MC)
-  const k = kind || (id >= 100 ? 'item' : 'block');
+  const k = kind || defaultKindOf(id);
   if (k === 'item') {
     const t = ITEMS[id]?.tex || 'stick';
     return `textures/${t}.png`;
@@ -898,7 +930,7 @@ function selectedId() { return inventory ? inventory.selectedId() : (HOTBAR_DEFA
 function selectedToolId() { return inventory ? inventory.selectedToolId() : 0; }
 function slotName(s) {
   if (!s) return t('inv.empty');
-  const k = s.kind || (s.id >= 100 ? 'item' : 'block');
+  const k = s.kind || defaultKindOf(s.id);
   return k === 'item' ? itemName(s.id) : blockName(s.id);
 }
 function syncSelected() {
@@ -912,7 +944,7 @@ function renderHotbar() {
     const d = document.createElement('div');
     d.className = 'slot' + (i === selected ? ' selected' : '');
     const id = s?.id;
-    const kind = s ? (s.kind || (s.id >= 100 ? 'item' : 'block')) : null;
+    const kind = s ? (s.kind || defaultKindOf(s.id)) : null;
     const label = s ? slotName(s) : t('inv.empty');
     const cnt = s && s.count > 1 ? `<span class="cnt2">${s.count}</span>` : '';
     let dur = '';
@@ -1003,7 +1035,7 @@ function anyOverlay() {
 }
 function dropOverflowAtPlayer(id, count, kind = null) {
   // çanta dolunca üretilenler yere düşer (blok+eşya)
-  const k = kind || (id >= 100 ? 'item' : 'block');
+  const k = kind || defaultKindOf(id);
   for (let i = 0; i < count; i++)
     effects?.spawnDrop(id, Math.floor(player.pos.x), Math.floor(player.pos.y), Math.floor(player.pos.z), null, k);
 }
@@ -1103,6 +1135,57 @@ function tntHooks() {
     explosionEffect,
   };
 }
+// ===== KIRMIZI YATAK: GECE 10 SANİYELİK UYUMA SİSTEMİ (MC 1.21.1) =====
+function ensureSleepOverlay() {
+  let el = document.getElementById('sleepOverlay');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sleepOverlay';
+    el.style.cssText = 'position:fixed;inset:0;z-index:85;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(4,6,18,0.72);color:#fff;font-family:monospace;text-shadow:2px 2px 0 #000';
+    el.innerHTML = '<div id="sleepTitle" style="font-size:22px;font-weight:bold">Uyunuyor... (10 sn)</div>' +
+      '<div style="font-size:13px;color:#b8c4dc">Sabah olunca otomatik uyanacaksın</div>' +
+      '<button id="btnLeaveBed" style="margin-top:8px;padding:10px 22px;font-size:14px;font-family:inherit;background:#555;color:#fff;border:2px solid #fff;cursor:pointer">Yataktan Kalk</button>';
+    document.body.appendChild(el);
+    el.querySelector('#btnLeaveBed').onclick = () => cancelSleep();
+  }
+  return el;
+}
+function trySleepInBed(bx, by, bz) {
+  const isNightNow = timeOfDay >= 12542 || timeOfDay < 1000;
+  if (!isNightNow) {
+    toast('Yalnızca gece uyuyabilirsin!');
+    return;
+  }
+  sleepState = { remaining: 10.0, bx, by, bz };
+  bedSpawnPos = new THREE.Vector3(bx + 0.5, by + 0.8, bz + 0.5);
+  document.exitPointerLock?.();
+  const el = ensureSleepOverlay();
+  el.style.display = 'flex';
+  el.querySelector('#sleepTitle').textContent = 'Uyunuyor... (10 sn)';
+}
+function cancelSleep() {
+  if (!sleepState) return;
+  sleepState = null;
+  const el = document.getElementById('sleepOverlay');
+  if (el) el.style.display = 'none';
+}
+function updateSleep(dt) {
+  if (!sleepState) return;
+  sleepState.remaining -= dt;
+  const el = document.getElementById('sleepOverlay');
+  if (el) {
+    const sec = Math.max(0, Math.ceil(sleepState.remaining));
+    const title = el.querySelector('#sleepTitle');
+    if (title) title.textContent = `Uyunuyor... (${sec} sn)`;
+  }
+  if (sleepState.remaining <= 0) {
+    timeOfDay = 1000; // Sabah!
+    cancelSleep();
+    toast('Günaydın! Yeni bir sabah.');
+    try { canvas.requestPointerLock?.(); } catch {}
+  }
+}
+
 function toggleDoor(x, y, z) {
   const cur = chunkManager.getBlock(x, y, z);
   const bx = x, by = cur === 26 ? y - 1 : y, bz = z;
@@ -1143,7 +1226,7 @@ function destroyChestBlock(x, y, z) {
     if (cst) {
       for (const slot of cst.slots) {
         if (!slot) continue;
-        const sk = slot.kind || (slot.id >= 100 ? 'item' : 'block');
+        const sk = slot.kind || defaultKindOf(slot.id);
         const n = (sk === 'item' && ITEMS[slot.id]?.tool) ? 1 : slot.count;
         for (let i = 0; i < n; i++) effects?.spawnDrop(slot.id, x, y, z, null, sk, slot.dur);
       }
@@ -1195,20 +1278,23 @@ function syncChest(x, y, z) {
         if (ps) mark(px, pz);
       }
     }
-    if (!s.paired) {
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (!s.paired && !s.noPair) {
+      // MC 1.21.1 Sandık Birleşme Kuralı: SADECE yan yana (face eksenine dik) ve AYNI yöne bakan sandıklar birleşir!
+      // Ön öne / arka arkaya koyulan sandıklar asla birleşmez.
+      const myFace = (s.face | 0) & 3;
+      const sideDirs = (myFace === 0 || myFace === 1) ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
+      for (const [dx, dz] of sideDirs) {
         const nx = cx + dx, nz = cz + dz;
         if (!chestCellIsChest(nx, cy, nz)) continue;
         const nb = chestMgr.get(nx, cy, nz);
+        if (nb.noPair) continue;
+        if (((nb.face | 0) & 3) !== myFace) continue; // farklı yöne bakan sandıkla birleşme!
         if (nb.paired) {
           const { x: qx, y: qy, z: qz } = parseChestKey(nb.paired);
           const qst = chestCellIsChest(qx, qy, qz) ? chestMgr.peek(qx, qy, qz) : null;
-          // Partneri gerçekten sağlamsa bu adayı atla; yetimse temizle ve aday yap
           if (qst && qst.paired === chestMgr.key(nx, cy, nz)) continue;
           nb.paired = null;
         }
-        // Yüz uyar: yeni/senkronlanan yarı mevcut komşunun yüzüne uyar (MC hissi)
-        s.face = (nb.face | 0) & 3;
         s.paired = chestMgr.key(nx, cy, nz);
         nb.paired = chestMgr.key(cx, cy, cz);
         mark(cx, cz);
@@ -1404,14 +1490,17 @@ document.addEventListener('keydown', (e) => {
   // Sürünme (Shift) — MC gibi yavaşlatır, kenardan düşmeme sağlar
   // Envanter/craft/fırın/sandık gibi panel açıkken eğilim devre dışı
   // Eğilme sprint'i iptal eder (koşarken eğilip yürüyemeyiz)
-  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !anyOverlay()) {
+  if ((e.code === getBind('sneak') || e.code === 'ShiftRight') && !anyOverlay()) {
     player.sneaking = true;
     player.sprinting = false; // eğilince koşma durur
   }
+  if (e.code === getBind('sprint') && locked && !player.dead && !player.flying && !anyOverlay() && !player.sneaking) {
+    if (GAMEMODE === 'survival' && player.hunger <= 6) toast(t('hunger.hungry'));
+    else player.sprinting = true;
+  }
 
-  // Çift-W koşma (MC sprint) — SÜRÜNME (Shift) açıkken iki kez W basınca HIZLANMAYACAK
-  // !e.repeat: Tuşa basılı tutulduğunda tarayıcının OS key-repeat göndermesini engeller (sadece fiziksel çift tıklamayla çalışır)
-  if (e.code === 'KeyW' && !e.repeat && locked && !player.dead && !player.flying && !anyOverlay() && !player.sneaking) {
+  // Çift-ileri koşma (MC sprint)
+  if (e.code === getBind('forward') && !e.repeat && locked && !player.dead && !player.flying && !anyOverlay() && !player.sneaking) {
     const now = performance.now();
     if (now - lastWTime < DOUBLE_TAP_MS) {
       // MC: sprint için en az 7 açlık gerekir (hayatta kalma)
@@ -1439,16 +1528,16 @@ document.addEventListener('keydown', (e) => {
       showSelectedName();
     }
   }
-  if (e.code === 'KeyE') {
+  if (e.code === getBind('inventory')) {
     if (craftTable && craftTable.isOpen) closeTable(true);
     else if (furnaceUI && furnaceUI.isOpen) closeFurnace();
     else if (chestUI && chestUI.isOpen) closeChest();
     else if (locked || (inventory && inventory.isOpen)) toggleInventory();
   }
   if (e.code === 'KeyH') document.getElementById('helpPanel').classList.toggle('hidden');
-  if (e.code === 'KeyT' && locked && !player.dead) { e.preventDefault(); chat?.open(false); }
+  if (e.code === getBind('chat') && locked && !player.dead) { e.preventDefault(); chat?.open(false); }
   if (e.code === 'Slash' && locked && !player.dead) { e.preventDefault(); chat?.open(true); }
-    if (e.code === 'Space' && !e.repeat && locked && !player.dead && GAMEMODE === 'creative' && !anyOverlay()) {
+    if (e.code === getBind('jump') && !e.repeat && locked && !player.dead && GAMEMODE === 'creative' && !anyOverlay()) {
     // MC: yaratıcıda çift-Space uçmayı açar/kapatır (basılı tutma sayılmaz)
     const now = performance.now();
     if (now - lastSpaceT < DOUBLE_SPACE_MS) {
@@ -1466,12 +1555,12 @@ document.addEventListener('keydown', (e) => {
       toast(player.flying ? t('msg.flyOn') : t('msg.flyOff'));
     } else lastSpaceT = now;
   }
-  if (e.code === 'KeyQ' && locked && !player.dead && chunkManager) {
+  if (e.code === getBind('drop') && locked && !player.dead && chunkManager) {
     // MC gibi seçili slot'tan 1 tane yere at (blok+eşya, iki modda da).
     // Q her basışta 1 eksiltir (alet elden gider) — iki modda da, ev kuralı
     const sel = inventory?.selectedSlot();
     if (sel) {
-      const sk = sel.kind || (sel.id >= 100 ? 'item' : 'block');
+      const sk = sel.kind || defaultKindOf(sel.id);
       const isTool = sk === 'item' && ITEMS[sel.id]?.tool;
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
@@ -1497,9 +1586,8 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => {
   keys[e.code] = false;
   // Shift bırakma her koşulda eğilmeyi iptal eder (panel açıkken takılı kalma yok)
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') player.sneaking = false;
-  // Koşma: W bırakılınca durur (MC gibi sürekli basılı tutma gerekmez ama ici basit tutuyoruz)
-  if (e.code === 'KeyW') {
+  if (e.code === getBind('sneak') || e.code === 'ShiftRight') player.sneaking = false;
+  if (e.code === getBind('forward') || e.code === getBind('sprint')) {
     player.sprinting = false;
   }
 });
@@ -1799,7 +1887,7 @@ function breakInstant(hit) {
       const st = furnaceMgr.get(hit.x, hit.y, hit.z);
       for (const slot of [st.input, st.fuel, st.output]) {
         if (slot) {
-          const sk = slot.kind || (slot.id >= 100 ? 'item' : 'block');
+          const sk = slot.kind || defaultKindOf(slot.id);
           for (let i = 0; i < slot.count; i++) effects?.spawnDrop(slot.id, hit.x, hit.y, hit.z, null, sk);
         }
       }
@@ -1818,6 +1906,24 @@ function breakInstant(hit) {
     try { popUnsupportedTorches(hit.x, baseY, hit.z); } catch {}
     try { popUnsupportedTorches(hit.x, topY, hit.z); } catch {}
   }
+  // Kırmızı yatak yıkımı: diğer yarıyı da kır, 1 Kırmızı Yatak (190) düşür
+  if (hit.id === 190 || hit.id === 191) {
+    const bf = bedMap.get(tkey(hit.x, hit.y, hit.z)) || 0;
+    const BDIR = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    const [bdx, bdz] = BDIR[bf] || [0, 1];
+    const ox = hit.id === 190 ? hit.x + bdx : hit.x - bdx;
+    const oz = hit.id === 190 ? hit.z + bdz : hit.z - bdz;
+    const otherId = hit.id === 190 ? 191 : 190;
+    if (chunkManager.getBlock(ox, hit.y, oz) === otherId) {
+      chunkManager.setBlock(ox, hit.y, oz, 0);
+      bedMap.delete(tkey(ox, hit.y, oz));
+    }
+    bedMap.delete(tkey(hit.x, hit.y, hit.z));
+    if (GAMEMODE === 'survival') effects?.spawnDrop(190, hit.x, hit.y, hit.z, null, 'block');
+    chunkManager.setBlock(hit.x, hit.y, hit.z, 0);
+    return;
+  }
+  if (BLOCKS[hit.id]?.stair) stairMap.delete(tkey(hit.x, hit.y, hit.z));
   // Sandık yıkımı (içerik saçılımı + partneri tek'e döndürme + kayıt temizleme) artık
   // handleBlockEdit -> syncChest -> destroyChestBlock hattında, her yıkım yolunda çalışır.
   // Odun kırıldığında yakındaki yaprakları çürüme listesine al (leaf decay)
@@ -1917,11 +2023,50 @@ function tryPlaceFromCross() {
   const heldItem = inventory?.selectedSlot();
   const heldBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && (heldItem.id === 139 || heldItem.id === 140 || heldItem.id === 141));
   const hit = raycastVoxel(eye, dir, REACH, { includeFluids: heldBucket });
+  // ===== MAKAS İLE KOYUN KIRKMA (MC 1.21.1) =====
+  const selSlot = inventory?.selectedSlot();
+  const selKind = selSlot ? (selSlot.kind || defaultKindOf(selSlot.id)) : null;
+  if (selSlot && selKind === 'item' && selSlot.id === 142 && mobMgr) {
+    camera.getWorldDirection(_rayDirTmp);
+    _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+    const hitSheep = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.5);
+    if (hitSheep && hitSheep.type === 'sheep' && !hitSheep.sheared) {
+      mobMgr.shearSheep(hitSheep, {
+        spawnDrop: (id, x, y, z, kind = 'block') => effects?.spawnDrop(id, x, y, z, null, kind),
+      });
+      if (GAMEMODE === 'survival' && typeof selSlot.dur === 'number') {
+        selSlot.dur--;
+        if (selSlot.dur <= 0) inventory.hotbar[inventory.sel] = null;
+        renderHotbar();
+      }
+      return 'sheared';
+    }
+  }
   if (!hit) return 'none';
-  if (hit.id === 20) { openTable(); return 'table'; } // çalışma masası: yerleştirme değil panel
-  if (hit.id === 22 || hit.id === 24) { openFurnace(hit.x, hit.y, hit.z); return 'furnace'; } // fırın paneli
-  if (hit.id === 25 || hit.id === 26) { toggleDoor(hit.x, hit.y, hit.z); return 'door'; } // kapı aç/kapa
-  if (hit.id === 27) { openChest(hit.x, hit.y, hit.z); return 'chest'; } // sandık paneli
+  // ===== EĞİLME (SHIFT) DEĞİLKEN ETKİLEŞİMLİ BLOKLAR AÇILIR; EĞİLİRKEN ÜST ÜSTE BLOK KONULUR (MC 1.21.1) =====
+  if (!player.sneaking) {
+    if (hit.id === 20) { openTable(); return 'table'; } // çalışma masası
+    if (hit.id === 22 || hit.id === 24) { openFurnace(hit.x, hit.y, hit.z); return 'furnace'; } // fırın
+    if (hit.id === 25 || hit.id === 26) { toggleDoor(hit.x, hit.y, hit.z); return 'door'; } // kapı
+    if (hit.id === 27) { openChest(hit.x, hit.y, hit.z); return 'chest'; } // sandık
+    if (hit.id === 190 || hit.id === 191) { trySleepInBed(hit.x, hit.y, hit.z); return 'bed'; } // kırmızı yatak
+  }
+  // ===== SPAWN YUMURTASI (SAĞ TIKLA CANAVAR/HAYVAN DOĞURMA, MC 1.21.1) =====
+  if (selSlot && selKind === 'item' && ITEMS[selSlot.id]?.spawnMob && mobMgr) {
+    const sx = hit.x + hit.nx + 0.5;
+    const sy = hit.y + hit.ny + 0.05;
+    const sz = hit.z + hit.nz + 0.5;
+    mobMgr.summon(ITEMS[selSlot.id].spawnMob, sx, sy, sz);
+    if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
+    return 'spawned';
+  }
+  // ===== YARIM BASAMAK BİRLEŞTİRME (aynı basamağa sağ tık -> tam blok) =====
+  if (selSlot && selKind === 'block' && BLOCKS[selSlot.id]?.slab && hit.id === selSlot.id && BLOCKS[hit.id]?.fullBlock) {
+    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) return 'none';
+    chunkManager.setBlock(hit.x, hit.y, hit.z, BLOCKS[hit.id].fullBlock);
+    renderHotbar();
+    return 'placed';
+  }
   // TNT: elde çakmak ve çelik varken sağ tık -> ateşle (MC). Yoksa normal koyma davranışı.
   if (hit.id === 64) {
     const sel = inventory?.selectedSlot();
@@ -1986,24 +2131,54 @@ function tryPlaceFromCross() {
     return 'placed';
   }
   if (id === 26) { toast(t('msg.doorPlaceBottom')); return 'none'; }
-  // Meşale: üst yüze tıklama = yerde (altı katı olmalı), yan yüze = duvarda (tıklanan blok destek).
-  // Tavan altı geçersiz (MC).
+  // Kırmızı Yatak (190): 2 blok uzunluğunda (ayak 190 + baş 191) yerleştirilir (MC 1.21.1)
+  if (id === 190) {
+    const bf = faceFromYaw();
+    // Ayaktan başa yön (oyuncunun baktığı ileri yön): face 0:+z, 1:-z, 2:+x, 3:-x
+    const BDIR = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    const [bdx, bdz] = BDIR[bf] || [0, 1];
+    const hx = px + bdx, hz = pz + bdz;
+    const hCur = chunkManager.getBlock(hx, py, hz);
+    if (hCur !== 0 && !isFluid(hCur) && hCur !== 21) { toast('Yatak için 2 blok yer gerekli!'); return 'none'; }
+    if (playerInside(px, py, pz) || playerInside(hx, py, hz)) return 'none';
+    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) { toast(t('msg.noBlocks')); return 'none'; }
+    bedMap.set(tkey(px, py, pz), bf);
+    bedMap.set(tkey(hx, py, hz), bf);
+    chunkManager.setBlock(px, py, pz, 190);
+    chunkManager.setBlock(hx, py, hz, 191);
+    renderHotbar();
+    return 'placed';
+  }
+  if (id === 191) return 'none';
+  // Meşale: SADECE katı opak bloğun yan yüzüne tıklanırsa duvar meşalesi olur (Görsel 2 düzeltmesi!).
+  // Yan yana meşale veya saydam bloğa tıklanırsa altı katıysa DİK yer meşalesi (facing=0) olur.
   let torchFace = 0;
   if (id === 21) {
-    if (hit.ny === 1) {
+    const clickedSolidWall = hit.ny === 0 && hit.id && BLOCKS[hit.id] && !BLOCKS[hit.id].saydam;
+    if (clickedSolidWall) {
+      const sx = -hit.nx, sz = -hit.nz;
+      torchFace = sx === 1 ? 3 : sx === -1 ? 4 : sz === 1 ? 1 : 2;
+    } else if (hit.ny >= 0) {
       const below = chunkManager.getBlock(px, py - 1, pz);
       const bb = BLOCKS[below];
       if (!below || !bb || bb.saydam) { toast(t('msg.torchNeedsBase')); return 'none'; }
       torchFace = 0;
-    } else if (hit.ny === 0) {
-      const sx = -hit.nx, sy = -hit.ny, sz = -hit.nz; // destek yönü (tiklanan blok)
-      torchFace = sx === 1 ? 3 : sx === -1 ? 4 : sz === 1 ? 1 : 2;
     } else { toast(t('msg.torchWallOrFloor')); return 'none'; }
   }
   if (GAMEMODE === 'survival' && !inventory.consumeSelected()) { toast(t('msg.noBlocks')); return 'none'; }
-  // Sandık yüzünü BLOĞU KOYMADAN ÖNCE kaydet: handleBlockEdit -> syncChest çift eşini aynı yüzle bağlasın
-  if (id === 27) { try { chestMgr.get(px, py, pz).face = faceFromYaw(); } catch {} }
-  chunkManager.setBlock(px, py, pz, id); // (sandık çift senkronu handleBlockEdit üzerinden akar)
+  // Sandık yüzünü BLOĞU KOYMADAN ÖNCE kaydet (eğilirken konulan sandık birleşmez!)
+  if (id === 27) {
+    try {
+      const cst = chestMgr.get(px, py, pz);
+      cst.face = faceFromYaw();
+      cst.noPair = !!player.sneaking;
+    } catch {}
+  }
+  // Merdiven yönünü bloğu koymadan önce kaydet
+  if (BLOCKS[id]?.stair) {
+    stairMap.set(tkey(px, py, pz), faceFromYaw());
+  }
+  chunkManager.setBlock(px, py, pz, id);
   trackTorch(px, py, pz, id, torchFace);
   if (id === 22) {
     // Firin on yuzu oyuncuya bakar (MC): bakis yonunun tersi
@@ -2026,12 +2201,12 @@ function pickBlockFromCross() {
   const hit = raycastVoxel(eye, dir, REACH);
   if (!hit) return;
   const raw = hit.id;
-  if (raw >= 100) return; // eşya değil (donanımsal blok)
+  if (!BLOCKS[raw]) return; // eşya değil (donanımsal blok)
   const b = BLOCKS[raw];
   if (!b || b.secilemez || b.gizli) { toast(t('msg.pickNotPickable')); return; }
   const id = raw === 26 ? 25 : (raw === 24 ? 22 : raw); // kapı üstü→kapı, yanan fırın→fırın
   const sel = inventory.sel;
-  const sameKindBlock = (s) => s && (s.kind || (s.id >= 100 ? 'item' : 'block')) === 'block' && s.id === id;
+  const sameKindBlock = (s) => s && (s.kind || defaultKindOf(s.id)) === 'block' && s.id === id;
   if (GAMEMODE === 'creative') {
     // Yaratıcı: seçili slota 64'lüğüne koy (MC: ücretsiz alır)
     inventory.hotbar[sel] = { kind: 'block', id, count: 64 };
@@ -2117,7 +2292,7 @@ document.addEventListener('mousedown', (e) => {
     // MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
     if (r) fpHand?.triggerSwing();
-    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire') { mouseR = false; return; }
+    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'spawned') { mouseR = false; return; }
     mouseR = true; placeCd = PLACE_INTERVAL;
   } else if (e.button === 1) {
     // Orta tık (tekerlek): baktığın bloğu elindeki slota al (MC "pick block")
@@ -2371,7 +2546,7 @@ function animate() {
   effects?.update(simDt, new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z),
     !player.dead,
     (id, kind, dur) => {
-      const k = kind || (id >= 100 ? 'item' : 'block');
+      const k = kind || defaultKindOf(id);
       const ok = inventory ? inventory.addItem(id, 1, k, (typeof dur === 'number') ? dur : null) : false;
       if (ok) { renderHotbar(); try { furnaceUI?.renderAll(); } catch {} }
       return ok;
@@ -2541,6 +2716,7 @@ function animate() {
 
   // Durum efektleri güncellemesi (Gece Görüşü, Yenilenme, HUD sayaçları)
   if (!paused) {
+    updateSleep(simDt);
     statusEffects.update(simDt, {
       canvas,
       healPlayer: (n) => {
@@ -2795,6 +2971,8 @@ async function enterWorld(id) {
       } catch {}
     };
     chunkManager.torchFacing = (x, y, z) => torchFacingAt(x, y, z);
+    chunkManager.stairFacing = (x, y, z) => stairMap.get(tkey(x, y, z)) || 0;
+    chunkManager.bedFacing = (x, y, z) => bedMap.get(tkey(x, y, z)) || 0;
     // Mesher ışığı: chunk + payındaki meşaleler (14) ve lav (15) — taxicab’a seviye etiketini taşır
     chunkManager.torchListFn = (ccx, ccz) => {
       const out = [];
@@ -2838,7 +3016,7 @@ async function enterWorld(id) {
         onClose: (relock) => { if (relock && !player.dead) tryLock(); else refreshMenus(); },
         setGamemode: (m) => setGamemode(m),
         give: (id, count, kind = null) => {
-          const k = kind || (id >= 100 ? 'item' : 'block');
+          const k = kind || defaultKindOf(id);
           if (GAMEMODE === 'creative') {
             // Yaratıcıda seçili slota 64 koy (eksilmez)
             if (k === 'item' && ITEMS[id]?.tool) inventory.hotbar[inventory.sel] = { kind: k, id, count: 1, dur: ITEMS[id].maxDur };

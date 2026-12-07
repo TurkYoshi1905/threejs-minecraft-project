@@ -1,4 +1,4 @@
-import { BLOCKS } from '../world/blocks.js';
+import { BLOCKS, defaultKindOf } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
 import { nameOf } from '../core/names.js';
 import { t } from '../core/i18n.js';
@@ -85,6 +85,30 @@ export const RECIPES = [
   { out: { id: 131, count: 1 }, p: [[0, 130], [102, 0]] },
   // TNT (MC 1.21.1): 5 barut + 4 kum (haç deseni)
   { out: { id: 64, count: 1 }, p: [[132, 8, 132], [8, 132, 8], [132, 8, 132]] },
+  // ============ MAKAS (Shears, MC 1.21.1): 2 Demir Külçesi çapraz ============
+  { out: { id: 142, count: 1 }, p: [[0, 102], [102, 0]] },
+  { out: { id: 142, count: 1 }, p: [[102, 0], [0, 102]] },
+  // ============ KIRMIZI YATAK (Red Bed, MC 1.21.1): 3 Kırmızı Yün + 3 Tahta ============
+  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [7, 7, 7]] },
+  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [66, 66, 66]] },
+  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [69, 69, 69]] },
+  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [179, 179, 179]] },
+  // Koyu Meşe Tahtası (1 kütük -> 4 tahta)
+  { out: { id: 179, count: 4 }, p: [[178]] },
+  // ============ YARIM BASAMAKLAR (Slabs: 3 blok -> 6 basamak) ============
+  { out: { id: 182, count: 6 }, p: [[7, 7, 7]] },
+  { out: { id: 183, count: 6 }, p: [[4, 4, 4]] },
+  { out: { id: 184, count: 6 }, p: [[62, 62, 62]] },
+  { out: { id: 185, count: 6 }, p: [[14, 14, 14]] },
+  // ============ MERDİVENLER (Stairs: 6 blok L-desen -> 4 merdiven) ============
+  { out: { id: 186, count: 4 }, p: [[7, 0, 0], [7, 7, 0], [7, 7, 7]] },
+  { out: { id: 186, count: 4 }, p: [[0, 0, 7], [0, 7, 7], [7, 7, 7]] },
+  { out: { id: 187, count: 4 }, p: [[4, 0, 0], [4, 4, 0], [4, 4, 4]] },
+  { out: { id: 187, count: 4 }, p: [[0, 0, 4], [0, 4, 4], [4, 4, 4]] },
+  { out: { id: 188, count: 4 }, p: [[62, 0, 0], [62, 62, 0], [62, 62, 62]] },
+  { out: { id: 188, count: 4 }, p: [[0, 0, 62], [0, 62, 62], [62, 62, 62]] },
+  { out: { id: 189, count: 4 }, p: [[14, 0, 0], [14, 14, 0], [14, 14, 14]] },
+  { out: { id: 189, count: 4 }, p: [[0, 0, 14], [0, 14, 14], [14, 14, 14]] },
 ];
 
 // Maden blokları: 9 malzeme -> blok, blok -> 9 malzeme (MC 1.21.1, çift yönlü)
@@ -167,7 +191,7 @@ export class CraftUI {
         const s = this.grid[i];
         if (!s) continue;
         this.grid[i] = null;
-        const kind = s.kind || (s.id >= 100 ? 'item' : 'block');
+        const kind = s.kind || defaultKindOf(s.id);
         let ok = false;
         if (kind === 'item' && ITEMS[s.id]?.tool) {
           const bags = [this.inventory.hotbar, this.inventory.main];
@@ -187,7 +211,7 @@ export class CraftUI {
     this.refresh();
   }
   ids() { return this.grid.map((s) => (s ? s.id : 0)); }
-  kinds() { return this.grid.map((s) => (s ? (s.kind || (s.id >= 100 ? 'item' : 'block')) : null)); }
+  kinds() { return this.grid.map((s) => (s ? (s.kind || defaultKindOf(s.id)) : null)); }
   refresh() {
     this.result = matchRecipe(this.ids(), this.size);
     this.renderAll();
@@ -203,7 +227,7 @@ export class CraftUI {
         if (cur.count === 1) { inv.cursor = cur; this.grid[i] = null; }
         else {
           const half = Math.ceil(cur.count / 2);
-          const ck = cur.kind || (cur.id >= 100 ? 'item' : 'block');
+          const ck = cur.kind || defaultKindOf(cur.id);
           inv.cursor = { kind: ck, id: cur.id, count: half };
           if (ck === 'item' && ITEMS[cur.id]?.tool) inv.cursor.dur = cur.dur ?? ITEMS[cur.id].maxDur;
           cur.count -= half;
@@ -212,7 +236,7 @@ export class CraftUI {
       } else { inv.cursor = cur; this.grid[i] = null; }
       try { inv.refreshGhost?.(); } catch {}
     } else if (inv.cursor && !cur) {
-      const ck = inv.cursor.kind || (inv.cursor.id >= 100 ? 'item' : 'block');
+      const ck = inv.cursor.kind || defaultKindOf(inv.cursor.id);
       if (right) {
         if (ck === 'item' && ITEMS[inv.cursor.id]?.tool) { this.grid[i] = inv.cursor; inv.cursor = null; }
         else {
@@ -223,8 +247,8 @@ export class CraftUI {
       } else { this.grid[i] = inv.cursor; inv.cursor = null; }
       try { if (!inv.cursor) inv.hideGhost?.(); else inv.refreshGhost?.(); } catch {}
     } else if (inv.cursor && cur) {
-      const ck = inv.cursor.kind || (inv.cursor.id >= 100 ? 'item' : 'block');
-      const tk = cur.kind || (cur.id >= 100 ? 'item' : 'block');
+      const ck = inv.cursor.kind || defaultKindOf(inv.cursor.id);
+      const tk = cur.kind || defaultKindOf(cur.id);
       const same = cur.id === inv.cursor.id && ck === tk && !(ck === 'item' && ITEMS[cur.id]?.tool);
       if (same && right) {
         // MC: sağ tık dolu-aynı slota 1 tane ekler (max 64, el bitince durur)
@@ -259,7 +283,7 @@ export class CraftUI {
         this.grid[i].count--;
         if (this.grid[i].count <= 0) this.grid[i] = null;
       }
-      const kind = r.id >= 100 ? 'item' : 'block';
+      const kind = defaultKindOf(r.id);
       if (!this.inventory.addItem(r.id, r.count, kind)) this.onDropOverflow(r.id, r.count, kind);
       made++;
     }
@@ -274,7 +298,7 @@ export class CraftUI {
     d.dataset.index = index;
     d.dataset.craftPanel = this.el.panel.id;
     if (content) {
-      const kind = content.kind || (content.id >= 100 ? 'item' : 'block');
+      const kind = content.kind || defaultKindOf(content.id);
       const img = document.createElement('img');
       img.src = this.getIcon(content.id, kind);
       const nm = nameOf(kind, content.id);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCKS } from './blocks.js';
+import { BLOCKS, defaultKindOf } from './blocks.js';
 import { ITEMS } from './items.js';
 import { faceTextureName } from '../core/atlas.js';
 
@@ -207,7 +207,7 @@ export class Effects {
   // MC gibi 6 yüzlü mini blok: [sağ, sol, üst, alt, ön, arka]
   // Eşyalar (id>=100) için düz item ikonlu küçük kutu.
   dropMats(id, kind = null) {
-    const k = kind || (id >= 100 ? 'item' : 'block');
+    const k = kind || defaultKindOf(id);
     const ck = k + ':' + id;
     if (!this.dropMatCache[ck]) {
       if (k === 'item') {
@@ -253,7 +253,7 @@ export class Effects {
   spawnDrop(id, x, y, z, vel = null, kind = null, dur = null) {
     // Yasak: su (16) ve ateş (86) yere düşmez / eşya olmaz — MC'de de düşmezler
     if (id === 16 || id === 86) return;
-    const k = kind || (id >= 100 ? 'item' : 'block');
+    const k = kind || defaultKindOf(id);
     if (this.drops.length > DROP_CAP) { const d = this.drops.shift(); this.scene.remove(d.m); this.dbg('drop-atıldı(eski)'); }
     const flat = k === 'item'; // MC: eşyalar yerde yatan düz sprite, bloklar mini küp
     const m = flat ? this.dropItemMesh(id) : new THREE.Mesh(this.dropGeo, this.dropMats(id, k));

@@ -310,9 +310,15 @@ export class ChatUI {
       case 'spawn': { const r = A.tp(null, null, null, true); return r.ok ? { text: t('chat.teleportedSpawn'), cls: 'ok' } : { text: r.msg, cls: 'err' }; }
       case 'summon': {
         const raw = (a[0] || '').toLowerCase();
-        const map = { zombie: 'zombie', zombi: 'zombie', skeleton: 'skeleton', iskelet: 'skeleton', creeper: 'creeper', spider: 'spider', orumcek: 'spider', 'örümcek': 'spider' };
+        const map = {
+          zombie: 'zombie', zombi: 'zombie', skeleton: 'skeleton', iskelet: 'skeleton',
+          creeper: 'creeper', spider: 'spider', orumcek: 'spider', 'örümcek': 'spider',
+          sheep: 'sheep', koyun: 'sheep', cow: 'cow', inek: 'cow', pig: 'pig', domuz: 'pig',
+          chicken: 'chicken', tavuk: 'chicken', wolf: 'wolf', kurt: 'wolf',
+          rabbit: 'rabbit', tavsan: 'rabbit', 'tavşan': 'rabbit', fox: 'fox', tilki: 'fox',
+        };
         const mtype = map[raw];
-        if (!mtype) return { text: 'Kullanım: /summon <zombie|skeleton|creeper|spider>', cls: 'err' };
+        if (!mtype) return { text: 'Kullanım: /summon <zombie|skeleton|creeper|spider|sheep|cow|pig|chicken|wolf|rabbit|fox>', cls: 'err' };
         const r = A.summon ? A.summon(mtype) : { ok: false, msg: 'Desteklenmiyor' };
         return r.ok ? { text: `Mob çağrıldı: ${mtype}`, cls: 'ok' } : { text: r.msg, cls: 'err' };
       }

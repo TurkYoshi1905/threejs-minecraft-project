@@ -47,6 +47,8 @@ export const ITEMS = {
   139: { ad: 'Kova', adEn: 'Bucket', tex: 'bucket', max: 1 },
   140: { ad: 'Su Kovası', adEn: 'Water Bucket', tex: 'water_bucket', max: 1 },
   141: { ad: 'Lav Kovası', adEn: 'Lava Bucket', tex: 'lava_bucket', max: 1, fuel: 80 },
+  // --- Makas (Shears, MC 1.21.1) ---
+  142: { ad: 'Makas', adEn: 'Shears', tex: 'shears', tool: 'shears', tier: 1, speed: 5, maxDur: 238, max: 1 },
   // --- Zırh: Demir ---
   150: { ad: 'Demir Miğfer', adEn: 'Iron Helmet', tex: 'iron_helmet', max: 1, armorPts: 2, armorSlot: 'head' },
   151: { ad: 'Demir Gömlek', adEn: 'Iron Chestplate', tex: 'iron_chestplate', max: 1, armorPts: 6, armorSlot: 'chest' },
@@ -83,6 +85,23 @@ export const ITEMS = {
   222: { ad: 'Ok', adEn: 'Arrow', tex: 'arrow', max: 64 },
   223: { ad: 'İp', adEn: 'String', tex: 'string', max: 64 },
   224: { ad: 'Örümcek Gözü', adEn: 'Spider Eye', tex: 'spider_eye', max: 64, food: { hunger: 2, saturation: 3.2 } },
+  // --- Hayvan Düşürmeleri ---
+  225: { ad: 'Deri', adEn: 'Leather', tex: 'leather', max: 64 },
+  226: { ad: 'Tüy', adEn: 'Feather', tex: 'feather', max: 64 },
+  227: { ad: 'Çiğ Koyun Eti', adEn: 'Raw Mutton', tex: 'mutton', max: 64, food: { hunger: 2, saturation: 1.2 } },
+  228: { ad: 'Pişmiş Koyun Eti', adEn: 'Cooked Mutton', tex: 'cooked_mutton', max: 64, food: { hunger: 6, saturation: 9.6 } },
+  // --- Spawn Yumurtaları (Canavarlar + Hayvanlar, ID 230-240) ---
+  230: { ad: 'Zombi Yumurtası', adEn: 'Zombie Spawn Egg', tex: 'egg_zombie', max: 64, spawnMob: 'zombie' },
+  231: { ad: 'İskelet Yumurtası', adEn: 'Skeleton Spawn Egg', tex: 'egg_skeleton', max: 64, spawnMob: 'skeleton' },
+  232: { ad: 'Creeper Yumurtası', adEn: 'Creeper Spawn Egg', tex: 'egg_creeper', max: 64, spawnMob: 'creeper' },
+  233: { ad: 'Örümcek Yumurtası', adEn: 'Spider Spawn Egg', tex: 'egg_spider', max: 64, spawnMob: 'spider' },
+  234: { ad: 'Koyun Yumurtası', adEn: 'Sheep Spawn Egg', tex: 'egg_sheep', max: 64, spawnMob: 'sheep' },
+  235: { ad: 'İnek Yumurtası', adEn: 'Cow Spawn Egg', tex: 'egg_cow', max: 64, spawnMob: 'cow' },
+  236: { ad: 'Domuz Yumurtası', adEn: 'Pig Spawn Egg', tex: 'egg_pig', max: 64, spawnMob: 'pig' },
+  237: { ad: 'Tavuk Yumurtası', adEn: 'Chicken Spawn Egg', tex: 'egg_chicken', max: 64, spawnMob: 'chicken' },
+  238: { ad: 'Kurt Yumurtası', adEn: 'Wolf Spawn Egg', tex: 'egg_wolf', max: 64, spawnMob: 'wolf' },
+  239: { ad: 'Tavşan Yumurtası', adEn: 'Rabbit Spawn Egg', tex: 'egg_rabbit', max: 64, spawnMob: 'rabbit' },
+  240: { ad: 'Tilki Yumurtası', adEn: 'Fox Spawn Egg', tex: 'egg_fox', max: 64, spawnMob: 'fox' },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

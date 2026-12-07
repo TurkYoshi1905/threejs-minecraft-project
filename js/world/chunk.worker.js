@@ -42,7 +42,7 @@ self.onmessage = (e) => {
   }
 
   if (msg.type === 'mesh') {
-    const { reqId, cx, cz, version, blocks, nPx, nNx, nPz, nNz, torches, furnaces, doors, chests, torchList } = msg;
+    const { reqId, cx, cz, version, blocks, nPx, nNx, nPz, nNz, torches, furnaces, doors, chests, torchList, stairs, beds } = msg;
     if (!cachedUvMap) return;
 
     const baseWX = cx * 16, baseWZ = cz * 16;
@@ -63,10 +63,12 @@ self.onmessage = (e) => {
     const getFurnace = furnaces ? (x, y, z) => furnaces[x + ',' + y + ',' + z] || 0 : null;
     const getDoor = doors ? (x, y, z) => doors[x + ',' + y + ',' + z] || null : null;
     const getChest = chests ? (x, y, z) => chests[x + ',' + y + ',' + z] || null : null;
+    const getStair = stairs ? (x, y, z) => stairs[x + ',' + y + ',' + z] || 0 : null;
+    const getBed = beds ? (x, y, z) => beds[x + ',' + y + ',' + z] || 0 : null;
 
     const { op, tr, em } = buildChunkGeometry(
       blocks, cx, cz, getBlockGlobal, cachedUvMap, MIN_Y, WORLD_HEIGHT,
-      getTorch, getFurnace, getDoor, getChest, torchList || []
+      getTorch, getFurnace, getDoor, getChest, torchList || [], getStair, getBed
     );
 
     const pOp = packBucket(op);

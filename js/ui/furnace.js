@@ -1,4 +1,4 @@
-import { BLOCKS } from '../world/blocks.js';
+import { BLOCKS, defaultKindOf } from '../world/blocks.js';
 import { ITEMS, FUEL_TIME, FUEL_BLOCK_TIME, SMELT, SMELT_ITEM } from '../world/items.js';
 import { nameOf } from '../core/names.js';
 import { t } from '../core/i18n.js';
@@ -7,7 +7,7 @@ import { t } from '../core/i18n.js';
 // Her fırın konumu: {input, fuel, output, prog, burn, burnTotal}
 // Slot: null | {kind, id, count} (alet yakıt olmaz)
 
-function kindOf(id) { return id >= 100 ? 'item' : 'block'; }
+function kindOf(id) { return defaultKindOf(id); }
 
 export function fuelTimeOf(slot) {
   if (!slot) return 0;

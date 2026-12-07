@@ -25,14 +25,33 @@ const TINTS = {
 };
 const WHITE = [1, 1, 1];
 
-// Hızlı opaklık tablosu
-const OPAQUE_LUT = new Uint8Array(128);
-for (let i = 0; i < 128; i++) {
+// Hızlı opaklık tablosu (0..255 tam Uint8Array kapsamı)
+const OPAQUE_LUT = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
   const b = BLOCKS[i];
   OPAQUE_LUT[i] = (i !== 0 && b && !b.saydam) ? 1 : 0;
 }
 function isOpaqueFast(id) {
-  return id < 128 ? OPAQUE_LUT[id] === 1 : true;
+  return id < 256 ? OPAQUE_LUT[id] === 1 : true;
+}
+
+// Sıvı yardımcıları (saf fonksiyon, sim.js'ten bağımsız worker-güvenli)
+function fluidTypeFast(id) {
+  if (id === 16 || (id >= 88 && id <= 94)) return 1; // su
+  if (id === 87 || (id >= 95 && id <= 97)) return 2; // lav
+  return 0;
+}
+function fluidHeightFast(id) {
+  if (id === 16 || id === 87) return 14 / 16; // kaynak: 14/16
+  if (id >= 88 && id <= 94) {
+    const lv = id - 87; // 1..7
+    return Math.max(2 / 16, (14 - lv * 1.7) / 16);
+  }
+  if (id >= 95 && id <= 97) {
+    const lv = id - 94; // 1..3
+    return Math.max(2 / 16, (14 - lv * 3.8) / 16);
+  }
+  return 0;
 }
 
 function chestCode(st) {
@@ -84,12 +103,12 @@ function addTorch(bucket, wx, y, wz, rect, facing = 0) {
   const TD = { 1: [0, 0, 1], 2: [0, 0, -1], 3: [1, 0, 0], 4: [-1, 0, 0] };
   const sd = TD[facing] || [0, 0, 0];
   const wallMount = facing >= 1 && facing <= 4;
-  // Duvar meşalesi: taban duvara yaslı + biraz yukarıda, üstü duvardan dışarı eğimli (MC 22.5°)
-  const baseOx = wallMount ? sd[0] * (5.5 / 16) : 0;
-  const baseOz = wallMount ? sd[2] * (5.5 / 16) : 0;
-  const topOx = wallMount ? sd[0] * (2.0 / 16) : 0;
-  const topOz = wallMount ? sd[2] * (2.0 / 16) : 0;
-  const y0 = y + (wallMount ? 3 / 16 : 0);
+  // Duvar meşalesi: taban duvara TAM yapışık (7/16 -> dış kenar 16/16, sıfır boşluk!), üstü duvardan dışa ~22.5° eğimli
+  const baseOx = wallMount ? sd[0] * (7.0 / 16) : 0;
+  const baseOz = wallMount ? sd[2] * (7.0 / 16) : 0;
+  const topOx = wallMount ? sd[0] * (3.2 / 16) : 0;
+  const topOz = wallMount ? sd[2] * (3.2 / 16) : 0;
+  const y0 = y + (wallMount ? 3.2 / 16 : 0);
   const y1 = y0 + 10 / 16;
 
   const bx0 = wx + 7 / 16 + baseOx, bx1 = wx + 9 / 16 + baseOx;
@@ -273,9 +292,145 @@ function addChest(bucket, wx, y, wz, uvMap, st, light) {
   pushQuad(bucket, [lx0,ly0,lz0],[lx1,ly0,lz0],[lx1,ly0,lz1],[lx0,ly0,lz1], [0,-1,0], lUV, 0.5*light, 0.5*light, 0.5*light);
 }
 
+// Genel kutu ekleyici (Basamak, Merdiven, Yatak için temiz 3D geometri)
+function addSubBox(bucket, x0, y0, z0, x1, y1, z1, rect, light, topUVScale = false) {
+  const du = rect.u1 - rect.u0, dv = rect.v1 - rect.v0;
+  const hFrac = Math.min(1, Math.max(0.05, y1 - y0));
+  const vTop = rect.v0 + dv * hFrac;
+  const sideUV = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, vTop], [rect.u0, vTop]];
+  const fullUV = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]];
+  const sX = 0.8 * light, sZ = 0.7 * light, sT = 1.0 * light, sB = 0.5 * light;
+  pushQuad(bucket, [x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1], [1,0,0],  topUVScale ? fullUV : sideUV, sX, sX, sX);
+  pushQuad(bucket, [x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0], [-1,0,0], topUVScale ? fullUV : sideUV, sX, sX, sX);
+  pushQuad(bucket, [x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0], [0,1,0],  fullUV, sT, sT, sT);
+  pushQuad(bucket, [x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1], [0,-1,0], fullUV, sB, sB, sB);
+  pushQuad(bucket, [x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1], [0,0,1],  topUVScale ? fullUV : sideUV, sZ, sZ, sZ);
+  pushQuad(bucket, [x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0], [0,0,-1], topUVScale ? fullUV : sideUV, sZ, sZ, sZ);
+}
+
+// MC 1.21.1 Yarım Basamak (Slab): 0..0.5 yükseklik
+function addSlab(bucket, wx, y, wz, rect, light) {
+  addSubBox(bucket, wx, y, wz, wx + 1, y + 0.5, wz + 1, rect, light, false);
+}
+
+// MC 1.21.1 Merdiven (Stairs): alt yarım basamak + yöne göre üst arka basamak (face 0:+z 1:-z 2:+x 3:-x)
+function addStair(bucket, wx, y, wz, rect, face, light) {
+  // Alt basamak (tam 1x0.5x1)
+  addSubBox(bucket, wx, y, wz, wx + 1, y + 0.5, wz + 1, rect, light, false);
+  // Üst basamak (arka yarı: oyuncunun baktığı tarafta yükselir)
+  const f = (face | 0) & 3;
+  if (f === 0) addSubBox(bucket, wx, y + 0.5, wz, wx + 1, y + 1, wz + 0.5, rect, light, false);       // +z'ye bakar -> arkası -z
+  else if (f === 1) addSubBox(bucket, wx, y + 0.5, wz + 0.5, wx + 1, y + 1, wz + 1, rect, light, false); // -z'ye bakar -> arkası +z
+  else if (f === 2) addSubBox(bucket, wx, y + 0.5, wz, wx + 0.5, y + 1, wz + 1, rect, light, false);   // +x'e bakar -> arkası -x
+  else addSubBox(bucket, wx + 0.5, y + 0.5, wz, wx + 1, y + 1, wz + 1, rect, light, false);            // -x'e bakar -> arkası +x
+}
+
+// MC 1.21.1 3D Kırmızı Yatak (isHead: yastıklı baş yarı, !isHead: kırmızı örtülü ayak yarı)
+function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
+  const f = (face | 0) & 3; // 0:+z, 1:-z, 2:+x, 3:-x (ayaktan başa doğru yön)
+  const topRect = uvMap[isHead ? 'bed_top_head' : 'bed_top_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const sideRect = uvMap[isHead ? 'bed_side_head' : 'bed_side_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const endRect = uvMap[isHead ? 'bed_end_head' : 'bed_end_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const woodRect = uvMap['oak_planks'] || uvMap['stone'];
+
+  const yBot = y + 3 / 16, yTop = y + 9 / 16;
+  const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1;
+  const full = (r) => [[r.u0, r.v0], [r.u1, r.v0], [r.u1, r.v1], [r.u0, r.v1]];
+  const rotUV = (r, rot) => {
+    const arr = full(r);
+    return [arr[rot & 3], arr[(rot + 1) & 3], arr[(rot + 2) & 3], arr[(rot + 3) & 3]];
+  };
+  const topRot = [0, 2, 1, 3][f];
+  const sT = 1.0 * light, sX = 0.8 * light, sZ = 0.72 * light, sB = 0.55 * light;
+
+  // Şilte üst & alt
+  pushQuad(bucket, [x0,yTop,z1],[x1,yTop,z1],[x1,yTop,z0],[x0,yTop,z0], [0,1,0], rotUV(topRect, topRot), sT, sT, sT);
+  pushQuad(bucket, [x0,yBot,z0],[x1,yBot,z0],[x1,yBot,z1],[x0,yBot,z1], [0,-1,0], full(woodRect), sB, sB, sB);
+
+  // Şilte 4 yan yüzü (uç yüzü endRect, yanlar sideRect)
+  const zEnd = f === 0 || f === 1;
+  pushQuad(bucket, [x0,yBot,z1],[x1,yBot,z1],[x1,yTop,z1],[x0,yTop,z1], [0,0,1],  full(zEnd ? endRect : sideRect), sZ, sZ, sZ);
+  pushQuad(bucket, [x1,yBot,z0],[x0,yBot,z0],[x0,yTop,z0],[x1,yTop,z0], [0,0,-1], full(zEnd ? endRect : sideRect), sZ, sZ, sZ);
+  pushQuad(bucket, [x1,yBot,z1],[x1,yBot,z0],[x1,yTop,z0],[x1,yTop,z1], [1,0,0],  full(zEnd ? sideRect : endRect), sX, sX, sX);
+  pushQuad(bucket, [x0,yBot,z0],[x0,yBot,z1],[x0,yTop,z1],[x0,yTop,z0], [-1,0,0], full(zEnd ? sideRect : endRect), sX, sX, sX);
+
+  // 2 ahşap ayak (dış köşelerde 3/16 x 3/16 x 3/16)
+  const lw = 3 / 16;
+  const corners = [];
+  if ((f === 0 && isHead) || (f === 1 && !isHead)) corners.push([x0, z1 - lw], [x1 - lw, z1 - lw]);
+  else if ((f === 1 && isHead) || (f === 0 && !isHead)) corners.push([x0, z0], [x1 - lw, z0]);
+  else if ((f === 2 && isHead) || (f === 3 && !isHead)) corners.push([x1 - lw, z0], [x1 - lw, z1 - lw]);
+  else corners.push([x0, z0], [x0, z1 - lw]);
+  for (const [lx, lz] of corners) {
+    addSubBox(bucket, lx, y, lz, lx + lw, yBot, lz + lw, woodRect, light, true);
+  }
+}
+
+// MC 1.21.1 Eğimli & Seviyeli Sıvı Mesher'ı (su/lav akışında iç duvar yok, pürüzsüz eğim)
+function addFluid(bucket, wx, y, wz, id, fType, getAt, rect, tint, light) {
+  const above = getAt(0, 1, 0);
+  const aboveSame = fluidTypeFast(above) === fType;
+  const myH = aboveSame ? 1.0 : fluidHeightFast(id);
+
+  // 4 köşe yüksekliğini komşu sıvılarla yumuşat (eğimli akış yüzeyi)
+  const cornerH = (dx, dz) => {
+    if (aboveSame) return 1.0;
+    let maxH = myH;
+    let sum = myH, cnt = 1;
+    for (const [ox, oz] of [[dx, 0], [0, dz], [dx, dz]]) {
+      const nid = getAt(ox, 0, oz);
+      if (fluidTypeFast(nid) === fType) {
+        if (fluidTypeFast(getAt(ox, 1, oz)) === fType) return 1.0;
+        const nh = fluidHeightFast(nid);
+        if (nh > maxH) maxH = nh;
+        sum += nh; cnt++;
+      }
+    }
+    return Math.max(myH, (sum / cnt + maxH) * 0.5);
+  };
+
+  const h00 = cornerH(-1, -1); // (x0, z0)
+  const h10 = cornerH(1, -1);  // (x1, z0)
+  const h11 = cornerH(1, 1);   // (x1, z1)
+  const h01 = cornerH(-1, 1);  // (x0, z1)
+
+  const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1;
+  const fullUV = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]];
+  const fl = fType === 2 ? 1.0 : light; // lav kendi ışığını yayar
+
+  // Üst yüzey (+Y): üstte aynı sıvı yoksa çiz
+  if (!aboveSame) {
+    const c = fl;
+    pushQuad(bucket,
+      [x0, y + h01, z1], [x1, y + h11, z1], [x1, y + h10, z0], [x0, y + h00, z0],
+      [0, 1, 0], fullUV, tint[0] * c, tint[1] * c, tint[2] * c);
+  }
+  // Alt yüzey (-Y): altta opak veya aynı sıvı yoksa çiz
+  const below = getAt(0, -1, 0);
+  if (!isOpaqueFast(below) && fluidTypeFast(below) !== fType) {
+    const c = 0.5 * fl;
+    pushQuad(bucket,
+      [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1],
+      [0, -1, 0], fullUV, tint[0] * c, tint[1] * c, tint[2] * c);
+  }
+  // 4 yan yüz: komşu opak veya aynı sıvı türüyse GİZLE (iç duvar yok!)
+  const sides = [
+    { ox: 1, oz: 0,  n: [1, 0, 0],  shade: 0.8, p: [[x1,y,z1],[x1,y,z0],[x1,y+h10,z0],[x1,y+h11,z1]] },
+    { ox: -1, oz: 0, n: [-1, 0, 0], shade: 0.8, p: [[x0,y,z0],[x0,y,z1],[x0,y+h01,z1],[x0,y+h00,z0]] },
+    { ox: 0, oz: 1,  n: [0, 0, 1],  shade: 0.7, p: [[x0,y,z1],[x1,y,z1],[x1,y+h11,z1],[x0,y+h01,z1]] },
+    { ox: 0, oz: -1, n: [0, 0, -1], shade: 0.7, p: [[x1,y,z0],[x0,y,z0],[x0,y+h00,z0],[x1,y+h10,z0]] },
+  ];
+  for (const s of sides) {
+    const nid = getAt(s.ox, 0, s.oz);
+    if (isOpaqueFast(nid) || fluidTypeFast(nid) === fType) continue;
+    const c = s.shade * fl;
+    pushQuad(bucket, s.p[0], s.p[1], s.p[2], s.p[3], s.n, fullUV, tint[0] * c, tint[1] * c, tint[2] * c);
+  }
+}
+
 export function buildChunkGeometry(
   blocks, cx, cz, getBlockGlobal, uvMap, MIN_Y, WORLD_HEIGHT,
-  getTorch, getFurnace, getDoor, getChest, getTorchList
+  getTorch, getFurnace, getDoor, getChest, getTorchList, getStair, getBed
 ) {
   const op = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const tr = { pos: [], nor: [], uv: [], col: [], idx: [] };
@@ -359,6 +514,56 @@ export function buildChunkGeometry(
           const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
           const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
           addChest(op, wx, y, wz, uvMap, st, faceLight);
+          continue;
+        }
+
+        // Yarım Basamak (Slab)
+        if (b.slab) {
+          const wx = baseWX + lx;
+          const rect = uvMap[b.all] || uvMap['stone'];
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addSlab(op, wx, y, wz, rect, faceLight);
+          continue;
+        }
+
+        // Merdiven (Stairs)
+        if (b.stair) {
+          const wx = baseWX + lx;
+          const rect = uvMap[b.all] || uvMap['stone'];
+          const face = getStair ? (getStair(wx, y, wz) || 0) : 0;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addStair(op, wx, y, wz, rect, face, faceLight);
+          continue;
+        }
+
+        // Kırmızı Yatak (Red Bed)
+        if (b.bed) {
+          const wx = baseWX + lx;
+          const face = getBed ? (getBed(wx, y, wz) || 0) : 0;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addBed(op, wx, y, wz, uvMap, face, !!b.bedHead, faceLight);
+          continue;
+        }
+
+        // Sıvılar (Su/Lav): MC 1.21.1 seviyeli ve eğimli akış geometrisi
+        if (b.sivi) {
+          const wx = baseWX + lx;
+          const fType = fluidTypeFast(id);
+          const tex = b.all || 'water_still';
+          const rect = uvMap[tex] || uvMap['stone'];
+          const tint = TINTS[tex] || WHITE;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          const getAt = (ox, oy, oz) => {
+            const nx2 = lx + ox, ny2 = y + oy, nz2 = lz + oz;
+            if (ny2 < MIN_Y || ny2 > maxY) return 0;
+            if (nx2 >= 0 && nx2 < 16 && nz2 >= 0 && nz2 < 16) return blocks[(ny2 - MIN_Y) * 256 + nz2 * 16 + nx2];
+            return getBlockGlobal(baseWX + nx2, ny2, baseWZ + nz2);
+          };
+          addFluid(tr, wx, y, wz, id, fType, getAt, rect, tint, faceLight);
           continue;
         }
 

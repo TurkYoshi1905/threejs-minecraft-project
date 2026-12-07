@@ -1,6 +1,7 @@
 import { openDB, dbWorlds, dbChunks, dbPlayers, dbMeta } from '../core/idb.js';
 import { DEFAULT_SEED } from '../core/config.js';
 import { t, applyI18n, getLang, setLang, getPlayerName, setPlayerName } from '../core/i18n.js';
+import { KEYBIND_META, getBind, setBind, resetBinds, formatKeyCode } from '../core/keybinds.js';
 
 const $ = (id) => document.getElementById(id);
 let activeCache = 'default';
@@ -337,8 +338,43 @@ function renderSettings() {
     box.appendChild(sectionLabel(cleanLabel(t('settings.catControls'))));
     box.appendChild(enumRow({ icon: '🖱️', label: t('settings.invertMouse'), values: [t('settings.off'), t('settings.on')], get: () => gs.invertMouse ? t('settings.on') : t('settings.off'), set: (v) => { gs.invertMouse = v === t('settings.on'); } }));
     box.appendChild(enumRow({ icon: '⚡', label: t('settings.mouseSens'), values: ['%50', '%75', '%100', '%125', '%150'], get: () => Math.round(gs.mouseSensitivity) + '%', set: (v) => { gs.mouseSensitivity = +v.replace('%', ''); } }));
-    box.appendChild(sectionLabel(t('help.controlsTitle')));
-    box.appendChild(controlReferenceRow());
+    box.appendChild(sectionLabel(getLang() === 'en' ? 'Keybindings (Click to Rebind)' : 'Tuş Atamaları (Değiştirmek İçin Tıkla)'));
+    const en = getLang() === 'en';
+    for (const kb of KEYBIND_META) {
+      const row = document.createElement('div');
+      row.className = 'setting-row';
+      row.appendChild(iconSpan(kb.icon));
+      row.appendChild(labelSpan(en ? kb.en : kb.tr));
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'setting-value keybind-btn';
+      btn.textContent = formatKeyCode(getBind(kb.id));
+      btn.onclick = () => {
+        btn.textContent = en ? 'Press a key...' : 'Tuşa bas...';
+        btn.classList.add('listening');
+        const onKey = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          window.removeEventListener('keydown', onKey, true);
+          if (ev.code !== 'Escape') setBind(kb.id, ev.code);
+          renderSettings();
+        };
+        window.addEventListener('keydown', onKey, true);
+      };
+      row.appendChild(btn);
+      box.appendChild(row);
+    }
+    const rstRow = document.createElement('div');
+    rstRow.className = 'setting-row';
+    rstRow.appendChild(iconSpan('↺'));
+    rstRow.appendChild(labelSpan(en ? 'Reset All Keybindings' : 'Tüm Tuşları Varsayılana Sıfırla'));
+    const rstBtn = document.createElement('button');
+    rstBtn.type = 'button';
+    rstBtn.className = 'setting-value';
+    rstBtn.textContent = en ? 'Reset' : 'Sıfırla';
+    rstBtn.onclick = () => { resetBinds(); renderSettings(); };
+    rstRow.appendChild(rstBtn);
+    box.appendChild(rstRow);
   } else if (settingsTab === 'audio') {
     box.appendChild(sectionLabel(cleanLabel(t('settings.catAudio'))));
     box.appendChild(enumRow({ icon: '🔊', label: t('settings.volume'), values: ['%0', '%25', '%50', '%75', '%100'], get: () => Math.round(gs.volume) + '%', set: (v) => { gs.volume = +v.replace('%', ''); } }));

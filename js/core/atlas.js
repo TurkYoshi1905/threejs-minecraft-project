@@ -26,6 +26,13 @@ function collectTextureNames() {
   names.add('furnace_front_on'); // yanık fırın ağzı
   names.add('chest_latch');      // sandık 3D kilit dokusu
   names.add('chest_icon');       // envanter/hotbar için kilitli Faithful 1.21.1 sandık ön yüzü
+  names.add('bed_top_head');
+  names.add('bed_top_foot');
+  names.add('bed_side_head');
+  names.add('bed_side_foot');
+  names.add('bed_end_head');
+  names.add('bed_end_foot');
+  names.add('bed_icon');
   return [...names];
 }
 
@@ -278,11 +285,60 @@ async function compositeGrassSide(baseImg) {
   }
 }
 
+// Faithful 1.21.1 entity/bed/red.png (64x64) dokusundan yatak yüzleri üretir
+let bedSheetPromise = null;
+function loadBedSheet() {
+  if (!bedSheetPromise) {
+    bedSheetPromise = new THREE.TextureLoader().loadAsync('textures/entity/bed/red.png').then((t) => t.image).catch(() => null);
+  }
+  return bedSheetPromise;
+}
+
+async function buildBedTileFromEntity(name) {
+  const img = await loadBedSheet();
+  if (!img) return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  // MC 1.21.1 entity/bed/red.png (64x64):
+  // Head top: (6, 6, 16, 16), Foot top: (6, 28, 16, 16)
+  // Head side: (0, 6, 6, 16), Foot side: (0, 28, 6, 16)
+  // Head end: (6, 0, 16, 6), Foot end: (22, 22, 16, 6)
+  if (name === 'bed_top_head') { g.drawImage(img, 6, 6, 16, 16, 0, 0, 16, 16); return c; }
+  if (name === 'bed_top_foot') { g.drawImage(img, 6, 28, 16, 16, 0, 0, 16, 16); return c; }
+  if (name === 'bed_side_head') {
+    g.save(); g.translate(16, 0); g.rotate(Math.PI / 2);
+    g.drawImage(img, 0, 6, 6, 16, 0, 0, 16, 16); g.restore(); return c;
+  }
+  if (name === 'bed_side_foot') {
+    g.save(); g.translate(16, 0); g.rotate(Math.PI / 2);
+    g.drawImage(img, 0, 28, 6, 16, 0, 0, 16, 16); g.restore(); return c;
+  }
+  if (name === 'bed_end_head') { g.drawImage(img, 6, 0, 16, 6, 0, 0, 16, 16); return c; }
+  if (name === 'bed_end_foot') { g.drawImage(img, 22, 22, 16, 6, 0, 0, 16, 16); return c; }
+  if (name === 'bed_icon') {
+    // Temiz MC kırmızı yatak ikonu: beyaz yastık (üst) + kırmızı battaniye (alt) + meşe ayak
+    g.fillStyle = '#7a5a2e'; g.fillRect(1, 11, 2, 4); g.fillRect(13, 11, 2, 4);
+    g.fillStyle = '#9c753d'; g.fillRect(1, 9, 14, 3);
+    g.drawImage(img, 6, 6, 16, 10, 1, 3, 7, 6);
+    g.drawImage(img, 6, 28, 16, 12, 7, 3, 8, 6);
+    g.strokeStyle = '#3a1010'; g.lineWidth = 1;
+    g.strokeRect(1.5, 3.5, 13, 6);
+    return c;
+  }
+  return null;
+}
+
 async function loadImage(name) {
   // Sandık dokuları önce Faithful 1.21.1 entity/chest/ sheet'lerinden üretilir (dikişsiz çift sandık!)
   if (name.startsWith('chest_')) {
     const chestTile = await buildChestTileFromEntity(name);
     if (chestTile) return { image: chestTile, usedName: name };
+  }
+  if (name.startsWith('bed_')) {
+    const bedTile = await buildBedTileFromEntity(name);
+    if (bedTile) return { image: bedTile, usedName: name };
   }
   // Sıra: gerçek dosya (Faithful 1.21.1) -> prosedürel fallback -> placeholder.
   const tryNames = [name];
