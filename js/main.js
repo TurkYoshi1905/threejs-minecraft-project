@@ -29,7 +29,7 @@ import { StatusEffectManager } from './world/statusEffects.js';
 import { getBind } from './core/keybinds.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
-const BUILD = 'v17';
+const BUILD = 'v18';
 window.__BUILD = BUILD;
 try { console.log('%cThree.js Minecraft ' + BUILD, 'font-weight:bold'); } catch {}
 try { document.getElementById('buildTag').textContent = BUILD; } catch {}
@@ -909,7 +909,20 @@ function sideIcon(id) {
       g.imageSmoothingEnabled = false;
       const sx = rect.u0 * src.width, sy = (1 - rect.v1) * src.height;
       const sw = (rect.u1 - rect.u0) * src.width, sh = (rect.v1 - rect.v0) * src.height;
-      g.drawImage(src, sx, sy, sw, sh, 0, 0, 32, 32);
+      if (b.slab) {
+        // Yarım basamak ikonu: alt yarı blok + üst kenar gölgesi
+        g.drawImage(src, sx, sy + sh * 0.5, sw, sh * 0.5, 0, 16, 32, 16);
+        g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(0, 16, 32, 2);
+        g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 2; g.strokeRect(1, 17, 30, 14);
+      } else if (b.stair) {
+        // Merdiven ikonu: L-şekilli 2 basamak
+        g.drawImage(src, sx, sy + sh * 0.5, sw, sh * 0.5, 0, 16, 32, 16);
+        g.drawImage(src, sx + sw * 0.5, sy, sw * 0.5, sh * 0.5, 16, 0, 16, 16);
+        g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(16, 0, 16, 2); g.fillRect(0, 16, 16, 2);
+        g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(15, 0, 2, 17);
+      } else {
+        g.drawImage(src, sx, sy, sw, sh, 0, 0, 32, 32);
+      }
       const tint = TINTS2[texName];
       if (tint) {
         const tmp = document.createElement('canvas'); tmp.width = tmp.height = 32;

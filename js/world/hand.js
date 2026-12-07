@@ -97,7 +97,23 @@ function buildExtrudedItemMesh(img) {
   return new THREE.Mesh(geo, mat);
 }
 
-// Elde tutulan 3D blok modeli (atlas UV + biyom rengi dahil)
+// Elde tutulan 3D blok modeli (atlas UV + biyom rengi + Yatak/Basamak/Merdiven/Meşale özel 3D modeller)
+function makeAtlasBox(w, h, d, texName, atlas) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const rect = atlas.uvMap[texName] || atlas.uvMap['stone'];
+  const uv = g.attributes.uv;
+  for (let f = 0; f < 6; f++) {
+    const o = f * 4;
+    uv.setXY(o + 0, rect.u0, rect.v1);
+    uv.setXY(o + 1, rect.u1, rect.v1);
+    uv.setXY(o + 2, rect.u0, rect.v0);
+    uv.setXY(o + 3, rect.u1, rect.v0);
+  }
+  uv.needsUpdate = true;
+  const mat = new THREE.MeshLambertMaterial({ map: atlas.texture, alphaTest: 0.5 });
+  return new THREE.Mesh(g, mat);
+}
+
 function buildHeldBlockMesh(id, atlas) {
   const b = BLOCKS[id];
   if (!b) return null;
@@ -121,6 +137,42 @@ function buildHeldBlockMesh(id, atlas) {
     uv.needsUpdate = true;
     const mat = new THREE.MeshLambertMaterial({ map: atlas.texture, emissive: 0xffffff, emissiveMap: atlas.texture, emissiveIntensity: 0.7 });
     return new THREE.Mesh(g, mat);
+  }
+
+  // Kırmızı Yatak (190): elde gerçek 3D minyatür yatak (kırmızı örtü + beyaz yastık + 4 ahşap bacak)
+  if (id === 190) {
+    const grp = new THREE.Group();
+    const blanket = makeAtlasBox(0.30, 0.11, 0.36, 'red_wool', atlas);
+    blanket.position.set(0, 0.04, 0.09);
+    const pillow = makeAtlasBox(0.30, 0.11, 0.18, 'white_wool', atlas);
+    pillow.position.set(0, 0.04, -0.18);
+    const frame = makeAtlasBox(0.30, 0.04, 0.54, 'oak_planks', atlas);
+    frame.position.set(0, -0.035, -0.00);
+    grp.add(blanket, pillow, frame);
+    for (const [lx, lz] of [[-0.12, -0.24], [0.12, -0.24], [-0.12, 0.24], [0.12, 0.24]]) {
+      const leg = makeAtlasBox(0.05, 0.07, 0.05, 'oak_planks', atlas);
+      leg.position.set(lx, -0.09, lz);
+      grp.add(leg);
+    }
+    return grp;
+  }
+
+  // Yarım Basamak (Slab): elde gerçek yarım yükseklikli 3D basamak
+  if (b.slab) {
+    const m = makeAtlasBox(0.42, 0.21, 0.42, b.all || 'stone', atlas);
+    m.position.y = -0.08;
+    return m;
+  }
+
+  // Merdiven (Stairs): elde gerçek L-şekilli 3D merdiven
+  if (b.stair) {
+    const grp = new THREE.Group();
+    const bot = makeAtlasBox(0.42, 0.21, 0.42, b.all || 'stone', atlas);
+    bot.position.y = -0.105;
+    const top = makeAtlasBox(0.42, 0.21, 0.21, b.all || 'stone', atlas);
+    top.position.set(0, 0.105, -0.105);
+    grp.add(bot, top);
+    return grp;
   }
 
   const g = new THREE.BoxGeometry(0.42, 0.42, 0.42);

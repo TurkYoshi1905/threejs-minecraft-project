@@ -299,7 +299,7 @@ export class ChunkManager {
     const baseWX = cx * 16, baseWZ = cz * 16;
     for (let i = 0; i < blocks.length; i++) {
       const id = blocks[i];
-      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && (id < 186 || id > 191)) continue;
+      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && (id < 186 || id > 196)) continue;
       const y = MIN_Y + Math.floor(i / 256);
       const lz = Math.floor((i % 256) / 16), lx = i % 16;
       const wx = baseWX + lx, wz = baseWZ + lz;
@@ -318,7 +318,7 @@ export class ChunkManager {
       } else if (id === 27 && this.chestState) {
         if (!chests) chests = {};
         chests[ck] = this.chestState(wx, y, wz) || null;
-      } else if (id >= 186 && id <= 189 && this.stairFacing) {
+      } else if (((id >= 186 && id <= 189) || (id >= 192 && id <= 196)) && this.stairFacing) {
         if (!stairs) stairs = {};
         stairs[ck] = this.stairFacing(wx, y, wz) || 0;
       } else if ((id === 190 || id === 191) && this.bedFacing) {

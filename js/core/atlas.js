@@ -241,10 +241,10 @@ async function buildChestTileFromEntity(name) {
     if (name === 'chest_front_r') return sliceChestSide(right, 43, 14, 43, 33, 15);
     if (name === 'chest_back_l') return sliceChestSide(left, 14, 14, 14, 33, 15);
     if (name === 'chest_back_r') return sliceChestSide(right, 14, 14, 14, 33, 15);
-    if (name === 'chest_top_l') return sliceChestFace(right, 29, 0, 15, 14);
-    if (name === 'chest_top_r') return sliceChestFace(left, 29, 0, 15, 14);
-    if (name === 'chest_bottom_l') return sliceChestFace(right, 14, 19, 15, 14);
-    if (name === 'chest_bottom_r') return sliceChestFace(left, 14, 19, 15, 14);
+    if (name === 'chest_top_l') return sliceChestFace(left, 29, 0, 15, 14);
+    if (name === 'chest_top_r') return sliceChestFace(right, 29, 0, 15, 14);
+    if (name === 'chest_bottom_l') return sliceChestFace(left, 14, 19, 15, 14);
+    if (name === 'chest_bottom_r') return sliceChestFace(right, 14, 19, 15, 14);
   }
   return null;
 }

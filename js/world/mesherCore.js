@@ -340,7 +340,7 @@ function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
     const arr = full(r);
     return [arr[rot & 3], arr[(rot + 1) & 3], arr[(rot + 2) & 3], arr[(rot + 3) & 3]];
   };
-  const topRot = [0, 2, 1, 3][f];
+  const topRot = [2, 0, 3, 1][f]; // beyaz yastık baş uçta, kırmızı örtü ayak uçta tam hizalı
   const sT = 1.0 * light, sX = 0.8 * light, sZ = 0.72 * light, sB = 0.55 * light;
 
   // Şilte üst & alt
@@ -366,33 +366,35 @@ function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
   }
 }
 
-// MC 1.21.1 Eğimli & Seviyeli Sıvı Mesher'ı (su/lav akışında iç duvar yok, pürüzsüz eğim)
+// MC 1.21.1 Simetrik & Çatlaksız Sıvı Mesher'ı:
+// Ortak grid köşesini paylaşan 4 hücre birebir aynı yüksekliği üretir -> bloklar arası sıfır çatlak/çizgi!
 function addFluid(bucket, wx, y, wz, id, fType, getAt, rect, tint, light) {
   const above = getAt(0, 1, 0);
   const aboveSame = fluidTypeFast(above) === fType;
-  const myH = aboveSame ? 1.0 : fluidHeightFast(id);
+  const isSrc = (nid) => (fType === 1 ? nid === 16 : nid === 87);
 
-  // 4 köşe yüksekliğini komşu sıvılarla yumuşat (eğimli akış yüzeyi)
-  const cornerH = (dx, dz) => {
-    if (aboveSame) return 1.0;
-    let maxH = myH;
-    let sum = myH, cnt = 1;
-    for (const [ox, oz] of [[dx, 0], [0, dz], [dx, dz]]) {
-      const nid = getAt(ox, 0, oz);
-      if (fluidTypeFast(nid) === fType) {
-        if (fluidTypeFast(getAt(ox, 1, oz)) === fType) return 1.0;
-        const nh = fluidHeightFast(nid);
-        if (nh > maxH) maxH = nh;
-        sum += nh; cnt++;
+  // Grid köşesi (cx, cz) ∈ {0,1}x{0,1}: bu köşeye değen 4 hücre (cx-1..cx, cz-1..cz) simetrik taranır
+  const cornerH = (cx, cz) => {
+    let sum = 0, cnt = 0, hasSrc = false;
+    for (let dx = cx - 1; dx <= cx; dx++) {
+      for (let dz = cz - 1; dz <= cz; dz++) {
+        if (fluidTypeFast(getAt(dx, 1, dz)) === fType) return 1.0;
+        const nid = getAt(dx, 0, dz);
+        if (fluidTypeFast(nid) === fType) {
+          if (isSrc(nid)) hasSrc = true;
+          sum += fluidHeightFast(nid);
+          cnt++;
+        }
       }
     }
-    return Math.max(myH, (sum / cnt + maxH) * 0.5);
+    if (hasSrc) return 14 / 16; // Kaynak su/lav köşesi daima düz 14/16 -> havuzlar ayna gibi düz!
+    return cnt > 0 ? sum / cnt : fluidHeightFast(id);
   };
 
-  const h00 = cornerH(-1, -1); // (x0, z0)
-  const h10 = cornerH(1, -1);  // (x1, z0)
-  const h11 = cornerH(1, 1);   // (x1, z1)
-  const h01 = cornerH(-1, 1);  // (x0, z1)
+  const h00 = aboveSame ? 1.0 : cornerH(0, 0); // (x0, z0)
+  const h10 = aboveSame ? 1.0 : cornerH(1, 0); // (x1, z0)
+  const h11 = aboveSame ? 1.0 : cornerH(1, 1); // (x1, z1)
+  const h01 = aboveSame ? 1.0 : cornerH(0, 1); // (x0, z1)
 
   const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1;
   const fullUV = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]];

@@ -115,6 +115,13 @@ export const BLOCKS = {
   98: { ad: 'Obsidyen', adEn: 'Obsidian', all: 'obsidian', blast: 50 },
   // Kova bloğu: boş kova katı yüzeye sağ tıkla yerleştirilir (MC)
   99: { ad: 'Kova', adEn: 'Bucket', all: 'bucket', blast: 0.3, gizli: true },
+  // --- Genişletilmiş Yarım Basamaklar (Slabs, ID 162-167) ---
+  162: { ad: 'Huş Basamak', adEn: 'Birch Slab', all: 'birch_planks', slab: true, fullBlock: 66, saydam: true, blast: 2 },
+  163: { ad: 'Ladin Basamak', adEn: 'Spruce Slab', all: 'spruce_planks', slab: true, fullBlock: 69, saydam: true, blast: 2 },
+  164: { ad: 'Koyu Meşe Basamak', adEn: 'Dark Oak Slab', all: 'dark_oak_planks', slab: true, fullBlock: 179, saydam: true, blast: 2 },
+  165: { ad: 'Taş Basamak', adEn: 'Stone Slab', all: 'stone', slab: true, fullBlock: 3, saydam: true, blast: 6 },
+  166: { ad: 'Kuvars Basamak', adEn: 'Quartz Slab', all: 'quartz_block_top', slab: true, fullBlock: 175, saydam: true, blast: 0.8 },
+  167: { ad: 'Cilalı Andezit Basamak', adEn: 'Polished Andesite Slab', all: 'polished_andesite', slab: true, fullBlock: 170, saydam: true, blast: 6 },
   // --- Yeni İnşa Blokları (Faithful 1.21.1, ID 170-181) ---
   170: { ad: 'Cilalı Andezit', adEn: 'Polished Andesite', all: 'polished_andesite', blast: 6 },
   171: { ad: 'Cilalı Diyorit', adEn: 'Polished Diorite', all: 'polished_diorite', blast: 6 },
@@ -141,6 +148,12 @@ export const BLOCKS = {
   // --- Kırmızı Yatak (Red Bed, ID 190-191) ---
   190: { ad: 'Kırmızı Yatak', adEn: 'Red Bed', all: 'bed_icon', bed: true, bedFoot: true, saydam: true, blast: 0.2 },
   191: { ad: 'Yatak Başlığı', adEn: 'Bed Head', all: 'bed_icon', bed: true, bedHead: true, gizli: true, saydam: true, blast: 0.2 },
+  // --- Genişletilmiş Merdivenler (Stairs, ID 192-196) ---
+  192: { ad: 'Huş Merdiven', adEn: 'Birch Stairs', all: 'birch_planks', stair: true, saydam: true, blast: 2 },
+  193: { ad: 'Ladin Merdiven', adEn: 'Spruce Stairs', all: 'spruce_planks', stair: true, saydam: true, blast: 2 },
+  194: { ad: 'Koyu Meşe Merdiven', adEn: 'Dark Oak Stairs', all: 'dark_oak_planks', stair: true, saydam: true, blast: 2 },
+  195: { ad: 'Kuvars Merdiven', adEn: 'Quartz Stairs', all: 'quartz_block_top', stair: true, saydam: true, blast: 0.8 },
+  196: { ad: 'Cilalı Andezit Merdiven', adEn: 'Polished Andesite Stairs', all: 'polished_andesite', stair: true, saydam: true, blast: 6 },
 };
 
 export function defaultKindOf(id) {
@@ -207,9 +220,11 @@ export const BREAK_TIME = {
   95: 100, 96: 100, 97: 100, // akan lav
   98: 75,  // obsidyen (MC sertlik 50 -> 75 sn)
   99: 0.45, // kova bloğu
+  162: 3.0, 163: 3.0, 164: 3.0, 165: 2.25, 166: 1.2, 167: 2.25,
   170: 2.25, 171: 2.25, 172: 2.25, 173: 2.25, 174: 2.25, 175: 1.2,
   176: 0.45, 177: 2.25, 178: 3.0, 179: 3.0, 180: 0.15, 181: 0.45,
   182: 3.0, 183: 3.0, 184: 2.25, 185: 3.0,
   186: 3.0, 187: 3.0, 188: 2.25, 189: 3.0,
   190: 0.3, 191: 0.3,
+  192: 3.0, 193: 3.0, 194: 3.0, 195: 1.2, 196: 2.25,
 };

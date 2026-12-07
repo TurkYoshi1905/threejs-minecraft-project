@@ -838,46 +838,46 @@ body.at-border::after {
   border: 4px solid #2b2b2b;
   box-shadow: inset 3px 3px 0 #efefef, inset -3px -3px 0 #5b5b5b, 0 18px 50px rgba(0,0,0,0.65);
   border-radius: 2px;
-  padding: 16px 18px;
-  width: min(880px, 92vw);
-  max-height: 92vh; overflow-y: auto;
+  padding: 12px 14px;
+  width: min(630px, 84vw);
+  max-height: 78vh; overflow-y: auto;
   color: #222;
-  font-size: 14px;
+  font-size: 13px;
 }
 .inv-title {
-  font-family: 'Press Start 2P', monospace; font-size: 13px;
+  font-family: 'Press Start 2P', monospace; font-size: 11px;
   display: flex; justify-content: space-between; align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .inv-title button {
-  cursor: pointer; padding: 6px 12px; background: #9b9b9b; color: #1a1a1a;
-  border: 2px solid; border-color: #efefef #4a4a4a #4a4a4a #efefef; font-weight: bold;
+  cursor: pointer; padding: 5px 10px; background: #9b9b9b; color: #1a1a1a;
+  border: 2px solid; border-color: #efefef #4a4a4a #4a4a4a #efefef; font-weight: bold; font-size: 12px;
 }
 .inv-title button:hover { background: #b5b5b5; }
-#invTabs { display: flex; gap: 5px; margin-bottom: 8px; flex-wrap: wrap; align-items: center; }
+#invTabs { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; align-items: center; }
 #invTabs button {
-  cursor: pointer; padding: 7px 11px; border: 2px solid;
+  cursor: pointer; padding: 5px 8px; border: 2px solid;
   border-color: #ededed #525252 #525252 #ededed; background: #b4b4b4; color: #1b1b1b;
-  font-size: 13px; font-weight: 600;
+  font-size: 12px; font-weight: 600;
 }
 #invTabs button:hover { background: #d0d0d0; }
 #invTabs button.active { background: #f2f2f2; border-color: #2b2b2b; font-weight: bold; }
 #invSearch {
-  flex: 1; min-width: 170px; padding: 7px 10px;
-  border: 2px solid #4a4a4a; background: #1e1e1e; color: #fff; font-size: 13px;
+  flex: 1; min-width: 140px; padding: 5px 8px;
+  border: 2px solid #4a4a4a; background: #1e1e1e; color: #fff; font-size: 12px;
 }
-#invCursorInfo { font-size: 12px; opacity: 0.8; margin-bottom: 8px; }
+#invCursorInfo { font-size: 11px; opacity: 0.78; margin-bottom: 6px; }
 #invGrid {
-  display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px;
-  margin-bottom: 12px; max-height: 360px; overflow-y: auto;
-  background: #8b8b8b; padding: 6px;
+  display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px;
+  margin-bottom: 8px; max-height: 205px; overflow-y: auto;
+  background: #8b8b8b; padding: 5px;
   border: 2px solid; border-color: #4a4a4a #eee #eee #4a4a4a;
 }
-#invMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
-#tableMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; background: #8b8b8b; padding: 5px; margin-top: 2px; }
-#tableHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; background: #8b8b8b; padding: 5px; margin-top: 2px; }
-#invHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
-#invMain, #invHot { background: #8b8b8b; padding: 5px; }
+#invMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
+#tableMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; }
+#tableHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; }
+#invHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+#invMain, #invHot { background: #8b8b8b; padding: 4px; }
 #invHot { margin-top: 2px; }
 .inv-sub { font-size: 12px; margin: 6px 0 2px; font-weight: bold; }
 .inv-slot {

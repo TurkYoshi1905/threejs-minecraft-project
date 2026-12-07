@@ -147,33 +147,51 @@ function buildSpiderModel(mat, eyesMat) {
   return { root, head: head.pivot, limbs, fire: null };
 }
 
-// ===== HAYVAN MODELLERİ (Faithful 1.21.1 Entity Dokuları) =====
+// ===== HAYVAN MODELLERİ (Birebir MC 1.21.1 / Blockbench Geometri + 90° Yatırılmış Gövde UV'leri) =====
 function buildSheepModel(mat, furMat) {
   const root = new THREE.Group();
-  const body = makePart(8, 6, 16, 28, 8, 64, 32, mat, 0, 15, 0);
+  // MC Quadruped: gövde (8, 16, 6) @ (28, 8) dikey UV'lenir ve X'te +90° yatırılarak Z eksenine uzatılır!
+  const body = makePart(8, 16, 6, 28, 8, 64, 32, mat, 0, 15, 0);
+  body.mesh.rotation.x = Math.PI / 2;
   const head = makePart(6, 6, 8, 0, 0, 64, 32, mat, 0, 18, 8, 0, 0, 2);
   const fl = makePart(4, 12, 4, 0, 16, 64, 32, mat, 3, 12, 5, 0, -6, 0);
   const fr = makePart(4, 12, 4, 0, 16, 64, 32, mat, -3, 12, 5, 0, -6, 0);
   const bl = makePart(4, 12, 4, 0, 16, 64, 32, mat, 3, 12, -5, 0, -6, 0);
   const br = makePart(4, 12, 4, 0, 16, 64, 32, mat, -3, 12, -5, 0, -6, 0);
-  // Yün katmanı (kırkılınca gizlenir!)
-  const woolGroup = new THREE.Group();
+
+  // Kabarık yün katmanı (sheep_fur.png: gövde + kafa + 4 bacak üst manşeti — kırkılınca gizlenir!)
+  const woolParts = [];
   if (furMat) {
-    const wBody = new THREE.Mesh(mcBoxGeometry(10, 8, 17, 28, 8, 64, 32), furMat);
+    const wBody = new THREE.Mesh(mcBoxGeometry(8, 16, 6, 28, 8, 64, 32), furMat);
+    wBody.scale.set(1.22, 1.08, 1.28);
+    wBody.rotation.x = Math.PI / 2;
     wBody.position.set(0, 15 * PX, 0);
-    const wHead = new THREE.Mesh(mcBoxGeometry(7, 7, 7, 0, 0, 64, 32), furMat);
-    wHead.position.set(0, 0, 1.5 * PX);
+    root.add(wBody);
+    woolParts.push(wBody);
+
+    const wHead = new THREE.Mesh(mcBoxGeometry(6, 6, 6, 0, 0, 64, 32), furMat);
+    wHead.scale.set(1.16, 1.16, 1.16);
+    wHead.position.set(0, 0, 1.2 * PX);
     head.pivot.add(wHead);
-    woolGroup.add(wBody);
-    woolGroup.userData.headWool = wHead;
+    woolParts.push(wHead);
+
+    for (const lp of [fl.pivot, fr.pivot, bl.pivot, br.pivot]) {
+      const wLeg = new THREE.Mesh(mcBoxGeometry(4, 6, 4, 0, 16, 64, 32), furMat);
+      wLeg.scale.set(1.16, 1.05, 1.16);
+      wLeg.position.set(0, -3 * PX, 0);
+      lp.add(wLeg);
+      woolParts.push(wLeg);
+    }
   }
-  root.add(body.pivot, head.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot, woolGroup);
-  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], woolGroup, fire: null };
+  root.add(body.pivot, head.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
+  return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], woolParts, fire: null };
 }
 
 function buildCowModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(12, 10, 18, 18, 4, 64, 32, mat, 0, 17, 0);
+  // MC Cow: gövde (12, 18, 10) @ (18, 4) -> 90° yatırılmış (64x32 sınır içi, sıfır boşluk)
+  const body = makePart(12, 18, 10, 18, 4, 64, 32, mat, 0, 17, 0);
+  body.mesh.rotation.x = Math.PI / 2;
   const head = makePart(8, 8, 6, 0, 0, 64, 32, mat, 0, 20, 10, 0, 0, 2);
   const hornL = makePart(1, 3, 1, 22, 0, 64, 32, mat, 4.5, 4, 1);
   const hornR = makePart(1, 3, 1, 22, 0, 64, 32, mat, -4.5, 4, 1);
@@ -188,7 +206,9 @@ function buildCowModel(mat) {
 
 function buildPigModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(10, 8, 16, 28, 8, 64, 32, mat, 0, 10, 0);
+  // MC Pig: gövde (10, 16, 8) @ (28, 8) -> 90° yatırılmış
+  const body = makePart(10, 16, 8, 28, 8, 64, 32, mat, 0, 10, 0);
+  body.mesh.rotation.x = Math.PI / 2;
   const head = makePart(8, 8, 8, 0, 0, 64, 32, mat, 0, 12, 8, 0, 0, 2);
   const snout = makePart(4, 3, 1, 16, 16, 64, 32, mat, 0, -1, 6.5);
   head.pivot.add(snout.pivot);
@@ -202,8 +222,10 @@ function buildPigModel(mat) {
 
 function buildChickenModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(6, 6, 8, 0, 9, 64, 32, mat, 0, 8, 0);
-  const head = makePart(4, 6, 3, 0, 0, 64, 32, mat, 0, 12, 4, 0, 2, 0);
+  // MC Chicken: gövde (6, 8, 6) @ (0, 9) -> 90° yatırılmış
+  const body = makePart(6, 8, 6, 0, 9, 64, 32, mat, 0, 8, 0);
+  body.mesh.rotation.x = Math.PI / 2;
+  const head = makePart(4, 6, 3, 0, 0, 64, 32, mat, 0, 11, 4, 0, 2, 0);
   const beak = makePart(4, 2, 2, 14, 0, 64, 32, mat, 0, 2, 2);
   const wattle = makePart(2, 2, 2, 14, 4, 64, 32, mat, 0, 0, 1.5);
   head.pivot.add(beak.pivot, wattle.pivot);
@@ -217,15 +239,18 @@ function buildChickenModel(mat) {
 
 function buildWolfModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(6, 6, 9, 18, 14, 64, 32, mat, 0, 10, -1);
-  const mane = makePart(8, 6, 7, 21, 0, 64, 32, mat, 0, 10.5, 5);
+  // MC Wolf: gövde (6, 9, 6) @ (18, 14) + yele (8, 6, 7) @ (21, 0) + kuyruk (2, 8, 2) @ (9, 18) -> 90° yatırılmış
+  const body = makePart(6, 9, 6, 18, 14, 64, 32, mat, 0, 10, -1.5);
+  body.mesh.rotation.x = Math.PI / 2;
+  const mane = makePart(8, 6, 7, 21, 0, 64, 32, mat, 0, 10.5, 4.5);
+  mane.mesh.rotation.x = Math.PI / 2;
   const head = makePart(6, 6, 4, 0, 0, 64, 32, mat, 0, 11, 9, 0, 0, 1);
   const snout = makePart(3, 3, 4, 0, 10, 64, 32, mat, 0, -1, 4.5);
   const earL = makePart(2, 2, 1, 16, 14, 64, 32, mat, 2, 4, 0.5);
   const earR = makePart(2, 2, 1, 16, 14, 64, 32, mat, -2, 4, 0.5);
   head.pivot.add(snout.pivot, earL.pivot, earR.pivot);
-  const tail = makePart(2, 2, 8, 9, 18, 64, 32, mat, 0, 11, -6, 0, 0, -4);
-  tail.pivot.rotation.x = -0.35;
+  const tail = makePart(2, 8, 2, 9, 18, 64, 32, mat, 0, 11, -6, 0, -4, 0);
+  tail.pivot.rotation.x = Math.PI * 0.62;
   const fl = makePart(2, 8, 2, 0, 18, 64, 32, mat, 2, 8, 5, 0, -4, 0);
   const fr = makePart(2, 8, 2, 0, 18, 64, 32, mat, -2, 8, 5, 0, -4, 0);
   const bl = makePart(2, 8, 2, 0, 18, 64, 32, mat, 2, 8, -4, 0, -4, 0);
@@ -242,23 +267,26 @@ function buildRabbitModel(mat) {
   const earR = makePart(2, 5, 1, 58, 0, 64, 32, mat, -1.5, 4.5, 0);
   head.pivot.add(earL.pivot, earR.pivot);
   const tail = makePart(3, 3, 2, 52, 6, 64, 32, mat, 0, 6, -6);
-  const fl = makePart(2, 4, 2, 8, 15, 64, 32, mat, 2, 4, 3, 0, -2, 0);
-  const fr = makePart(2, 4, 2, 0, 15, 64, 32, mat, -2, 4, 3, 0, -2, 0);
-  const bl = makePart(2, 4, 5, 26, 24, 64, 32, mat, 2.5, 3, -3, 0, -1.5, 0);
-  const br = makePart(2, 4, 5, 8, 24, 64, 32, mat, -2.5, 3, -3, 0, -1.5, 0);
+  const fl = makePart(2, 5, 2, 8, 15, 64, 32, mat, 2, 4.5, 3, 0, -2.5, 0);
+  const fr = makePart(2, 5, 2, 0, 15, 64, 32, mat, -2, 4.5, 3, 0, -2.5, 0);
+  const bl = makePart(2, 2, 6, 26, 24, 64, 32, mat, 2.5, 2, -2.5, 0, -1, 0);
+  const br = makePart(2, 2, 6, 8, 24, 64, 32, mat, -2.5, 2, -2.5, 0, -1, 0);
   root.add(body.pivot, head.pivot, tail.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot);
   return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
 }
 
 function buildFoxModel(mat) {
   const root = new THREE.Group();
-  const body = makePart(6, 6, 11, 24, 15, 48, 32, mat, 0, 7, 0);
+  // MC Fox (48x32): gövde (6, 11, 6) @ (24, 15) + kuyruk (4, 9, 5) @ (30, 0) -> 90° yatırılmış
+  const body = makePart(6, 11, 6, 24, 15, 48, 32, mat, 0, 7, 0);
+  body.mesh.rotation.x = Math.PI / 2;
   const head = makePart(8, 6, 6, 1, 5, 48, 32, mat, 0, 8, 7, 0, 0, 2);
   const snout = makePart(4, 2, 3, 6, 18, 48, 32, mat, 0, -1.5, 5.5);
   const earL = makePart(2, 2, 1, 15, 1, 48, 32, mat, 2.5, 4, 1);
   const earR = makePart(2, 2, 1, 8, 1, 48, 32, mat, -2.5, 4, 1);
   head.pivot.add(snout.pivot, earL.pivot, earR.pivot);
-  const tail = makePart(4, 5, 9, 30, 0, 48, 32, mat, 0, 6.5, -6, 0, 0, -4.5);
+  const tail = makePart(4, 9, 5, 30, 0, 48, 32, mat, 0, 6.5, -5.5, 0, -4.5, 0);
+  tail.pivot.rotation.x = Math.PI / 2;
   const fl = makePart(2, 6, 2, 4, 24, 48, 32, mat, 2, 6, 4, 0, -3, 0);
   const fr = makePart(2, 6, 2, 13, 24, 48, 32, mat, -2, 6, 4, 0, -3, 0);
   const bl = makePart(2, 6, 2, 4, 24, 48, 32, mat, 2, 6, -4, 0, -3, 0);
@@ -323,9 +351,11 @@ export class MobManager {
   }
 
   _makeMaterial(type) {
+    // Ana vücut parçaları tam opak (alphaTest: 0) — hiçbir piksel kesilip delik açmaz!
+    const needCutout = type === 'skeleton';
     return new THREE.MeshLambertMaterial({
       map: this._textures[type],
-      alphaTest: 0.5,
+      alphaTest: needCutout ? 0.5 : 0,
       transparent: false,
     });
   }
@@ -394,9 +424,8 @@ export class MobManager {
     if (!mob || mob.dead || mob.type !== 'sheep' || mob.sheared) return false;
     mob.sheared = true;
     mob.woolRegrowT = 60;
-    if (mob.model.woolGroup) {
-      mob.model.woolGroup.visible = false;
-      if (mob.model.woolGroup.userData.headWool) mob.model.woolGroup.userData.headWool.visible = false;
+    if (mob.model.woolParts) {
+      for (const wp of mob.model.woolParts) wp.visible = false;
     }
     playShear();
     if (hooks?.spawnDrop) {
@@ -662,9 +691,8 @@ export class MobManager {
         m.woolRegrowT -= dt;
         if (m.woolRegrowT <= 0) {
           m.sheared = false;
-          if (m.model.woolGroup) {
-            m.model.woolGroup.visible = true;
-            if (m.model.woolGroup.userData.headWool) m.model.woolGroup.userData.headWool.visible = true;
+          if (m.model.woolParts) {
+            for (const wp of m.model.woolParts) wp.visible = true;
           }
         }
       }
