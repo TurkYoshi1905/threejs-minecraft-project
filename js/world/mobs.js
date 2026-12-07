@@ -523,31 +523,36 @@ export class MobManager {
     }
   }
 
-  _trySpawnPassivePack(hooks) {
+  _trySpawnPassivePack(hooks, countOverride = null) {
     let passiveCount = 0;
     for (const m of this.mobs) if (!m.spec.hostile) passiveCount++;
     if (passiveCount >= MAX_PASSIVE) return;
 
     const { playerPos, getBlock } = hooks;
     const type = PASSIVE_TYPES[Math.floor(Math.random() * PASSIVE_TYPES.length)];
-    const packSize = Math.min(MAX_PASSIVE - passiveCount, 1 + Math.floor(Math.random() * 2));
+    const packSize = countOverride || Math.min(MAX_PASSIVE - passiveCount, 1 + Math.floor(Math.random() * 2));
     const angle = Math.random() * Math.PI * 2;
-    const dist = 18 + Math.random() * 34;
+    const dist = 16 + Math.random() * 34;
     const cx = Math.floor(playerPos.x + Math.cos(angle) * dist);
     const cz = Math.floor(playerPos.z + Math.sin(angle) * dist);
 
     for (let p = 0; p < packSize; p++) {
-      const sx = cx + Math.floor((Math.random() - 0.5) * 5);
-      const sz = cz + Math.floor((Math.random() - 0.5) * 5);
+      const sx = cx + Math.floor((Math.random() - 0.5) * 6);
+      const sz = cz + Math.floor((Math.random() - 0.5) * 6);
       const baseY = Math.floor(playerPos.y);
       let sy = null;
-      for (let y = baseY + 14; y >= baseY - 14; y--) {
+      // Engebeli normal dünyada tepeleri ve vadileri kapsamak için ±36 tarama
+      for (let y = baseY + 36; y >= baseY - 36; y--) {
         if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz), true) && getBlock(sx, y, sz) === 0 && getBlock(sx, y + 1, sz) === 0) {
           sy = y; break;
         }
       }
       if (sy !== null) this.summon(type, sx + 0.5, sy, sz + 0.5);
     }
+  }
+
+  spawnInitialWildlife(hooks) {
+    for (let i = 0; i < 4; i++) this._trySpawnPassivePack(hooks, 1);
   }
 
   _shootArrow(mob, targetPos) {

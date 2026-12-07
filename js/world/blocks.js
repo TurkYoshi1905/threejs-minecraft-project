@@ -122,6 +122,8 @@ export const BLOCKS = {
   165: { ad: 'Taş Basamak', adEn: 'Stone Slab', all: 'stone', slab: true, fullBlock: 3, saydam: true, blast: 6 },
   166: { ad: 'Kuvars Basamak', adEn: 'Quartz Slab', all: 'quartz_block_top', slab: true, fullBlock: 175, saydam: true, blast: 0.8 },
   167: { ad: 'Cilalı Andezit Basamak', adEn: 'Polished Andesite Slab', all: 'polished_andesite', slab: true, fullBlock: 170, saydam: true, blast: 6 },
+  // --- Komut Bloğu (Yalnızca /give ile alınabilir, yaratıcı envanterde gizli!) ---
+  168: { ad: 'Komut Bloğu', adEn: 'Command Block', top: 'command_block_side', side: 'command_block_front', bottom: 'command_block_back', commandBlock: true, gizli: true, blast: 3600000 },
   // --- Yeni İnşa Blokları (Faithful 1.21.1, ID 170-181) ---
   170: { ad: 'Cilalı Andezit', adEn: 'Polished Andesite', all: 'polished_andesite', blast: 6 },
   171: { ad: 'Cilalı Diyorit', adEn: 'Polished Diorite', all: 'polished_diorite', blast: 6 },
@@ -220,7 +222,7 @@ export const BREAK_TIME = {
   95: 100, 96: 100, 97: 100, // akan lav
   98: 75,  // obsidyen (MC sertlik 50 -> 75 sn)
   99: 0.45, // kova bloğu
-  162: 3.0, 163: 3.0, 164: 3.0, 165: 2.25, 166: 1.2, 167: 2.25,
+  162: 3.0, 163: 3.0, 164: 3.0, 165: 2.25, 166: 1.2, 167: 2.25, 168: Infinity,
   170: 2.25, 171: 2.25, 172: 2.25, 173: 2.25, 174: 2.25, 175: 1.2,
   176: 0.45, 177: 2.25, 178: 3.0, 179: 3.0, 180: 0.15, 181: 0.45,
   182: 3.0, 183: 3.0, 184: 2.25, 185: 3.0,

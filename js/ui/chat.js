@@ -10,7 +10,11 @@ import { blockName, itemName } from '../core/names.js';
 //   clearInv(), kill(), pos(), releaseLock(), relock()
 // }
 
-const CMDS = ['help', 'gamemode', 'give', 'setblock', 'tp', 'time', 'seed', 'clear', 'kill', 'spawn'];
+const CMDS = ['clear', 'effect', 'gamemode', 'give', 'help', 'kill', 'seed', 'setblock', 'spawn', 'summon', 'time', 'tp'];
+const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox'];
+const SUGGEST_EFFECTS = ['night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'regeneration', 'resistance', 'fire_resistance', 'water_breathing', 'haste'];
+const SUGGEST_TIMES = ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'];
+const SUGGEST_MODES = ['creative', 'survival'];
 
 export function resolveBlock(query) {
   if (query == null) return 0;
@@ -44,6 +48,8 @@ export function resolveBlock(query) {
     'lapis_ore': 75, 'lapis_block': 76, 'redstone_ore': 77, 'redstone_block': 78,
     'emerald_ore': 79, 'emerald_block': 80, 'copper_ore': 81, 'copper_block': 82,
     'raw_iron_block': 83, 'raw_gold_block': 84, 'raw_copper_block': 85,
+    'command_block': 168, 'komut_bloku': 168, 'komut_blogu': 168, 'komutbloğu': 168,
+    'glowstone': 176, 'sea_lantern': 181, 'red_bed': 190, 'bed': 190,
   };
   if (EN_BLOCKS[q]) return EN_BLOCKS[q];
 
@@ -97,7 +103,7 @@ export function resolveItem(query) {
     'stone_sword': 126,
     'iron_sword': 127,
     'golden_sword': 128, 'gold_sword': 128,
-    'diamond_sword': 129
+    'diamond_sword': 129, 'shears': 142, 'makas': 142,
   };
   if (EN_ITEMS[q]) return EN_ITEMS[q];
 
@@ -136,21 +142,118 @@ export class ChatUI {
     this.log = document.getElementById('chatLog');
     this.box = document.getElementById('chatBox');
     this.input = document.getElementById('chatInput');
+    this._suggList = [];
+    this._suggIdx = 0;
+    this._suggEl = document.createElement('div');
+    this._suggEl.id = 'chatSuggest';
+    this._suggEl.style.cssText = 'position:absolute;left:0;right:0;bottom:100%;margin-bottom:4px;background:rgba(12,14,18,0.94);border:1px solid rgba(255,255,255,0.22);display:none;flex-direction:column;max-height:170px;overflow-y:auto;font-family:monospace;font-size:13px;z-index:90;';
+    if (this.box) {
+      this.box.style.position = 'fixed';
+      this.box.appendChild(this._suggEl);
+    }
     this.input.addEventListener('keydown', (e) => this.onKey(e));
-    this.input.addEventListener('input', () => { this.hi = -1; });
+    this.input.addEventListener('input', () => { this.hi = -1; this.updateSuggestions(); });
   }
   get isOpen() { return !this.box.classList.contains('hidden'); }
   open(withSlash = false) {
     this.api.releaseLock?.();
     this.box.classList.remove('hidden');
     this.input.value = withSlash ? '/' : '';
+    this.updateSuggestions();
     setTimeout(() => this.input.focus(), 0);
   }
   close(relock = false) {
     if (!this.isOpen) return;
     this.box.classList.add('hidden');
+    this._hideSuggestions();
     this.input.blur();
     this.api.onClose?.(relock);
+  }
+  _hideSuggestions() {
+    this._suggList = [];
+    this._suggIdx = 0;
+    if (this._suggEl) this._suggEl.style.display = 'none';
+  }
+  _allGiveNames() {
+    const out = ['command_block'];
+    for (const [, b] of Object.entries(BLOCKS)) {
+      if (b.adEn) out.push(b.adEn.toLowerCase().replace(/\s+/g, '_'));
+    }
+    for (const [, it] of Object.entries(ITEMS)) {
+      if (it.tex) out.push(it.tex.toLowerCase());
+    }
+    return [...new Set(out)];
+  }
+  getSuggestions(v) {
+    if (!v || !v.startsWith('/')) return [];
+    const body = v.slice(1);
+    const endsSpace = /\s$/.test(body);
+    const parts = body.trim() ? body.trim().split(/\s+/) : [];
+    const cur = endsSpace ? '' : (parts[parts.length - 1] || '');
+    const argIdx = endsSpace ? parts.length : Math.max(0, parts.length - 1);
+    const q = cur.toLowerCase();
+
+    let pool = [];
+    if (argIdx === 0) {
+      pool = CMDS.map((c) => '/' + c);
+      const qCmd = '/' + q;
+      return pool.filter((x) => x.startsWith(qCmd)).slice(0, 10);
+    }
+    const cmd = (parts[0] || '').toLowerCase();
+    if (cmd === 'gamemode' && argIdx === 1) pool = SUGGEST_MODES;
+    else if (cmd === 'time' && argIdx === 1) pool = ['set'];
+    else if (cmd === 'time' && argIdx === 2 && parts[1] === 'set') pool = SUGGEST_TIMES;
+    else if (cmd === 'summon' && argIdx === 1) pool = SUGGEST_MOBS;
+    else if (cmd === 'effect' && argIdx === 1) pool = ['give', 'clear'];
+    else if (cmd === 'effect' && argIdx === 2) pool = ['@s', ...SUGGEST_EFFECTS];
+    else if (cmd === 'effect' && argIdx === 3 && parts[1] === 'give') pool = SUGGEST_EFFECTS;
+    else if (cmd === 'effect' && argIdx === 4 && parts[1] === 'give') pool = ['60', '120', '300', 'infinite'];
+    else if (cmd === 'give' && argIdx === 1) pool = ['@s', ...this._allGiveNames()];
+    else if (cmd === 'give' && argIdx === 2) pool = this._allGiveNames();
+    else if (cmd === 'setblock' && argIdx === 4) pool = this._allGiveNames();
+
+    return pool.filter((x) => x.toLowerCase().startsWith(q)).slice(0, 10);
+  }
+  updateSuggestions() {
+    const list = this.getSuggestions(this.input.value);
+    this._suggList = list;
+    this._suggIdx = 0;
+    if (!list.length) { this._hideSuggestions(); return; }
+    this._suggEl.style.display = 'flex';
+    this._renderSuggestions();
+  }
+  _renderSuggestions() {
+    if (!this._suggEl) return;
+    this._suggEl.innerHTML = '';
+    this._suggList.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.textContent = item;
+      row.style.cssText = 'padding:4px 8px;cursor:pointer;' +
+        (idx === this._suggIdx ? 'background:rgba(255,255,85,0.22);color:#ffff55;font-weight:bold;' : 'color:#d8dde8;');
+      row.onmousedown = (ev) => {
+        ev.preventDefault();
+        this._suggIdx = idx;
+        this._applySuggestion();
+      };
+      this._suggEl.appendChild(row);
+    });
+  }
+  _applySuggestion() {
+    if (!this._suggList.length) return;
+    const pick = this._suggList[this._suggIdx] || this._suggList[0];
+    const v = this.input.value;
+    const body = v.slice(1);
+    const endsSpace = /\s$/.test(body);
+    if (pick.startsWith('/')) {
+      this.input.value = pick + ' ';
+    } else if (endsSpace) {
+      this.input.value = v + pick + ' ';
+    } else {
+      const parts = body.split(/\s+/);
+      parts[parts.length - 1] = pick;
+      this.input.value = '/' + parts.join(' ') + ' ';
+    }
+    this.updateSuggestions();
   }
   msg(text, cls = '') {
     const d = document.createElement('div');
@@ -165,50 +268,53 @@ export class ChatUI {
     if (e.code === 'Enter') {
       const v = this.input.value.trim();
       if (v) { this.history.unshift(v); if (this.history.length > 100) this.history.pop(); }
-      this.close(true); // Enter = kullanıcı hareketi, kilidi geri almayı dene
+      this.close(true);
       if (v) this.dispatch(v);
     } else if (e.code === 'Escape') {
       this.close(false);
-    } else if (e.code === 'ArrowUp') {
-      e.preventDefault();
-      if (this.history.length) { this.hi = Math.min(this.hi + 1, this.history.length - 1); this.input.value = this.history[this.hi]; }
-    } else if (e.code === 'ArrowDown') {
-      e.preventDefault();
-      if (this.hi > 0) { this.hi--; this.input.value = this.history[this.hi]; }
-      else { this.hi = -1; this.input.value = ''; }
     } else if (e.code === 'Tab') {
       e.preventDefault();
-      this.input.value = this.complete(this.input.value);
+      if (this._suggList.length) this._applySuggestion();
+    } else if (e.code === 'ArrowUp') {
+      e.preventDefault();
+      if (this._suggList.length) {
+        this._suggIdx = (this._suggIdx - 1 + this._suggList.length) % this._suggList.length;
+        this._renderSuggestions();
+      } else if (this.history.length) {
+        this.hi = Math.min(this.hi + 1, this.history.length - 1);
+        this.input.value = this.history[this.hi];
+      }
+    } else if (e.code === 'ArrowDown') {
+      e.preventDefault();
+      if (this._suggList.length) {
+        this._suggIdx = (this._suggIdx + 1) % this._suggList.length;
+        this._renderSuggestions();
+      } else if (this.hi > 0) {
+        this.hi--;
+        this.input.value = this.history[this.hi];
+      } else {
+        this.hi = -1;
+        this.input.value = '';
+      }
     }
   }
-  complete(v) {
-    if (!v.startsWith('/')) return v;
-    const parts = v.slice(1).split(/\s+/);
-    if (parts.length <= 1) {
-      const hit = CMDS.find((c) => c.startsWith(parts[0] || ''));
-      return hit ? '/' + hit + ' ' : v;
+  runCommand(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return { text: 'Boş komut.', cls: 'err' };
+    const line = clean.startsWith('/') ? clean : '/' + clean;
+    const parts = line.slice(1).trim().split(/\s+/);
+    const cmd = (parts.shift() || '').toLowerCase();
+    try {
+      const out = this.exec(cmd, parts, line);
+      return out || { text: 'Komut çalıştırıldı.', cls: 'ok' };
+    } catch (err) {
+      return { text: t('chat.commandError', err.message), cls: 'err' };
     }
-    if (parts[0] === 'give' && parts.length === 2) {
-      const qtr = parts[1].toLocaleLowerCase('tr');
-      const qen = parts[1].toLowerCase();
-      const matchName = (b) => (b.ad || '').toLocaleLowerCase('tr').startsWith(qtr) || (b.adEn || '').toLowerCase().startsWith(qen);
-      const hitB = Object.entries(BLOCKS).find(([, b]) => matchName(b));
-      if (hitB) return `/give ${blockName(+hitB[0])} `;
-      const hitI = Object.entries(ITEMS).find(([, b]) => matchName(b));
-      if (hitI) return `/give ${itemName(+hitI[0])} `;
-    }
-    return v;
   }
   dispatch(raw) {
     if (!raw.startsWith('/')) { this.msg(`<${getPlayerName()}> ${raw}`); return; }
-    const parts = raw.slice(1).trim().split(/\s+/);
-    const cmd = (parts.shift() || '').toLowerCase();
-    try {
-      const out = this.exec(cmd, parts, raw);
-      if (out) this.msg(out.text, out.cls || '');
-    } catch (err) {
-      this.msg(t('chat.commandError', err.message), 'err');
-    }
+    const out = this.runCommand(raw);
+    if (out) this.msg(out.text, out.cls || '');
   }
   exec(cmd, a) {
     const A = this.api;
