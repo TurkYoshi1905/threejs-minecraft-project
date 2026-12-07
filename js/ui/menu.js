@@ -786,6 +786,7 @@ async function init() {
         lastPlayed: Date.now(),
       });
       await setActive(id);
+      showScreen('menuMain');
       if (typeof window.__enterWorld === 'function') window.__enterWorld(id);
       else location.reload();
     };

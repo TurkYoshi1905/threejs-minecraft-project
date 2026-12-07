@@ -120,6 +120,7 @@ const DAY_LENGTH_S = 1200; // tam gün 20 dk (MC gibi), /time ile atlanabilir
 let hasStarted = false;   // ilk kilit alındı mı
 let wantMain = true;      // ana menü mü isteniyor (pause değil)
 let worldReady = false;
+let justEntered = false;  // dünya yeni açıldı: async tryLock reddedilse bile menüye geri atmasın
 
 // ============ OYUNCU ============
 const player = {
@@ -1370,6 +1371,11 @@ function refreshMenus() {
     pauseEl?.classList.add('hidden');
     return;
   }
+  if (justEntered && !locked && !wantMain && !player.dead && !anyOverlay()) {
+    menu.style.display = 'none';
+    pauseEl?.classList.add('hidden');
+    return;
+  }
   const showMain = !locked && !player.dead && !anyOverlay() && (!hasStarted || wantMain);
   const showPause = !locked && !player.dead && !anyOverlay() && hasStarted && !wantMain;
   lockDbg(`menü kararı: main=${showMain} pause=${showPause} (kilit=${locked} başladı=${hasStarted} anaMenü=${wantMain})`);
@@ -1435,7 +1441,7 @@ canvas.addEventListener('click', () => {
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   lockDbg(locked ? 'kilit ALINDI' : 'kilit BIRAKILDI');
-  if (locked) { hasStarted = true; wantMain = false; mouseGuard = true; }
+  if (locked) { hasStarted = true; wantMain = false; justEntered = false; mouseGuard = true; }
   else { mouseL = false; mouseR = false; placeCd = 0; hideBreakBar(); effects?.hideCrack(); }
   refreshMenus();
 });
@@ -3153,7 +3159,9 @@ async function enterWorld(id) {
     renderHotbar();
     hideLoading();
     worldReady = true;
+    hasStarted = true;
     wantMain = false;
+    justEntered = true;
     refreshMenus();
     if (!animating) { animating = true; animate(); }
     try {
@@ -3181,6 +3189,7 @@ async function exitToMenu(save = true) {
   disposeWorld();
   worldReady = false;
   wantMain = true;
+  justEntered = false;
   hideLoading();
   refreshMenus();
 }
