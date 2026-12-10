@@ -898,10 +898,11 @@ async function init() {
     const st = $('mpSbStatus');
     const cfg = getSupabaseConfig();
     if (st) {
-      st.textContent = hasSupabaseConfig()
-        ? `Bağlantı: Supabase Realtime (${cfg.url.replace(/^https?:\/\//, '')})`
-        : 'Bağlantı: P2P Nostr (Supabase ayarlanmadı — sadece aynı oda)';
-      st.classList.toggle('connected', hasSupabaseConfig());
+      const ok = hasSupabaseConfig();
+      st.innerHTML = ok
+        ? '<span class="mp-dot"></span>Çevrimiçi'
+        : '<span class="mp-dot off"></span>Yerel P2P';
+      st.classList.toggle('connected', ok);
     }
     const u = $('mpSbUrl');
     const k = $('mpSbKey');
@@ -913,62 +914,70 @@ async function init() {
     const box = $('serverList');
     if (!box) return;
     updateSbStatus();
-    box.innerHTML = '<div class="mp-empty">Sunucular yükleniyor...</div>';
+    box.innerHTML = '<div class="mp-empty">Sunucular aranıyor...</div>';
     try {
       const list = await listServers();
       box.innerHTML = '';
       if (!list.length) {
-        box.innerHTML = '<div class="mp-empty">Şu an aktif sunucu yok. "Sunucu Oluştur" ile kendi dünyanı açabilirsin.</div>';
+        box.innerHTML = '<div class="mp-empty"><div class="mp-empty-title">Aktif sunucu bulunamadı</div><div>Aşağıdaki <b>+ Sunucu Oluştur</b> butonundan kendi dünyanı arkadaşlarına açabilirsin.</div></div>';
         return;
       }
       for (const srv of list) {
         const cur = Number(srv.current_players || 1);
         const max = Number(srv.max_players || 10);
         const full = cur >= max;
+        const isCreative = srv.gamemode === 'creative';
         const row = document.createElement('div');
-        row.className = 'world-item mp-server-row';
+        row.className = 'mp-server-row';
         row.innerHTML = `
+          <div class="mp-srv-icon"><img src="textures/grass_block_side.png" alt="" /></div>
           <div class="mp-srv-main">
-            <div class="mp-srv-title">${escapeHtml(srv.server_name || 'Sunucu')}</div>
+            <div class="mp-srv-top">
+              <span class="mp-srv-title">${escapeHtml(srv.server_name || 'Sunucu')}</span>
+              <span class="mp-mode-tag ${isCreative ? 'creative' : 'survival'}">${isCreative ? 'Yaratıcı' : 'Hayatta Kalma'}</span>
+            </div>
             <div class="mp-srv-meta">
               <span>Host: <b>${escapeHtml(srv.host_name || 'Oyuncu')}</b></span>
               <span>Dünya: <b>${escapeHtml(srv.world_name || 'Dünya')}</b></span>
               <span>Seed: <code>${escapeHtml(String(srv.seed || ''))}</code></span>
-              <span>Mod: ${srv.gamemode === 'creative' ? 'Yaratıcı' : 'Hayatta Kalma'}</span>
             </div>
           </div>
           <div class="mp-srv-right">
-            <span class="mp-srv-players ${full ? 'full' : ''}">${cur}/${max}</span>
+            <div class="mp-signal-wrap" title="Bağlantı İyi">
+              <span class="mp-srv-players ${full ? 'full' : ''}">${cur}/${max}</span>
+              <span class="mp-ping-bars"><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
             <button class="mc-btn green small" type="button" ${full ? 'disabled' : ''}>${full ? 'Dolu' : 'Katıl'}</button>
           </div>
         `;
-        const joinBtn = row.querySelector('button');
-        if (joinBtn && !full) {
-          joinBtn.onclick = async () => {
-            const wid = 'mp-' + srv.room_id;
-            await dbWorlds.put({
-              id: wid,
-              name: (srv.world_name || srv.server_name || 'Sunucu Dünyası').slice(0, 32),
-              seed: String(srv.seed || '12345').slice(0, 64),
-              gamemode: srv.gamemode === 'creative' ? 'creative' : 'survival',
-              type: srv.world_type === 'flat' ? 'flat' : 'default',
-              createdAt: Date.now(),
-              lastPlayed: Date.now(),
+        const doJoin = async () => {
+          if (full) return;
+          const wid = 'mp-' + srv.room_id;
+          await dbWorlds.put({
+            id: wid,
+            name: (srv.world_name || srv.server_name || 'Sunucu Dünyası').slice(0, 32),
+            seed: String(srv.seed || '12345').slice(0, 64),
+            gamemode: isCreative ? 'creative' : 'survival',
+            type: srv.world_type === 'flat' ? 'flat' : 'default',
+            createdAt: Date.now(),
+            lastPlayed: Date.now(),
+          });
+          await setActive(wid);
+          showScreen('menuMain');
+          if (typeof window.__enterWorld === 'function') {
+            window.__enterWorld(wid, {
+              mp: {
+                roomId: srv.room_id,
+                isHost: false,
+                serverName: srv.server_name,
+                maxPlayers: max,
+              },
             });
-            await setActive(wid);
-            showScreen('menuMain');
-            if (typeof window.__enterWorld === 'function') {
-              window.__enterWorld(wid, {
-                mp: {
-                  roomId: srv.room_id,
-                  isHost: false,
-                  serverName: srv.server_name,
-                  maxPlayers: max,
-                },
-              });
-            }
-          };
-        }
+          }
+        };
+        const joinBtn = row.querySelector('button');
+        if (joinBtn) joinBtn.onclick = doJoin;
+        row.ondblclick = doJoin;
         box.appendChild(row);
       }
     } catch (err) {
