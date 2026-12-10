@@ -2,8 +2,8 @@
 // Kullanıcı kendi "ThreeJS Minecraft" Supabase projesinin URL ve Publishable/Anon anahtarını
 // ister buradaki varsayılanlara yazabilir, ister oyun içi Çok Oyunculu ekranından kaydedebilir.
 
-const DEFAULT_SUPABASE_URL = '';
-const DEFAULT_SUPABASE_ANON_KEY = '';
+const DEFAULT_SUPABASE_URL = 'https://vylvbunzmesepvoqkeqw.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5bHZidW56bWVzZXB2b3FrZXF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzEwOTEsImV4cCI6MjExMjUwNzA5MX0.R8o22iLhjyD4iFFjDBdZgzpudQTTvjzz3iVOFZrLxHA';
 const STORAGE_KEY = 'mc_supabase_cfg_v1';
 
 export function getSupabaseConfig() {
