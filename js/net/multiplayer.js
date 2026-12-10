@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { getSupabaseConfig, hasSupabaseConfig } from './supabaseConfig.js';
-import { buildPlayerModel, getActiveSkinUrl } from '../core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
 import { getPlayerName } from '../core/i18n.js';
+import { BLOCKS, faceTextureName } from '../world/blocks.js';
+import { ITEMS } from '../world/items.js';
 
 const LOCAL_SERVERS_KEY = 'mc_mp_local_servers_v1';
 
@@ -253,6 +255,15 @@ export class MultiplayerManager {
       p.pitch = data.pitch || 0;
       if (data.swinging) p.swingT = 0.25;
       p.sneaking = !!data.sneaking;
+      p.sprinting = !!data.sprinting;
+      p.inWater = !!data.inWater;
+      p.onGround = data.onGround !== false;
+      if (data.hurt) p.hurtT = 0.28;
+      const hKey = data.heldId ? `${data.heldKind || 'block'}:${data.heldId}` : '';
+      if (hKey !== p.heldKey) {
+        p.heldKey = hKey;
+        this._updateHeldMesh(p, data.heldId, data.heldKind);
+      }
     });
 
     getBlock((data) => {
@@ -308,12 +319,47 @@ export class MultiplayerManager {
       targetYaw: 0,
       pitch: 0,
       swingT: 0,
+      hurtT: 0,
       walkPhase: 0,
       sneaking: false,
+      sprinting: false,
+      inWater: false,
+      onGround: true,
+      heldKey: '',
       joinedAnnounced: false,
     };
     this.peers.set(peerId, p);
     return p;
+  }
+
+  _updateHeldMesh(p, id, kind) {
+    const slot = p.model.parts.heldSlot;
+    if (!slot) return;
+    while (slot.children.length) {
+      const ch = slot.children[0];
+      slot.remove(ch);
+      try { ch.geometry?.dispose(); ch.material?.map?.dispose(); ch.material?.dispose(); } catch {}
+    }
+    if (!id) return;
+    if (kind === 'item') {
+      const it = ITEMS[id];
+      const texName = it?.tex || 'stick';
+      const tex = loadPixelTexture(`textures/${texName}.png`);
+      const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), mat);
+      mesh.rotation.set(-0.35, Math.PI * 0.5, 0.2);
+      mesh.position.set(0, -0.02, 0.12);
+      slot.add(mesh);
+    } else {
+      const b = BLOCKS[id];
+      const texName = faceTextureName(b, 'side') || faceTextureName(b, 'top') || 'stone';
+      const tex = loadPixelTexture(`textures/${texName}.png`);
+      const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.4 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mat);
+      mesh.position.set(0, -0.04, 0.08);
+      mesh.rotation.set(0.25, 0.45, 0);
+      slot.add(mesh);
+    }
   }
 
   _updatePeerTag(p, newName) {
@@ -351,6 +397,7 @@ export class MultiplayerManager {
     const hLen = Math.hypot(dir.x, dir.z) || 1;
     const kx = (dir.x / hLen) * 5.8;
     const kz = (dir.z / hLen) * 5.8;
+    best.hurtT = 0.28;
     this._sendHit({ dmg, kx, ky: 4.8, kz, attacker: getPlayerName() }, best.id);
     return true;
   }
@@ -365,8 +412,9 @@ export class MultiplayerManager {
       if (st && this._sendState) this._sendState(st);
     }
 
-    // Uzak oyuncuları yumuşak interpolasyon + yürüme/vuruş animasyonu
+    // Uzak oyuncuları yumuşak interpolasyon + tam MC animasyonları (yürüme, koşma, eğilme, yüzme, zıplama, kırma, hasar)
     const lerp = Math.min(1, dt * 14);
+    const S = 1 / 16;
     for (const p of this.peers.values()) {
       const prevX = p.pos.x, prevZ = p.pos.z;
       if (p.pos.y < -90 && p.targetPos.y > -90) p.pos.copy(p.targetPos);
@@ -377,22 +425,66 @@ export class MultiplayerManager {
       while (dy < -Math.PI) dy += Math.PI * 2;
       p.yaw += dy * lerp;
 
-      p.model.root.position.set(p.pos.x, p.pos.y - (p.sneaking ? 0.14 : 0), p.pos.z);
-      p.model.root.rotation.y = p.yaw + Math.PI;
-      p.model.parts.head.rotation.x = -(p.pitch || 0);
-
       const moveSpd = Math.hypot(p.pos.x - prevX, p.pos.z - prevZ) / Math.max(0.001, dt);
-      if (moveSpd > 0.2) p.walkPhase += dt * Math.min(12, moveSpd * 2.2);
-      const sw = moveSpd > 0.2 ? Math.sin(p.walkPhase) * 0.65 : 0;
-      p.model.parts.leftLeg.rotation.x = sw;
-      p.model.parts.rightLeg.rotation.x = -sw;
-      p.model.parts.leftArm.rotation.x = -sw * 0.8;
+      const moving = moveSpd > 0.18;
+      const parts = p.model.parts;
 
-      if (p.swingT > 0) {
-        p.swingT = Math.max(0, p.swingT - dt);
-        p.model.parts.rightArm.rotation.x = -Math.sin((p.swingT / 0.25) * Math.PI) * 1.4;
+      // Hasar kırmızı parlaması
+      if (p.hurtT > 0) {
+        p.hurtT = Math.max(0, p.hurtT - dt);
+        p.model.setHurt(p.hurtT > 0);
+      }
+
+      // Yüzme / Eğilme / Koşma duruşu
+      const swimming = p.inWater && (moving || p.sprinting);
+      const sneak = p.sneaking && !swimming;
+      const sprint = p.sprinting && moving && !sneak;
+
+      p.model.root.position.set(p.pos.x, p.pos.y - (sneak ? 0.12 : 0) + (swimming ? 0.45 : 0), p.pos.z);
+      p.model.root.rotation.y = p.yaw + Math.PI;
+      p.model.root.rotation.x = THREE.MathUtils.lerp(p.model.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
+
+      // Gövde eğimi (MC: eğilmede 0.48 rad öne, koşmada 0.12 rad hafif öne)
+      const targetTorsoX = sneak ? 0.48 : (sprint ? 0.12 : 0);
+      if (parts.torso) {
+        parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
+      }
+      // Kafa ve omuzlar eğilmede aşağı-öne kayar
+      parts.head.position.set(0, (sneak ? 21.2 : 24) * S, (sneak ? 2.5 : 0) * S);
+      parts.head.rotation.x = -(p.pitch || 0) - (swimming ? 0.9 : 0);
+      parts.rightArm.position.set(-6 * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
+      parts.leftArm.position.set(6 * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
+      parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
+      parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
+
+      // Eğilmede nametag yarı saydam (MC 1.21.1)
+      if (p.tag?.mat) p.tag.mat.opacity = sneak ? 0.45 : 1.0;
+
+      // Yürüme / Koşma / Yüzme / Zıplama kol-bacak animasyonu
+      if (swimming) {
+        p.walkPhase += dt * 9.5;
+        const sw = Math.sin(p.walkPhase) * 0.75;
+        parts.leftLeg.rotation.x = sw;
+        parts.rightLeg.rotation.x = -sw;
+        parts.leftArm.rotation.x = -2.2 + Math.cos(p.walkPhase) * 0.45;
+        parts.rightArm.rotation.x = -2.2 - Math.cos(p.walkPhase) * 0.45;
       } else {
-        p.model.parts.rightArm.rotation.x = sw * 0.8;
+        if (moving) p.walkPhase += dt * Math.min(15, moveSpd * (sprint ? 2.6 : 2.1));
+        const amp = !p.onGround ? 0.35 : (sprint ? 1.0 : (sneak ? 0.42 : 0.65));
+        const sw = moving ? Math.sin(p.walkPhase) * amp : (!p.onGround ? 0.32 : 0);
+        parts.leftLeg.rotation.x = sw;
+        parts.rightLeg.rotation.x = -sw;
+        parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.85;
+
+        if (p.swingT > 0) {
+          p.swingT = Math.max(0, p.swingT - dt);
+          const k = Math.sin((p.swingT / 0.25) * Math.PI);
+          parts.rightArm.rotation.x = -0.35 - k * 1.45;
+          parts.rightArm.rotation.z = -k * 0.25;
+        } else {
+          parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (p.heldKey ? -0.25 : 0) + sw * 0.85;
+          parts.rightArm.rotation.z = 0;
+        }
       }
     }
   }

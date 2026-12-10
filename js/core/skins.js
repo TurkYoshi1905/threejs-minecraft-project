@@ -90,12 +90,15 @@ export function buildPlayerModel(skinUrl) {
   headPivot.add(head, hat);
   root.add(headPivot);
 
-  // Gövde (12px..24px)
+  // Gövde pivotu (eğilme/koşma/yüzme için öne eğilebilir)
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 12 * S, 0);
   const body = new THREE.Mesh(mcBoxGeo(8, 12, 4, 16, 16, 64, 64, S), baseMat);
-  body.position.set(0, 18 * S, 0);
+  body.position.set(0, 6 * S, 0);
   const jacket = new THREE.Mesh(mcBoxGeo(8.5, 12.5, 4.5, 16, 32, 64, 64, S), overMat);
-  jacket.position.set(0, 18 * S, 0);
-  root.add(body, jacket);
+  jacket.position.set(0, 6 * S, 0);
+  torsoPivot.add(body, jacket);
+  root.add(torsoPivot);
 
   // Sağ Kol (omuz pivot: x = -6px, y = 22px)
   const rightArmPivot = new THREE.Group();
@@ -104,7 +107,9 @@ export function buildPlayerModel(skinUrl) {
   rArm.position.y = -4 * S;
   const rSleeve = new THREE.Mesh(mcBoxGeo(4.4, 12.4, 4.4, 40, 32, 64, 64, S), overMat);
   rSleeve.position.y = -4 * S;
-  rightArmPivot.add(rArm, rSleeve);
+  const heldSlot = new THREE.Group();
+  heldSlot.position.set(0, -10 * S, 3 * S);
+  rightArmPivot.add(rArm, rSleeve, heldSlot);
   root.add(rightArmPivot);
 
   // Sol Kol (omuz pivot: x = +6px, y = 22px)
@@ -146,10 +151,17 @@ export function buildPlayerModel(skinUrl) {
     overMat.needsUpdate = true;
   };
 
+  const setHurt = (active) => {
+    const hex = active ? 0xaa1818 : 0x000000;
+    baseMat.emissive.setHex(hex);
+    overMat.emissive.setHex(hex);
+  };
+
   return {
     root,
-    parts: { head: headPivot, rightArm: rightArmPivot, leftArm: leftArmPivot, rightLeg: rightLegPivot, leftLeg: leftLegPivot },
+    parts: { head: headPivot, torso: torsoPivot, rightArm: rightArmPivot, leftArm: leftArmPivot, rightLeg: rightLegPivot, leftLeg: leftLegPivot, heldSlot },
     setSkin,
+    setHurt,
     dispose() {
       baseMat.map?.dispose();
       baseMat.dispose();

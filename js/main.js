@@ -164,6 +164,7 @@ let invRecipeBook = null;
 let tableRecipeBook = null;
 let mpMgr = null;
 let mpApplyingRemote = false;
+let playerHurtFlashT = 0;
 let furnaceMgr = new FurnaceManager();
 let furnaceUI = null;
 let chestUI = null; // sandik paneli (uiBuilt blogunda kurulur)
@@ -810,6 +811,7 @@ function damage(n, reason) {
   const resMul = Math.max(0.2, 1 - statusEffects.levelOf('resistance') * 0.2);
   const realDmg = Math.max(0.5, n * (1 - pen) * resMul);
   player.health -= realDmg;
+  playerHurtFlashT = 0.3;
   updateHearts();
   hurtFlash();
   try { showSubtitle('subtitle.hurt'); } catch {}
@@ -2962,6 +2964,7 @@ function animate() {
       hemiIntensity: hemi.intensity,
     });
   }
+  if (playerHurtFlashT > 0) playerHurtFlashT = Math.max(0, playerHurtFlashT - simDt);
   if (mpMgr && mpMgr.active) {
     mpMgr.update(simDt);
   }
@@ -3510,16 +3513,25 @@ async function enterWorld(id, opts = null) {
           player.onGround = false;
           damage(dmg, `${attacker} tarafından vuruldun`);
         },
-        getLocalState: () => ({
-          x: player.pos.x,
-          y: player.pos.y,
-          z: player.pos.z,
-          yaw: player.yaw,
-          pitch: player.pitch,
-          swinging: !!fpHand?.swinging,
-          sneaking: !!player.sneaking,
-          name: getPlayerName(),
-        }),
+        getLocalState: () => {
+          const sel = inventory ? inventory.selectedSlot() : null;
+          return {
+            x: player.pos.x,
+            y: player.pos.y,
+            z: player.pos.z,
+            yaw: player.yaw,
+            pitch: player.pitch,
+            swinging: !!fpHand?.swinging || !!mouseL,
+            sneaking: !!player.sneaking,
+            sprinting: !!player.sprinting,
+            inWater: !!player.inWater,
+            onGround: !!player.onGround,
+            hurt: playerHurtFlashT > 0,
+            heldId: sel ? sel.id : 0,
+            heldKind: sel ? (sel.kind || defaultKindOf(sel.id)) : '',
+            name: getPlayerName(),
+          };
+        },
       });
       window.__mp = mpMgr;
     }
