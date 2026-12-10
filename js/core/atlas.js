@@ -241,10 +241,11 @@ async function buildChestTileFromEntity(name) {
     if (name === 'chest_front_r') return sliceChestSide(right, 43, 14, 43, 33, 15);
     if (name === 'chest_back_l') return sliceChestSide(left, 14, 14, 14, 33, 15);
     if (name === 'chest_back_r') return sliceChestSide(right, 14, 14, 14, 33, 15);
-    if (name === 'chest_top_l') return sliceChestFace(left, 29, 0, 15, 14);
-    if (name === 'chest_top_r') return sliceChestFace(right, 29, 0, 15, 14);
-    if (name === 'chest_bottom_l') return sliceChestFace(left, 14, 19, 15, 14);
-    if (name === 'chest_bottom_r') return sliceChestFace(right, 14, 19, 15, 14);
+    // Üst ve alt yüz: normal.png'den iç 1px siyah kenarlık kırpılarak %100 dikişsiz birleşim
+    if (name === 'chest_top_l') return sliceChestFace(normal, 28, 0, 13, 14);
+    if (name === 'chest_top_r') return sliceChestFace(normal, 29, 0, 13, 14);
+    if (name === 'chest_bottom_l') return sliceChestFace(normal, 14, 19, 13, 14);
+    if (name === 'chest_bottom_r') return sliceChestFace(normal, 15, 19, 13, 14);
   }
   return null;
 }

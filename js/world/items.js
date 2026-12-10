@@ -217,5 +217,6 @@ export const SMELT_ITEM = {
   211: { out: 202, time: 10 }, // çiğ dana -> pişmiş dana
   212: { out: 203, time: 10 }, // çiğ domuz -> pişmiş domuz pirzolası
   213: { out: 204, time: 10 }, // çiğ tavuk -> pişmiş tavuk
+  227: { out: 228, time: 10 }, // çiğ koyun eti -> pişmiş koyun eti
   206: { out: 207, time: 10 }, // patates -> fırın patates
 };

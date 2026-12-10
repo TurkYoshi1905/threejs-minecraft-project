@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Three.js Minecraft ⛏️</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
-  <link rel="stylesheet" href="style.css?v=20" />
+  <link rel="stylesheet" href="style.css?v=21" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
@@ -71,10 +71,12 @@
     <!-- Ana ekran -->
     <div id="menuMain" class="mc-screen">
       <button id="btnSingle" class="mc-btn big" data-i18n="menu.single">🗺️ Tek Oyunculu</button>
+      <button id="btnMulti" class="mc-btn big">🌐 Çok Oyunculu (Sunucular)</button>
       <button id="btnSettings" class="mc-btn big" data-i18n="menu.settings">⚙️ Ayarlar</button>
       <button id="btnHelpMenu" class="mc-btn big" data-i18n="menu.howto">❓ Nasıl Oynanır</button>
-      <div class="mc-footer"><span id="menuFooterText" data-i18n="brand.footer">Three.js Minecraft v2.1 • MC 1.21.1 Uyumlu (Y: -64..319)</span></div>
     </div>
+    <div class="mc-corner-left">Java 1.21.1 Sürümü</div>
+    <div class="mc-corner-right">FurkanCodes Tarafından</div>
 
     <!-- Tek oyunculu / Dünya seçimi (Minecraft 1.21 Tarzı Geniş Liste) -->
     <div id="menuSingle" class="mc-screen mc-screen-full hidden">
@@ -159,6 +161,72 @@
         <div class="btn-grid-2">
           <button id="createBtn" class="mc-btn green" type="button" data-i18n="create.create">✔ Dünyayı Oluştur</button>
           <button id="btnCancelCreate" class="mc-btn" type="button" data-i18n="common.cancel">← İptal</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Çok Oyunculu (Sunucular) Ekranı -->
+    <div id="menuMulti" class="mc-screen mc-screen-wide hidden">
+      <div class="mc-screen-head">
+        <h2>🌐 Çok Oyunculu Sunucular</h2>
+        <p class="mc-screen-sub">Gerçek zamanlı sunuculara katıl veya kendi dünyanı sunucu olarak aç (Maksimum 10 Oyuncu)</p>
+      </div>
+
+      <div class="mp-sb-bar">
+        <span id="mpSbStatus" class="mp-sb-status">Bağlantı: P2P (Supabase ayarlanmadı)</span>
+        <button id="btnToggleSbCfg" class="mc-btn small" type="button">⚙ Supabase Ayarla</button>
+      </div>
+      <div id="mpSbCfgBox" class="mp-sb-cfg hidden">
+        <input id="mpSbUrl" class="mc-input" type="text" placeholder="Supabase Project URL (https://xxxx.supabase.co)" />
+        <input id="mpSbKey" class="mc-input" type="password" placeholder="Supabase Publishable / Anon Key" />
+        <button id="btnSaveSbCfg" class="mc-btn green small" type="button">💾 Kaydet</button>
+      </div>
+
+      <div id="serverList" class="world-list-box mp-server-list"></div>
+
+      <div class="mc-screen-footer">
+        <div class="btn-grid-3">
+          <button id="btnOpenCreateServer" class="mc-btn green" type="button">＋ Sunucu Oluştur</button>
+          <button id="btnRefreshServers" class="mc-btn" type="button">↻ Yenile</button>
+          <button id="btnBackMulti" class="mc-btn" type="button">← Ana Menü</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sunucu Oluşturma Ekranı -->
+    <div id="menuCreateServer" class="mc-screen mc-screen-wide hidden">
+      <div class="mc-screen-head">
+        <h2>🖥️ Yeni Sunucu Oluştur</h2>
+        <p class="mc-screen-sub">Kendi oluşturduğun bir dünyayı arkadaşlarına aç</p>
+      </div>
+      <div class="create-panel-grid">
+        <div class="create-card">
+          <div class="create-field">
+            <label for="mpSrvName">Sunucu İsmi</label>
+            <input id="mpSrvName" class="mc-input" maxlength="32" placeholder="Örn: Furkan Survival SMP" />
+          </div>
+          <div class="create-field">
+            <label for="mpSrvWorld">Oluşturulan Dünya Seç</label>
+            <select id="mpSrvWorld" class="mc-input mp-select"></select>
+            <span class="create-hint">Kayıtlı dünyalarından biri seçilir. Dünya yoksa önce Tek Oyunculu'dan oluştur.</span>
+          </div>
+        </div>
+        <div class="create-card">
+          <div class="create-field">
+            <label for="mpSrvMax">Oyuncu Sınırı: <strong id="mpSrvMaxVal">10</strong> / 10 Oyuncu</label>
+            <input id="mpSrvMax" type="range" min="2" max="10" value="10" class="mp-range" />
+            <span class="create-hint">Maksimum 10 oyuncu aynı anda bağlanabilir (Host dahil).</span>
+          </div>
+          <div class="create-field">
+            <label>Host Bilgisi</label>
+            <div id="mpSrvHostPreview" class="mp-host-preview"></div>
+          </div>
+        </div>
+      </div>
+      <div class="mc-screen-footer">
+        <div class="btn-grid-2">
+          <button id="btnStartServer" class="mc-btn green" type="button">▶ Sunucuyu Başlat &amp; Gir</button>
+          <button id="btnCancelCreateServer" class="mc-btn" type="button">← Geri</button>
         </div>
       </div>
     </div>
@@ -284,59 +352,66 @@
 
   <!-- Envanter (E) -->
   <div id="invPanel" class="hidden">
-    <div class="inv-box">
-      <div class="inv-title"><span data-i18n="inv.title">Envanter</span> <span id="invMode"></span><button id="invClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
-      <div id="invTabs" class="hidden">
-        <button data-tab="all" class="active" data-i18n="inv.tabsAll">🧱 Tümü</button>
-        <button data-tab="dogal" data-i18n="inv.tabNatural">🌿 Doğal</button>
-        <button data-tab="yapi" data-i18n="inv.tabBuilding">🏠 Yapı</button>
-        <button data-tab="slabs">🪜 Basamak &amp; Merdiven</button>
-        <button data-tab="degerli" data-i18n="inv.tabValuable">💎 Değerli</button>
-        <button data-tab="alet" data-i18n="inv.tabTools">⛏️ Aletler</button>
-        <button data-tab="armor" data-i18n="inv.tabArmor">🛡️ Zırh</button>
-        <button data-tab="yemek" data-i18n="inv.tabFood">🍖 Yemekler</button>
-        <button data-tab="eggs">🥚 Yumurtalar</button>
-        <input id="invSearch" data-i18n-placeholder="inv.searchPlaceholder" placeholder="🔍 Ara... (örn: taş)" />
-      </div>
-      <div id="invCursorInfo" data-i18n="inv.cursorHint">Sol: al/bırak • Sağ: yarısını al / 1 tane koy • Çift-tık: topla • Shift+tık: hızlı taşı</div>
-      <div id="invGrid"></div>
-      <div id="craft2Wrap">
-        <div class="inv-sub" data-i18n="inv.crafting">Üretim (2x2)</div>
-        <div class="craft-row">
-          <div id="craft2Grid"></div>
-          <div class="craft-arrow">➜</div>
-          <div id="craft2Out"></div>
+    <div class="inv-with-book">
+      <aside id="invRecipeBook"></aside>
+      <div class="inv-box">
+        <div class="inv-title"><span data-i18n="inv.title">Envanter</span> <span id="invMode"></span><button id="invClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
+        <div id="invTabs" class="hidden">
+          <button data-tab="all" class="active" data-i18n="inv.tabsAll">🧱 Tümü</button>
+          <button data-tab="dogal" data-i18n="inv.tabNatural">🌿 Doğal</button>
+          <button data-tab="yapi" data-i18n="inv.tabBuilding">🏠 Yapı</button>
+          <button data-tab="slabs">🪜 Basamak &amp; Merdiven</button>
+          <button data-tab="degerli" data-i18n="inv.tabValuable">💎 Değerli</button>
+          <button data-tab="alet" data-i18n="inv.tabTools">⛏️ Aletler</button>
+          <button data-tab="armor" data-i18n="inv.tabArmor">🛡️ Zırh</button>
+          <button data-tab="yemek" data-i18n="inv.tabFood">🍖 Yemekler</button>
+          <button data-tab="eggs">🥚 Yumurtalar</button>
+          <input id="invSearch" data-i18n-placeholder="inv.searchPlaceholder" placeholder="🔍 Ara... (örn: taş)" />
         </div>
-      </div>
-      <div class="inv-bag-and-armor">
-        <div class="inv-bag-col">
-          <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
-          <div id="invMain"></div>
-          <div class="inv-sub" data-i18n="inv.hotbar">Hotbar (1-0)</div>
-          <div id="invHot"></div>
+        <div id="invCursorInfo" data-i18n="inv.cursorHint">Sol: al/bırak • Sağ: yarısını al / 1 tane koy • Çift-tık: topla • Shift+tık: hızlı taşı</div>
+        <div id="invGrid"></div>
+        <div id="craft2Wrap">
+          <div class="inv-sub" data-i18n="inv.crafting">Üretim (2x2)</div>
+          <div class="craft-row">
+            <button id="invBookBtn" class="rb-toggle-btn" type="button" title="Tarif Kitabı Aç/Kapat">📖</button>
+            <div id="craft2Grid"></div>
+            <div class="craft-arrow">➜</div>
+            <div id="craft2Out"></div>
+          </div>
         </div>
-        <aside class="armor-col" aria-label="Zırh">
-          <div class="inv-sub" data-i18n="inv.armor">Zırh</div>
-          <div class="armor-slots" id="armorSlots"></div>
-        </aside>
+        <div class="inv-bag-and-armor">
+          <div class="inv-bag-col">
+            <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
+            <div id="invMain"></div>
+            <div class="inv-sub" data-i18n="inv.hotbar">Hotbar (1-0)</div>
+            <div id="invHot"></div>
+          </div>
+          <aside class="armor-col" aria-label="Zırh">
+            <div class="inv-sub" data-i18n="inv.armor">Zırh</div>
+            <div class="armor-slots" id="armorSlots"></div>
+          </aside>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Çalışma Masası (3x3) -->
   <div id="tablePanel" class="hidden">
-    <div class="inv-box">
-      <div class="inv-title"><span data-i18n="table.title">🔨 Çalışma Masası</span> <button id="tableClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
-      <div id="tableHint" data-i18n="table.hint">Kütük→tahta • 2 tahta→4 çubuk • 4 tahta→masa • Kömür+çubuk→4 meşale • 3 malzeme+2 çubuk→kazma • Malzeme+2 çubuk→kürek • Malzeme+çubuk→kılıç • Balta: üstte 2+1 malzeme, ortada+altta çubuk • 8 kırma taş→fırın • Demir+çakmak→çakmak ve çelik • 5 barut+4 kum→TNT • 9 malzeme↔1 maden bloğu</div>
-      <div class="craft-row big">
-        <div id="craft3Grid"></div>
-        <div class="craft-arrow">➜</div>
-        <div id="craft3Out"></div>
+    <div class="inv-with-book">
+      <aside id="tableRecipeBook"></aside>
+      <div class="inv-box">
+        <div class="inv-title"><span data-i18n="table.title">🔨 Çalışma Masası</span> <button id="tableClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
+        <div class="craft-row big">
+          <button id="tableBookBtn" class="rb-toggle-btn" type="button" title="Tarif Kitabı Aç/Kapat">📖</button>
+          <div id="craft3Grid"></div>
+          <div class="craft-arrow">➜</div>
+          <div id="craft3Out"></div>
+        </div>
+        <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
+        <div id="tableMain"></div>
+        <div class="inv-sub" data-i18n="inv.hotbar">Hotbar (1-0)</div>
+        <div id="tableHot"></div>
       </div>
-      <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
-      <div id="tableMain"></div>
-      <div class="inv-sub" data-i18n="inv.hotbar">Hotbar (1-0)</div>
-      <div id="tableHot"></div>
     </div>
   </div>
 
@@ -421,7 +496,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=23"></script>
-  <script type="module" src="js/ui/menu.js?v=23"></script>
+  <script type="module" src="js/main.js?v=24"></script>
+  <script type="module" src="js/ui/menu.js?v=24"></script>
 </body>
 </html>

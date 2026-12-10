@@ -10,11 +10,13 @@ import { blockName, itemName } from '../core/names.js';
 //   clearInv(), kill(), pos(), releaseLock(), relock()
 // }
 
-const CMDS = ['clear', 'effect', 'gamemode', 'give', 'help', 'kill', 'seed', 'setblock', 'spawn', 'summon', 'time', 'tp'];
+const CMDS = ['clear', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kill', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'weather'];
 const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox'];
 const SUGGEST_EFFECTS = ['night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'regeneration', 'resistance', 'fire_resistance', 'water_breathing', 'haste'];
 const SUGGEST_TIMES = ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'];
 const SUGGEST_MODES = ['creative', 'survival'];
+const SUGGEST_DURS = ['30', '60', '120', '300', 'infinite'];
+const SUGGEST_LEVELS = ['1', '2', '3', '5', '10'];
 
 export function resolveBlock(query) {
   if (query == null) return 0;
@@ -201,16 +203,41 @@ export class ChatUI {
     }
     const cmd = (parts[0] || '').toLowerCase();
     if (cmd === 'gamemode' && argIdx === 1) pool = SUGGEST_MODES;
-    else if (cmd === 'time' && argIdx === 1) pool = ['set'];
+    else if (cmd === 'time' && argIdx === 1) pool = ['set', 'add', 'query'];
     else if (cmd === 'time' && argIdx === 2 && parts[1] === 'set') pool = SUGGEST_TIMES;
+    else if (cmd === 'time' && argIdx === 2 && parts[1] === 'add') pool = ['1000', '6000', '12000'];
     else if (cmd === 'summon' && argIdx === 1) pool = SUGGEST_MOBS;
-    else if (cmd === 'effect' && argIdx === 1) pool = ['give', 'clear'];
-    else if (cmd === 'effect' && argIdx === 2) pool = ['@s', ...SUGGEST_EFFECTS];
-    else if (cmd === 'effect' && argIdx === 3 && parts[1] === 'give') pool = SUGGEST_EFFECTS;
-    else if (cmd === 'effect' && argIdx === 4 && parts[1] === 'give') pool = ['60', '120', '300', 'infinite'];
-    else if (cmd === 'give' && argIdx === 1) pool = ['@s', ...this._allGiveNames()];
-    else if (cmd === 'give' && argIdx === 2) pool = this._allGiveNames();
-    else if (cmd === 'setblock' && argIdx === 4) pool = this._allGiveNames();
+    else if (cmd === 'kill' && argIdx === 1) pool = ['@s', '@e'];
+    else if (cmd === 'fly' && argIdx === 1) pool = ['on', 'off'];
+    else if (cmd === 'weather' && argIdx === 1) pool = ['clear', 'rain'];
+    else if (cmd === 'effect') {
+      const hasTarget = parts[2] && ['@s', '@p', '@a', 'player', 'oyuncu'].includes(parts[2].toLowerCase());
+      if (argIdx === 1) pool = ['give', 'clear'];
+      else if (argIdx === 2) pool = ['@s', ...SUGGEST_EFFECTS];
+      else if (parts[1] === 'give') {
+        if (hasTarget) {
+          if (argIdx === 3) pool = SUGGEST_EFFECTS;
+          else if (argIdx === 4) pool = SUGGEST_DURS;
+          else if (argIdx === 5) pool = SUGGEST_LEVELS;
+        } else {
+          if (argIdx === 3) pool = SUGGEST_DURS;
+          else if (argIdx === 4) pool = SUGGEST_LEVELS;
+        }
+      } else if (parts[1] === 'clear' && hasTarget && argIdx === 3) {
+        pool = SUGGEST_EFFECTS;
+      }
+    }
+    else if (cmd === 'give') {
+      const hasTarget = parts[1] && ['@s', '@p', '@a', 'player', 'oyuncu'].includes(parts[1].toLowerCase());
+      if (argIdx === 1) pool = ['@s', ...this._allGiveNames()];
+      else if (argIdx === 2) pool = hasTarget ? this._allGiveNames() : ['1', '16', '32', '64'];
+      else if (argIdx === 3 && hasTarget) pool = ['1', '16', '32', '64'];
+    }
+    else if (cmd === 'setblock') {
+      if (argIdx >= 1 && argIdx <= 3) pool = ['~', '~1', '~-1'];
+      else if (argIdx === 4) pool = this._allGiveNames();
+    }
+    else if (cmd === 'tp' && argIdx >= 1 && argIdx <= 3) pool = ['~', '0', '80'];
 
     return pool.filter((x) => x.toLowerCase().startsWith(q)).slice(0, 10);
   }
@@ -298,25 +325,29 @@ export class ChatUI {
       }
     }
   }
-  runCommand(raw) {
+  runCommand(raw, origin = null) {
     const clean = String(raw || '').trim();
     if (!clean) return { text: 'Boş komut.', cls: 'err' };
     const line = clean.startsWith('/') ? clean : '/' + clean;
     const parts = line.slice(1).trim().split(/\s+/);
     const cmd = (parts.shift() || '').toLowerCase();
     try {
-      const out = this.exec(cmd, parts, line);
+      const out = this.exec(cmd, parts, origin);
       return out || { text: 'Komut çalıştırıldı.', cls: 'ok' };
     } catch (err) {
       return { text: t('chat.commandError', err.message), cls: 'err' };
     }
   }
   dispatch(raw) {
-    if (!raw.startsWith('/')) { this.msg(`<${getPlayerName()}> ${raw}`); return; }
+    if (!raw.startsWith('/')) {
+      this.msg(`<${getPlayerName()}> ${raw}`);
+      try { this.api.onChatSend?.(raw); } catch {}
+      return;
+    }
     const out = this.runCommand(raw);
     if (out) this.msg(out.text, out.cls || '');
   }
-  exec(cmd, a) {
+  exec(cmd, a, origin = null) {
     const A = this.api;
     switch (cmd) {
       case 'help': {
@@ -373,7 +404,7 @@ export class ChatUI {
       }
       case 'setblock': {
         if (a.length < 4) return { text: t('chat.usageSetblock'), cls: 'err' };
-        const p = A.pos();
+        const p = origin?.fromCmdBlock ? origin : A.pos();
         const xyz = [a[0], a[1], a[2]].map((v, i) => {
           const r = num(v, 0);
           if (r && typeof r === 'object') return Math.floor([p.x, p.y, p.z][i] + r.rel);
@@ -403,16 +434,53 @@ export class ChatUI {
         if (a[0] === 'set' && a[1] !== undefined) {
           const v = a[1].toLowerCase();
           const map = { day: 1000, noon: 6000, sunset: 12000, night: 18000, midnight: 18000, sunrise: 0 };
-          const tv = map[v] !== undefined ? map[v] : (+v >= 0 && +v < 24000 ? +v : null); // i18n t() gölgeyi önlemek için yerel ad farklı
+          const tv = map[v] !== undefined ? map[v] : (+v >= 0 && +v < 24000 ? +v : null);
           if (tv === null) return { text: t('chat.usageTime'), cls: 'err' };
           A.setTime(tv);
           return { text: t('chat.timeSet', tv), cls: 'ok' };
+        }
+        if (a[0] === 'add' && a[1] !== undefined) {
+          const dv = parseInt(a[1], 10);
+          if (isNaN(dv)) return { text: 'Kullanım: /time add <tik>', cls: 'err' };
+          const nt = ((A.getTime() + dv) % 24000 + 24000) % 24000;
+          A.setTime(nt);
+          return { text: t('chat.timeSet', nt), cls: 'ok' };
         }
         return { text: t('chat.currentTime', A.getTime()), cls: 'sys' };
       }
       case 'seed': return { text: t('chat.seed', A.seed()), cls: 'sys' };
       case 'clear': A.clearInv(); return { text: t('chat.inventoryCleared'), cls: 'ok' };
-      case 'kill': A.kill(); return { text: t('chat.killed'), cls: 'sys' };
+      case 'kill': {
+        if ((a[0] || '').toLowerCase() === '@e') {
+          const n = A.killEntities ? A.killEntities() : 0;
+          return { text: `${n} varlık temizlendi.`, cls: 'ok' };
+        }
+        A.kill();
+        return { text: t('chat.killed'), cls: 'sys' };
+      }
+      case 'heal': {
+        if (A.heal) A.heal();
+        return { text: 'Can ve açlık tamamen yenilendi.', cls: 'ok' };
+      }
+      case 'feed': {
+        if (A.feed) A.feed();
+        return { text: 'Açlık tamamen dolduruldu.', cls: 'ok' };
+      }
+      case 'fly': {
+        const mode = (a[0] || '').toLowerCase();
+        const state = A.setFly ? A.setFly(mode === 'on' ? true : mode === 'off' ? false : null) : false;
+        return { text: state ? 'Uçma modu açıldı.' : 'Uçma modu kapatıldı.', cls: 'ok' };
+      }
+      case 'setworldspawn': {
+        const sp = A.setWorldSpawn ? A.setWorldSpawn(origin) : null;
+        return sp ? { text: `Dünya doğma noktası ayarlandı: ${Math.floor(sp.x)}, ${Math.floor(sp.y)}, ${Math.floor(sp.z)}`, cls: 'ok' } : { text: 'Ayarlanamadı.', cls: 'err' };
+      }
+      case 'weather': {
+        const w = (a[0] || 'clear').toLowerCase();
+        if (w !== 'clear' && w !== 'rain') return { text: 'Kullanım: /weather <clear|rain>', cls: 'err' };
+        if (A.setWeather) A.setWeather(w);
+        return { text: w === 'rain' ? 'Hava durumu: Yağmurlu' : 'Hava durumu: Açık', cls: 'ok' };
+      }
       case 'spawn': { const r = A.tp(null, null, null, true); return r.ok ? { text: t('chat.teleportedSpawn'), cls: 'ok' } : { text: r.msg, cls: 'err' }; }
       case 'summon': {
         const raw = (a[0] || '').toLowerCase();
@@ -425,7 +493,7 @@ export class ChatUI {
         };
         const mtype = map[raw];
         if (!mtype) return { text: 'Kullanım: /summon <zombie|skeleton|creeper|spider|sheep|cow|pig|chicken|wolf|rabbit|fox>', cls: 'err' };
-        const r = A.summon ? A.summon(mtype) : { ok: false, msg: 'Desteklenmiyor' };
+        const r = A.summon ? A.summon(mtype, origin) : { ok: false, msg: 'Desteklenmiyor' };
         return r.ok ? { text: `Mob çağrıldı: ${mtype}`, cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
       case 'effect': {

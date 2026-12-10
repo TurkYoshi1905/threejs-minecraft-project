@@ -2,6 +2,18 @@ import { openDB, dbWorlds, dbChunks, dbPlayers, dbMeta } from '../core/idb.js';
 import { DEFAULT_SEED } from '../core/config.js';
 import { t, applyI18n, getLang, setLang, getPlayerName, setPlayerName } from '../core/i18n.js';
 import { KEYBIND_META, getBind, setBind, resetBinds, formatKeyCode } from '../core/keybinds.js';
+import { getSkinState, setSkinPreset, setCustomSkinDataUrl } from '../core/skins.js';
+import { SkinViewer3D } from './skinViewer.js';
+import { getSupabaseConfig, setSupabaseConfig, hasSupabaseConfig } from '../net/supabaseConfig.js';
+import { listServers } from '../net/multiplayer.js';
+
+let activeSkinViewer = null;
+function destroySkinViewer() {
+  if (activeSkinViewer) {
+    try { activeSkinViewer.destroy(); } catch {}
+    activeSkinViewer = null;
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 let activeCache = 'default';
@@ -152,7 +164,7 @@ const SPLASHES_EN = [
 function splashes() { return getLang() === 'en' ? SPLASHES_EN : SPLASHES_TR; }
 
 function showScreen(name) {
-  const screens = ['menuMain', 'menuSingle', 'menuCreateWorld', 'menuHelp', 'menuSettings'];
+  const screens = ['menuMain', 'menuSingle', 'menuCreateWorld', 'menuHelp', 'menuSettings', 'menuMulti', 'menuCreateServer'];
   for (const s of screens) {
     const el = document.getElementById(s);
     if (el) el.classList.toggle('hidden', s !== name);
@@ -176,6 +188,7 @@ const LEADING_EMOJI = /^(\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pict
 const cleanLabel = (s) => String(s).replace(LEADING_EMOJI, '');
 
 function closeSettingsPanel() {
+  destroySkinViewer();
   const p = document.getElementById('settingsPanel');
   if (p) p.classList.add('hidden');
 }
@@ -298,6 +311,7 @@ function controlReferenceRow() {
 }
 
 function renderSettings() {
+  destroySkinViewer();
   const panel = document.getElementById('settingsPanel');
   if (!panel) { console.warn('[menu] #settingsPanel bulunamadı'); return; }
   const tabs = panel.querySelector('#settingsTabs');
@@ -422,6 +436,84 @@ function renderSettings() {
     hint.className = 'setting-section-label';
     hint.textContent = t('settings.playerNameHint');
     box.appendChild(hint);
+
+    // 3D Karakter & Skin Önizleme (Steve / Alex / Özel PNG)
+    box.appendChild(sectionLabel('Karakter & Skin (3D Önizleme)'));
+    const skinCard = document.createElement('div');
+    skinCard.className = 'skin-panel-card';
+
+    const viewerBox = document.createElement('div');
+    viewerBox.className = 'skin-viewer-box';
+    skinCard.appendChild(viewerBox);
+
+    const skinControls = document.createElement('div');
+    skinControls.className = 'skin-controls';
+
+    const st = getSkinState();
+    const presetLabel = document.createElement('div');
+    presetLabel.className = 'skin-sub-title';
+    presetLabel.textContent = 'Hazır Karakterler';
+    skinControls.appendChild(presetLabel);
+
+    const presetBtns = document.createElement('div');
+    presetBtns.className = 'skin-preset-row';
+    for (const [id, label] of [['steve', '🧑 Steve'], ['alex', '👩 Alex']]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mc-btn' + (st.preset === id ? ' green' : '');
+      b.textContent = label;
+      b.onclick = () => {
+        setSkinPreset(id);
+        renderSettings();
+      };
+      presetBtns.appendChild(b);
+    }
+    skinControls.appendChild(presetBtns);
+
+    const uploadLabel = document.createElement('div');
+    uploadLabel.className = 'skin-sub-title';
+    uploadLabel.textContent = 'Özel Skin Yükle (64×64 PNG)';
+    skinControls.appendChild(uploadLabel);
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/png';
+    fileInput.style.display = 'none';
+    fileInput.onchange = () => {
+      const f = fileInput.files?.[0];
+      if (!f) return;
+      if (f.size > 512 * 1024) { alert('Skin dosyası en fazla 512 KB olmalıdır.'); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string' && setCustomSkinDataUrl(reader.result)) {
+          renderSettings();
+        }
+      };
+      reader.readAsDataURL(f);
+    };
+
+    const uploadRow = document.createElement('div');
+    uploadRow.className = 'skin-preset-row';
+    const uploadBtn = document.createElement('button');
+    uploadBtn.type = 'button';
+    uploadBtn.className = 'mc-btn' + (st.preset === 'custom' ? ' green' : '');
+    uploadBtn.textContent = st.preset === 'custom' ? '✔ Özel Skin Yüklü (Değiştir)' : '📁 Skin Yükle (.png)';
+    uploadBtn.onclick = () => fileInput.click();
+    uploadRow.appendChild(uploadBtn);
+    skinControls.appendChild(uploadRow);
+    skinControls.appendChild(fileInput);
+
+    const skinTip = document.createElement('div');
+    skinTip.className = 'skin-tip';
+    skinTip.textContent = 'Karakteri döndürmek için sürükle. Seçtiğin skin hem elinde hem de Çok Oyunculu sunucularda diğer oyunculara görünür.';
+    skinControls.appendChild(skinTip);
+
+    skinCard.appendChild(skinControls);
+    box.appendChild(skinCard);
+
+    try {
+      activeSkinViewer = new SkinViewer3D(viewerBox, 180, 235);
+    } catch {}
   } else if (settingsTab === 'custom') {
     const controls = document.createElement('div');
     controls.className = 'settings-controls';
@@ -798,6 +890,184 @@ async function init() {
     settingsDoneBtn.onclick = () => {
       const p = document.getElementById('settingsPanel');
       if (p) p.classList.add('hidden');
+    };
+  }
+
+  // ============ ÇOK OYUNCULU (SUNUCULAR) ============
+  const updateSbStatus = () => {
+    const st = $('mpSbStatus');
+    const cfg = getSupabaseConfig();
+    if (st) {
+      st.textContent = hasSupabaseConfig()
+        ? `Bağlantı: Supabase Realtime (${cfg.url.replace(/^https?:\/\//, '')})`
+        : 'Bağlantı: P2P Nostr (Supabase ayarlanmadı — sadece aynı oda)';
+      st.classList.toggle('connected', hasSupabaseConfig());
+    }
+    const u = $('mpSbUrl');
+    const k = $('mpSbKey');
+    if (u) u.value = cfg.url;
+    if (k) k.value = cfg.anonKey;
+  };
+
+  async function renderServerList() {
+    const box = $('serverList');
+    if (!box) return;
+    updateSbStatus();
+    box.innerHTML = '<div class="mp-empty">Sunucular yükleniyor...</div>';
+    try {
+      const list = await listServers();
+      box.innerHTML = '';
+      if (!list.length) {
+        box.innerHTML = '<div class="mp-empty">Şu an aktif sunucu yok. "Sunucu Oluştur" ile kendi dünyanı açabilirsin.</div>';
+        return;
+      }
+      for (const srv of list) {
+        const cur = Number(srv.current_players || 1);
+        const max = Number(srv.max_players || 10);
+        const full = cur >= max;
+        const row = document.createElement('div');
+        row.className = 'world-item mp-server-row';
+        row.innerHTML = `
+          <div class="mp-srv-main">
+            <div class="mp-srv-title">${escapeHtml(srv.server_name || 'Sunucu')}</div>
+            <div class="mp-srv-meta">
+              <span>Host: <b>${escapeHtml(srv.host_name || 'Oyuncu')}</b></span>
+              <span>Dünya: <b>${escapeHtml(srv.world_name || 'Dünya')}</b></span>
+              <span>Seed: <code>${escapeHtml(String(srv.seed || ''))}</code></span>
+              <span>Mod: ${srv.gamemode === 'creative' ? 'Yaratıcı' : 'Hayatta Kalma'}</span>
+            </div>
+          </div>
+          <div class="mp-srv-right">
+            <span class="mp-srv-players ${full ? 'full' : ''}">${cur}/${max}</span>
+            <button class="mc-btn green small" type="button" ${full ? 'disabled' : ''}>${full ? 'Dolu' : 'Katıl'}</button>
+          </div>
+        `;
+        const joinBtn = row.querySelector('button');
+        if (joinBtn && !full) {
+          joinBtn.onclick = async () => {
+            const wid = 'mp-' + srv.room_id;
+            await dbWorlds.put({
+              id: wid,
+              name: (srv.world_name || srv.server_name || 'Sunucu Dünyası').slice(0, 32),
+              seed: String(srv.seed || '12345').slice(0, 64),
+              gamemode: srv.gamemode === 'creative' ? 'creative' : 'survival',
+              type: srv.world_type === 'flat' ? 'flat' : 'default',
+              createdAt: Date.now(),
+              lastPlayed: Date.now(),
+            });
+            await setActive(wid);
+            showScreen('menuMain');
+            if (typeof window.__enterWorld === 'function') {
+              window.__enterWorld(wid, {
+                mp: {
+                  roomId: srv.room_id,
+                  isHost: false,
+                  serverName: srv.server_name,
+                  maxPlayers: max,
+                },
+              });
+            }
+          };
+        }
+        box.appendChild(row);
+      }
+    } catch (err) {
+      box.innerHTML = `<div class="mp-empty err">Sunucu listesi alınamadı: ${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function openCreateServerScreen() {
+    showScreen('menuCreateServer');
+    const sel = $('mpSrvWorld');
+    const preview = $('mpSrvHostPreview');
+    const nameIn = $('mpSrvName');
+    const maxIn = $('mpSrvMax');
+    const maxVal = $('mpSrvMaxVal');
+    if (nameIn && !nameIn.value.trim()) nameIn.value = `${getPlayerName()} Sunucusu`;
+    if (maxIn && maxVal) {
+      maxVal.textContent = maxIn.value;
+      maxIn.oninput = () => { maxVal.textContent = maxIn.value; };
+    }
+    if (sel) {
+      sel.innerHTML = '';
+      const worlds = (await dbWorlds.getAll()).filter((w) => !String(w.id).startsWith('mp-'));
+      worlds.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+      if (!worlds.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Önce Tek Oyunculu ekranından dünya oluştur';
+        sel.appendChild(opt);
+      } else {
+        for (const w of worlds) {
+          const opt = document.createElement('option');
+          opt.value = w.id;
+          opt.textContent = `${w.name} (${w.gamemode === 'creative' ? 'Yaratıcı' : 'Hayatta Kalma'} • Seed: ${w.seed})`;
+          sel.appendChild(opt);
+        }
+      }
+      const updatePreview = () => {
+        const chosen = worlds.find((w) => w.id === sel.value);
+        if (preview) {
+          preview.innerHTML = chosen
+            ? `<div>Host: <b>${escapeHtml(getPlayerName())}</b></div><div>Dünya: <b>${escapeHtml(chosen.name)}</b></div><div>Seed: <code>${escapeHtml(chosen.seed)}</code></div>`
+            : '<div>Dünya seçilmedi.</div>';
+        }
+      };
+      sel.onchange = updatePreview;
+      updatePreview();
+    }
+  }
+
+  const btnMulti = $('btnMulti');
+  if (btnMulti) btnMulti.onclick = () => { showScreen('menuMulti'); renderServerList(); };
+  const btnBackMulti = $('btnBackMulti');
+  if (btnBackMulti) btnBackMulti.onclick = () => showScreen('menuMain');
+  const btnRefreshServers = $('btnRefreshServers');
+  if (btnRefreshServers) btnRefreshServers.onclick = () => renderServerList();
+  const btnToggleSbCfg = $('btnToggleSbCfg');
+  if (btnToggleSbCfg) btnToggleSbCfg.onclick = () => $('mpSbCfgBox')?.classList.toggle('hidden');
+  const btnSaveSbCfg = $('btnSaveSbCfg');
+  if (btnSaveSbCfg) {
+    btnSaveSbCfg.onclick = () => {
+      setSupabaseConfig($('mpSbUrl')?.value || '', $('mpSbKey')?.value || '');
+      $('mpSbCfgBox')?.classList.add('hidden');
+      renderServerList();
+    };
+  }
+  const btnOpenCreateServer = $('btnOpenCreateServer');
+  if (btnOpenCreateServer) btnOpenCreateServer.onclick = () => openCreateServerScreen();
+  const btnCancelCreateServer = $('btnCancelCreateServer');
+  if (btnCancelCreateServer) btnCancelCreateServer.onclick = () => { showScreen('menuMulti'); renderServerList(); };
+  const btnStartServer = $('btnStartServer');
+  if (btnStartServer) {
+    btnStartServer.onclick = async () => {
+      const wid = $('mpSrvWorld')?.value;
+      if (!wid) { alert('Lütfen önce bir dünya seçin veya oluşturun.'); return; }
+      const world = await dbWorlds.get(wid);
+      if (!world) { alert('Seçilen dünya bulunamadı.'); return; }
+      const serverName = ($('mpSrvName')?.value || '').trim() || `${getPlayerName()} Sunucusu`;
+      const maxPlayers = Math.max(2, Math.min(10, parseInt($('mpSrvMax')?.value || '10', 10) || 10));
+      const roomId = 'srv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      await setActive(world.id);
+      showScreen('menuMain');
+      if (typeof window.__enterWorld === 'function') {
+        window.__enterWorld(world.id, {
+          mp: {
+            roomId,
+            isHost: true,
+            serverName: serverName.slice(0, 32),
+            maxPlayers,
+            worldName: world.name,
+            worldType: world.type || 'default',
+            seed: world.seed,
+            gamemode: world.gamemode,
+          },
+        });
+      }
     };
   }
 

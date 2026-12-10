@@ -10,10 +10,11 @@ import { hashSeed } from './core/rng.js';
 import { dbWorlds, dbPlayers, dbMeta, openDB } from './core/idb.js';
 import { InventoryUI } from './ui/inventory.js';
 import { ChatUI, resolveBlock } from './ui/chat.js';
-import { t, applyI18n, getLang } from './core/i18n.js';
+import { t, applyI18n, getLang, getPlayerName } from './core/i18n.js';
 import { blockName, itemName } from './core/names.js';
 import { heartIcons, foodIcons } from './ui/hearts.js';
 import { CraftUI } from './ui/craft.js';
+import { RecipeBookUI, unlockRecipe } from './ui/recipeBook.js';
 import { FurnaceManager, FurnaceUI } from './ui/furnace.js';
 import { DoorManager } from './world/doors.js';
 import { ChestManager } from './world/chests.js';
@@ -27,9 +28,10 @@ import { MobManager } from './world/mobs.js';
 import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
 import { getBind } from './core/keybinds.js';
+import { MultiplayerManager } from './net/multiplayer.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
-const BUILD = 'v19';
+const BUILD = 'v20';
 window.__BUILD = BUILD;
 try { console.log('%cThree.js Minecraft ' + BUILD, 'font-weight:bold'); } catch {}
 try { document.getElementById('buildTag').textContent = BUILD; } catch {}
@@ -158,6 +160,10 @@ let inventory = null;
 let chat = null;
 let craftInv = null;   // envanter içi 2x2
 let craftTable = null; // masa 3x3
+let invRecipeBook = null;
+let tableRecipeBook = null;
+let mpMgr = null;
+let mpApplyingRemote = false;
 let furnaceMgr = new FurnaceManager();
 let furnaceUI = null;
 let chestUI = null; // sandik paneli (uiBuilt blogunda kurulur)
@@ -265,7 +271,9 @@ function updateTorchLights() {
   }
 }
 
+let customWorldSpawn = null;
 function spawnPos() {
+  if (customWorldSpawn) return new THREE.Vector3(customWorldSpawn.x, customWorldSpawn.y, customWorldSpawn.z);
   // Düz (Classic Flat) dünyada: Y=-60'ta doğ (bedrock -64, toprak -63..-62, çim -61)
   if (WORLD_TYPE === 'flat') return new THREE.Vector3(8.5, MIN_Y + 4, 8.5);
   // Suda doğma yok: önce (8,8), yoksa spiral kara ara (deterministik, seed'e bağlı).
@@ -326,15 +334,29 @@ function solidAt(x, y, z) {
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
   if (id === 21 || id === 86) return false; // meşale, ateş katı değil
-  if (id === 25 || id === 26) { // kapı: kapalı katı, açık geçirgen (MC)
+  if (id === 25 || id === 26) { // MC 1.21.1 kapı: kapalı ve açık konumda tam 3/16 dikey kanat çarpışma kutusu!
     const doorBaseY = id === 25 ? by : by - 1;
     try {
       const st = doorMgr.map.get(bx + ',' + doorBaseY + ',' + bz);
-      if (st && st.open) return false;
-      if (typeof player !== 'undefined' && player && player.pos) {
-        if (Math.floor(player.pos.x) === bx && Math.floor(player.pos.z) === bz) return false;
+      const face = (st && st.face | 0) || 0;
+      const open = !!(st && st.open);
+      const hinge = (st && st.hinge < 0) ? -1 : 1;
+      const lx = x - bx, lz = z - bz;
+      const hh = 3 / 32; // yarı kalınlık (toplam 3/16)
+      if (!open) {
+        if (face === 0 || face === 1) return Math.abs(lz - 0.5) <= hh;
+        return Math.abs(lx - 0.5) <= hh;
+      } else {
+        const D = [[0, 1], [0, -1], [1, 0], [-1, 0]][face];
+        const tx = -D[1], tz = D[0];
+        if (tx !== 0) {
+          const edge = tx * hinge > 0 ? (1 - 3 / 16) : 0;
+          return lx >= edge && lx <= edge + 3 / 16;
+        } else {
+          const edge = tz * hinge > 0 ? (1 - 3 / 16) : 0;
+          return lz >= edge && lz <= edge + 3 / 16;
+        }
       }
-      return true;
     } catch { return true; }
   }
   const h = blockTopHeight(bx, by, bz, x, z);
@@ -607,7 +629,8 @@ function updateHunger() {
   const full = blink ? F.fullHungry : F.full;
   const half = blink ? F.halfHungry : F.half;
   let html = '';
-  for (let i = 0; i < 10; i++) {
+  // MC 1.21.1: açlık barı SOLDAN SAĞA doğru azalır (en sağdaki ikon en son boşalır)
+  for (let i = 9; i >= 0; i--) {
     const hp = player.hunger - i * 2;
     const top = hp >= 2 ? full : hp >= 1 ? half : null;
     html += hudSlot(base, top);
@@ -775,6 +798,7 @@ function updateModeBadge() {
   // 2x2 üretim ızgarası sadece survival'da (MC kuralı)
   const cw = document.getElementById('craft2Wrap');
   if (cw) cw.style.display = GAMEMODE === 'survival' ? '' : 'none';
+  if (GAMEMODE !== 'survival') try { invRecipeBook?.toggle(false); } catch {}
 }
 function damage(n, reason) {
   if (GAMEMODE !== 'survival' || player.dead || n <= 0) return;
@@ -1094,6 +1118,7 @@ function openTable() {
   document.exitPointerLock?.();
   craftTable.open();
   renderTableInv();
+  try { tableRecipeBook?.render(); } catch {}
   refreshMenus();
 }
 function closeTable(returnItems = true) {
@@ -1267,7 +1292,8 @@ function ensureCmdBlockModal() {
       const cmd = el.querySelector('#cmdBlockInput').value.trim();
       const st = cmdBlockMap.get(activeCmdKey) || { cmd: '', mode: 'impulse', acc: 0, lastOut: '' };
       st.cmd = cmd;
-      const res = chat.runCommand(cmd);
+      const [cx, cy, cz] = activeCmdKey.split(',').map(Number);
+      const res = chat.runCommand(cmd, { x: cx, y: cy, z: cz, fromCmdBlock: true });
       st.lastOut = res?.text || 'Çalıştırıldı.';
       cmdBlockMap.set(activeCmdKey, st);
       el.querySelector('#cmdBlockOut').textContent = st.lastOut;
@@ -1309,6 +1335,19 @@ function toggleDoor(x, y, z) {
   if (chunkManager.getBlock(bx, by, bz) !== 25) return;
   const st = doorMgr.get(bx, by, bz);
   st.open = !st.open;
+  // Kapı kapanırken oyuncu kapı kanadının içindeyse hemen önüne veya arkasına yumuşakça it (içine/üstüne girmesin!)
+  if (!st.open && player && player.pos) {
+    if (Math.abs(player.pos.y - by) < 2.0 && Math.abs(player.pos.x - (bx + 0.5)) < 0.7 && Math.abs(player.pos.z - (bz + 0.5)) < 0.7) {
+      const face = (st.face | 0) & 3;
+      if (face === 0 || face === 1) {
+        const side = player.pos.z >= bz + 0.5 ? 1 : -1;
+        player.pos.z = bz + 0.5 + side * (3 / 32 + PW + 0.08);
+      } else {
+        const side = player.pos.x >= bx + 0.5 ? 1 : -1;
+        player.pos.x = bx + 0.5 + side * (3 / 32 + PW + 0.08);
+      }
+    }
+  }
   const cx = Math.floor(bx / 16), cz = Math.floor(bz / 16);
   chunkManager.enqueueMesh(cx, cz);
   const c = chunkManager.chunks.get(cx + ',' + cz);
@@ -1717,10 +1756,8 @@ document.addEventListener('keyup', (e) => {
 });
 document.addEventListener('wheel', (e) => {
   if (!inventory) return;
-  // Yaratıcı envanter (E) açıkken tekerlek SADECE eşya listesini kaydırır — hotbar'a dokunmaz.
-  // (Tekerlek "eşya arama" hissi: liste gezilir. Hayatta kalmada gezilebilir liste yok; orada kullanılabilir.)
-  if (inventory.isOpen && inventory.mode !== 'survival' && e.target && e.target.closest && e.target.closest('#invPanel')) return;
-  if (!locked && !(inventory.isOpen || craftTable?.isOpen || furnaceUI?.isOpen || chestUI?.isOpen)) return;
+  // Herhangi bir envanter, büyük sandık, fırın, çalışma masası veya modal açıkken doğal scroll çalışsın!
+  if (!locked || anyOverlay()) return;
   e.preventDefault();
   cancelEating();
   const len = inventory.hotbar.length;
@@ -2178,6 +2215,18 @@ function tryPlaceFromCross() {
       return 'sheared';
     }
   }
+  // ===== ÇAKMAKTAŞI VE ÇELİK İLE CREEPER ATEŞLEME (MC 1.21.1) =====
+  if (selSlot && selKind === 'item' && selSlot.id === 131 && mobMgr) {
+    camera.getWorldDirection(_rayDirTmp);
+    _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+    const hitMobR = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.5);
+    if (hitMobR && hitMobR.type === 'creeper') {
+      mobMgr.igniteCreeper(hitMobR);
+      consumeFlintSteelDurability();
+      renderHotbar();
+      return 'ignited';
+    }
+  }
   if (!hit) return 'none';
   // ===== EĞİLME (SHIFT) DEĞİLKEN ETKİLEŞİMLİ BLOKLAR AÇILIR; EĞİLİRKEN ÜST ÜSTE BLOK KONULUR (MC 1.21.1) =====
   if (!player.sneaking) {
@@ -2414,6 +2463,17 @@ document.addEventListener('mousedown', (e) => {
         return;
       }
     }
+    // Çok Oyunculu PvP vuruş kontrolü (dengeli knockback)
+    if (mpMgr && mpMgr.active) {
+      camera.getWorldDirection(_rayDirTmp);
+      _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+      const slot = inventory ? inventory.selectedSlot() : null;
+      const itemDef = (slot && slot.kind === 'item') ? ITEMS[slot.id] : null;
+      let dmg = 1;
+      if (itemDef?.tool === 'sword') dmg = [0, 4, 5, 6, 7][itemDef.tier] || 4;
+      else if (itemDef?.tool === 'axe') dmg = [0, 3, 4, 5, 6][itemDef.tier] || 3;
+      if (mpMgr.raycastAndHit(_rayEyeTmp, _rayDirTmp, 4.5, dmg)) return;
+    }
     if (GAMEMODE === 'creative') {
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
@@ -2429,8 +2489,8 @@ document.addEventListener('mousedown', (e) => {
     // MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
     if (r) fpHand?.triggerSwing();
-    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'spawned' || r === 'cmdblock') { mouseR = false; return; }
-    mouseR = true; placeCd = PLACE_INTERVAL;
+    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'cmdblock' || r === 'ignited') { mouseR = false; return; }
+    mouseR = true; placeCd = r === 'spawned' ? 0.16 : PLACE_INTERVAL;
   } else if (e.button === 1) {
     // Orta tık (tekerlek): baktığın bloğu elindeki slota al (MC "pick block")
     e.preventDefault();
@@ -2874,7 +2934,7 @@ function animate() {
           st.acc = 0;
           const [cx, cy, cz] = k.split(',').map(Number);
           if (chunkManager.getBlock(cx, cy, cz) === 168) {
-            const res = chat.runCommand(st.cmd);
+            const res = chat.runCommand(st.cmd, { x: cx, y: cy, z: cz, fromCmdBlock: true });
             st.lastOut = res?.text || '';
           }
         }
@@ -2901,6 +2961,9 @@ function animate() {
       sunIntensity: sun.intensity,
       hemiIntensity: hemi.intensity,
     });
+  }
+  if (mpMgr && mpMgr.active) {
+    mpMgr.update(simDt);
   }
 
   renderer.render(scene, camera);
@@ -3010,8 +3073,9 @@ function scanFurnaces() {
 }
 
 // Dünyaya gir (ilk giriş veya reload'sız geçiş). Buton tıklamasından çağrılır.
-async function enterWorld(id) {
+async function enterWorld(id, opts = null) {
   if (!id) return;
+  try { await mpMgr?.leave(); } catch {}
   document.exitPointerLock?.();
   showLoading(t('loading.preparing'));
   refreshMenus();
@@ -3170,6 +3234,15 @@ async function enterWorld(id) {
     chunkManager.doorState = (x, y, z) => { try { return doorMgr.map.get(x + ',' + y + ',' + z) || null; } catch { return null; } };
     chunkManager.chestState = (x, y, z) => { try { return chestMgr.info(x, y, z); } catch { return null; } };
     chunkManager.furnaceFacing = (x, y, z) => { try { const st = furnaceMgr.map.get(x + ',' + y + ',' + z); return (st && st.face | 0) || 0; } catch { return 0; } };
+    // Çok Oyunculu blok senkronizasyonu: yerel blok değişikliklerini odaya yayınla
+    const _origSetBlock = chunkManager.setBlock.bind(chunkManager);
+    chunkManager.setBlock = (x, y, z, id, ...rest) => {
+      const res = _origSetBlock(x, y, z, id, ...rest);
+      if (!mpApplyingRemote && mpMgr?.active) {
+        try { mpMgr.sendBlock(x, y, z, id); } catch {}
+      }
+      return res;
+    };
     fallSim.clear(); fluidSim.clear();
 
     if (!uiBuilt) {
@@ -3225,14 +3298,76 @@ async function enterWorld(id) {
         seed: () => SEED_STR,
         clearInv: () => { inventory.clear(); renderHotbar(); },
         kill: () => kill(t('chat.killUsed')),
-        summon: (mobType) => {
+        killEntities: () => {
+          if (!mobMgr) return 0;
+          const cnt = mobMgr.mobs.length;
+          mobMgr.clear();
+          return cnt;
+        },
+        heal: () => {
+          player.health = 20;
+          player.hunger = 20;
+          player.saturation = 5;
+          updateHearts();
+          updateHunger();
+        },
+        feed: () => {
+          player.hunger = 20;
+          player.saturation = 5;
+          updateHunger();
+        },
+        setFly: (val) => {
+          player.flying = val === null ? !player.flying : !!val;
+          if (player.flying) player.vel.y = 0;
+          return player.flying;
+        },
+        setWorldSpawn: (origin) => {
+          const src = origin?.fromCmdBlock
+            ? { x: origin.x + 0.5, y: origin.y + 1, z: origin.z + 0.5 }
+            : { x: player.pos.x, y: player.pos.y, z: player.pos.z };
+          customWorldSpawn = src;
+          return src;
+        },
+        setWeather: (w) => {
+          if (scene.fog) {
+            if (w === 'rain') {
+              scene.fog.near = 18;
+              scene.fog.far = Math.min(scene.fog.far, 78);
+              scene.background = new THREE.Color(0x6c7a89);
+              scene.fog.color.setHex(0x6c7a89);
+            } else {
+              scene.fog.near = 60;
+              scene.fog.far = 160;
+            }
+          }
+        },
+        summon: (mobType, origin) => {
           if (!mobMgr) return { ok: false, msg: 'Mob sistemi hazır değil' };
-          camera.getWorldDirection(_rayDirTmp);
-          const sx = player.pos.x + _rayDirTmp.x * 4;
-          const sz = player.pos.z + _rayDirTmp.z * 4;
-          const sy = player.pos.y + 0.2;
+          let sx, sy, sz;
+          if (origin?.fromCmdBlock) {
+            // Komut bloğunun 1 blok önünde boş bir yan komşu bul (duvar yoksa üstüne koyma!)
+            const dirs = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+            let chosen = null;
+            for (const [dx, dz] of dirs) {
+              const tx = origin.x + dx, ty = origin.y, tz = origin.z + dz;
+              if (!solidAt(tx, ty, tz) && !solidAt(tx, ty + 1, tz)) {
+                chosen = [tx + 0.5, ty + 0.1, tz + 0.5];
+                break;
+              }
+            }
+            if (!chosen) chosen = [origin.x + 0.5, origin.y + 1.1, origin.z + 0.5];
+            [sx, sy, sz] = chosen;
+          } else {
+            camera.getWorldDirection(_rayDirTmp);
+            sx = player.pos.x + _rayDirTmp.x * 4;
+            sz = player.pos.z + _rayDirTmp.z * 4;
+            sy = player.pos.y + 0.2;
+          }
           const m = mobMgr.summon(mobType, sx, sy, sz);
           return m ? { ok: true } : { ok: false, msg: 'Bilinmeyen mob: ' + mobType };
+        },
+        onChatSend: (text) => {
+          try { window.__mp?.sendChat?.(text); } catch {}
         },
         effectGive: (name, dur, lv) => statusEffects.give(name, dur, lv),
         effectClear: (name) => statusEffects.clear(name),
@@ -3240,13 +3375,23 @@ async function enterWorld(id) {
       craftInv = new CraftUI({
         size: 2, embed: true, inventory, getIcon: (id, kind) => iconFor(id, kind),
         panelId: 'invPanel', gridId: 'craft2Grid', outId: 'craft2Out',
+        onItemCrafted: (id) => { unlockRecipe(id); invRecipeBook?.render(); tableRecipeBook?.render(); },
         onDropOverflow: (id, count, kind) => dropOverflowAtPlayer(id, count, kind),
       });
       craftTable = new CraftUI({
         size: 3, inventory, getIcon: (id, kind) => iconFor(id, kind),
         panelId: 'tablePanel', gridId: 'craft3Grid', outId: 'craft3Out',
         closeId: 'tableClose', onClose: () => closeTable(true),
+        onItemCrafted: (id) => { unlockRecipe(id); invRecipeBook?.render(); tableRecipeBook?.render(); },
         onDropOverflow: (id, count, kind) => dropOverflowAtPlayer(id, count, kind),
+      });
+      invRecipeBook = new RecipeBookUI({
+        craftUI: craftInv, inventory, getIcon: (id, kind) => iconFor(id, kind),
+        containerId: 'invRecipeBook', toggleBtnId: 'invBookBtn',
+      });
+      tableRecipeBook = new RecipeBookUI({
+        craftUI: craftTable, inventory, getIcon: (id, kind) => iconFor(id, kind),
+        containerId: 'tableRecipeBook', toggleBtnId: 'tableBookBtn',
       });
       furnaceUI = new FurnaceUI({
         inventory, mgr: furnaceMgr, getIcon: (id, kind) => iconFor(id, kind),
@@ -3343,6 +3488,47 @@ async function enterWorld(id) {
       if (GAMEMODE === 'survival') chat.msg(t('msg.welcomeSurvival'), 'sys');
       else chat.msg(t('msg.welcomeCreative'), 'sys');
     } catch {}
+    if (!mpMgr) {
+      mpMgr = new MultiplayerManager({
+        scene,
+        onChat: (text, cls) => { try { chat?.msg(text, cls); } catch {} },
+        onRemoteBlock: (x, y, z, id) => {
+          if (!chunkManager) return;
+          mpApplyingRemote = true;
+          try {
+            chunkManager.setBlock(x, y, z, id);
+            trackTorch(x, y, z, id);
+          } finally {
+            mpApplyingRemote = false;
+          }
+        },
+        onLocalHit: (dmg, kx, ky, kz, attacker) => {
+          if (player.dead) return;
+          player.vel.x = kx;
+          player.vel.y = Math.min(5.2, ky);
+          player.vel.z = kz;
+          player.onGround = false;
+          damage(dmg, `${attacker} tarafından vuruldun`);
+        },
+        getLocalState: () => ({
+          x: player.pos.x,
+          y: player.pos.y,
+          z: player.pos.z,
+          yaw: player.yaw,
+          pitch: player.pitch,
+          swinging: !!fpHand?.swinging,
+          sneaking: !!player.sneaking,
+          name: getPlayerName(),
+        }),
+      });
+      window.__mp = mpMgr;
+    }
+    if (opts?.mp) {
+      mpMgr.connect(opts.mp).catch((e) => {
+        try { chat?.msg('Çok oyunculu bağlantı hatası: ' + (e.message || e), 'err'); } catch {}
+      });
+    }
+
     tryLock(); // buton tıklamasından gelindiği için genelde tutar
   } catch (err) {
     console.error('Dünya girişi başarısız:', err);
@@ -3353,6 +3539,7 @@ async function enterWorld(id) {
 
 // Menüye çık (kayıtlı dünyayı korur, reload yok)
 async function exitToMenu(save = true) {
+  try { await mpMgr?.leave(); } catch {}
   document.exitPointerLock?.();
   if (worldReady && save) { try { await saveAll(); } catch {} }
   try { craftTable?.close(false); } catch {}

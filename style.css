@@ -2016,3 +2016,302 @@ body.at-border::after {
   color: #111 !important;
   border-color: #fff3b0 !important;
 }
+
+
+/* ============ v20: ANA MENÜ ALT KÖŞE ETİKETLERİ ============ */
+.mc-corner-left,
+.mc-corner-right {
+  position: fixed;
+  bottom: 12px;
+  font-size: 12px;
+  color: rgba(235, 240, 248, 0.85);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85);
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  z-index: 6;
+}
+.mc-corner-left { left: 16px; }
+.mc-corner-right { right: 16px; }
+
+/* ============ v20: TARİF KİTABI (RECIPE BOOK) ============ */
+.inv-with-book {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  max-width: 96vw;
+}
+.recipe-book-panel {
+  width: 248px;
+  max-height: 460px;
+  background: #c6c6c6;
+  border: 3px solid #373737;
+  box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #555555, 0 12px 32px rgba(0, 0, 0, 0.65);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #222;
+  font-size: 12px;
+}
+.recipe-book-panel.hidden { display: none !important; }
+.rb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 13px;
+  color: #222;
+}
+.rb-filter-btn {
+  background: #8b8b8b;
+  color: #fff;
+  border: 2px solid #373737;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.rb-filter-btn.active {
+  background: #3d7a37;
+  border-color: #1f4d1a;
+}
+.rb-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  background: #232323;
+  color: #fff;
+  border: 2px solid #555;
+  font-family: inherit;
+  font-size: 12px;
+}
+.rb-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  overflow-y: auto;
+  max-height: 310px;
+  padding: 4px;
+  background: #8b8b8b;
+  border: 2px solid #373737;
+}
+.rb-slot {
+  width: 38px;
+  height: 38px;
+  padding: 3px;
+  background: #8b8b8b;
+  border: 2px solid #555;
+  box-shadow: inset 1px 1px 0 #c6c6c6, inset -1px -1px 0 #373737;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rb-slot.craftable {
+  background: #779d6c;
+  border-color: #2c5b24;
+}
+.rb-slot.locked {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+}
+.rb-slot:hover {
+  outline: 2px solid #ffff55;
+}
+.rb-slot.shake {
+  background: #b84444 !important;
+}
+.rb-slot img {
+  width: 28px;
+  height: 28px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.rb-empty {
+  grid-column: 1 / -1;
+  color: #eee;
+  font-size: 11px;
+  padding: 12px 6px;
+  text-align: center;
+}
+.rb-foot {
+  font-size: 10px;
+  color: #3a3a3a;
+  text-align: center;
+}
+.rb-toggle-btn {
+  width: 38px;
+  height: 38px;
+  background: #3d7a37;
+  color: #fff;
+  border: 2px solid #1f4d1a;
+  box-shadow: inset 2px 2px 0 #66b35d, inset -2px -2px 0 #264d22;
+  font-size: 18px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.rb-toggle-btn:hover,
+.rb-toggle-btn.active {
+  background: #4e9a46;
+  outline: 2px solid #ffff55;
+}
+
+/* ============ v20: 3D SKIN VIEWER (AYARLAR > OYUNCU) ============ */
+.skin-panel-card {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  background: rgba(16, 18, 22, 0.72);
+  border: 2px solid #484c56;
+  padding: 12px 14px;
+  margin-top: 6px;
+}
+.skin-viewer-box {
+  width: 180px;
+  height: 235px;
+  background: #1a1d24;
+  border: 2px solid #3c404a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: grab;
+}
+.skin-viewer-box:active { cursor: grabbing; }
+.skin-viewer-canvas {
+  display: block;
+  width: 180px;
+  height: 235px;
+}
+.skin-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+.skin-sub-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cfd6e3;
+}
+.skin-preset-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.skin-preset-row .mc-btn {
+  padding: 7px 14px;
+  font-size: 13px;
+}
+.skin-tip {
+  font-size: 11px;
+  color: #9aa3b2;
+  line-height: 1.45;
+}
+
+/* ============ v20: ÇOK OYUNCULU (SUNUCULAR) ============ */
+.mp-sb-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(16, 18, 22, 0.85);
+  border: 2px solid #444852;
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.mp-sb-status { color: #d0d5df; }
+.mp-sb-status.connected { color: #7cfc7c; }
+.mp-sb-cfg {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  background: rgba(12, 14, 18, 0.92);
+  border: 2px solid #4b505c;
+  padding: 8px;
+}
+.mp-sb-cfg.hidden { display: none !important; }
+.mp-sb-cfg .mc-input { flex: 1; font-size: 12px; padding: 6px 8px; }
+.mp-server-list {
+  min-height: 210px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+.mp-server-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.mp-srv-main { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.mp-srv-title { font-size: 15px; font-weight: 700; color: #fff; }
+.mp-srv-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #b7c0cf;
+}
+.mp-srv-meta code {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 1px 5px;
+  color: #ffe27a;
+}
+.mp-srv-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.mp-srv-players {
+  font-weight: 700;
+  font-size: 13px;
+  color: #7cfc7c;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid #48505e;
+  padding: 4px 8px;
+}
+.mp-srv-players.full { color: #ff7a7a; }
+.mp-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: #aeb7c6;
+  font-size: 13px;
+}
+.mp-empty.err { color: #ff8e8e; }
+.mp-select {
+  background: #17191f;
+  color: #fff;
+  cursor: pointer;
+}
+.mp-range {
+  width: 100%;
+  accent-color: #4caf50;
+  cursor: pointer;
+}
+.mp-host-preview {
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid #3e434f;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #d4dbe8;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.btn-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.mc-btn.small {
+  padding: 6px 12px;
+  font-size: 12px;
+  min-height: 0;
+}

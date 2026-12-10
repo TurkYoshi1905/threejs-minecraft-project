@@ -178,6 +178,7 @@ export class CraftUI {
     this.inventory = opts.inventory;
     this.getIcon = opts.getIcon;
     this.onCraft = opts.onCraft || (() => {});
+    this.onItemCrafted = opts.onItemCrafted || (() => {});
     this.onDropOverflow = opts.onDropOverflow || (() => {});
     this.grid = new Array(this.size * this.size).fill(null);
     this.result = null;
@@ -197,29 +198,31 @@ export class CraftUI {
   }
   get isOpen() { return this.el.panel && !this.el.panel.classList.contains('hidden'); }
   open() { this.el.panel?.classList.remove('hidden'); this.renderAll(); }
-  close(returnItems = true) {
-    if (returnItems && this.inventory) {
-      // ızgaradakileri çantaya iade et, sığmayan yere düşer (alet dur korunur)
-      for (let i = 0; i < this.grid.length; i++) {
-        const s = this.grid[i];
-        if (!s) continue;
-        this.grid[i] = null;
-        const kind = s.kind || defaultKindOf(s.id);
-        let ok = false;
-        if (kind === 'item' && ITEMS[s.id]?.tool) {
-          const bags = [this.inventory.hotbar, this.inventory.main];
-          for (const bag of bags) {
-            const idx = bag.findIndex((x) => !x);
-            if (idx >= 0) { bag[idx] = s; ok = true; break; }
-          }
-          this.inventory.renderAll();
-        } else {
-          ok = this.inventory.addItem(s.id, s.count, kind);
+  returnGridItems() {
+    if (!this.inventory) return;
+    // ızgaradakileri çantaya iade et, sığmayan yere düşer (alet dur korunur)
+    for (let i = 0; i < this.grid.length; i++) {
+      const s = this.grid[i];
+      if (!s) continue;
+      this.grid[i] = null;
+      const kind = s.kind || defaultKindOf(s.id);
+      let ok = false;
+      if (kind === 'item' && ITEMS[s.id]?.tool) {
+        const bags = [this.inventory.hotbar, this.inventory.main];
+        for (const bag of bags) {
+          const idx = bag.findIndex((x) => !x);
+          if (idx >= 0) { bag[idx] = s; ok = true; break; }
         }
-        if (!ok) this.onDropOverflow(s.id, s.count, kind);
+        this.inventory.renderAll();
+      } else {
+        ok = this.inventory.addItem(s.id, s.count, kind);
       }
-      this.inventory.renderAll();
+      if (!ok) this.onDropOverflow(s.id, s.count, kind);
     }
+    this.inventory.renderAll();
+  }
+  close(returnItems = true) {
+    if (returnItems) this.returnGridItems();
     if (!this.embed) this.el.panel?.classList.add('hidden');
     this.refresh();
   }
@@ -298,6 +301,7 @@ export class CraftUI {
       }
       const kind = defaultKindOf(r.id);
       if (!this.inventory.addItem(r.id, r.count, kind)) this.onDropOverflow(r.id, r.count, kind);
+      try { this.onItemCrafted(r.id); } catch {}
       made++;
     }
     if (made) this.inventory.renderAll();

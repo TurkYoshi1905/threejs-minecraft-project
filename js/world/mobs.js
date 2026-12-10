@@ -384,6 +384,13 @@ export class MobManager {
     else if (type === 'rabbit') model = buildRabbitModel(mat);
     else model = buildFoxModel(mat);
 
+    // Tüm mob ve hayvanlara yanma alevi sprite'ı bağla
+    if (!model.fire) {
+      const fire = createFireSprite();
+      fire.position.set(0, spec.height * 0.55, 0);
+      model.root.add(fire);
+      model.fire = fire;
+    }
     model.root.position.set(x, y, z);
     this.scene.add(model.root);
 
@@ -397,11 +404,15 @@ export class MobManager {
       hp: spec.hp,
       maxHp: spec.hp,
       onGround: false,
+      fallStartY: y,
       walkPhase: Math.random() * 6,
       attackCd: 0.6,
       hurtTimer: 0,
+      iFrame: 0,          // MC 1.21.1 vuruş bağışıklığı (havaya uçmayı engeller)
       burnTimer: 0,
+      onFireTimer: 0,     // ateş/lav yanma süresi
       fuseTimer: -1,
+      forcedFuse: false,  // Çakmaktaşı ile ateşlenen Creeper iptal olmaz!
       aggro: false,
       // Gelişmiş MC 1.21.1 Wander + Flee durum makinesi
       aiState: 'idle', // 'idle' | 'wander' | 'flee'
@@ -417,6 +428,15 @@ export class MobManager {
     };
     this.mobs.push(mob);
     return mob;
+  }
+
+  // Çakmaktaşı ve Çelik ile Creeper ateşleme (MC 1.21.1)
+  igniteCreeper(mob) {
+    if (!mob || mob.dead || mob.type !== 'creeper') return false;
+    if (mob.fuseTimer < 0) mob.fuseTimer = 0;
+    mob.forcedFuse = true;
+    playCreeperHiss();
+    return true;
   }
 
   // Koyun kırkma (Makas + sağ tık): 1 Beyaz Yün düşürür
@@ -596,29 +616,44 @@ export class MobManager {
     return best;
   }
 
-  hitMob(mob, dmg, knockDir, hooks) {
+  hitMob(mob, dmg, knockDir, hooks, opts = {}) {
     if (!mob || mob.dead) return false;
+    if (!opts.ignoreIFrame && mob.iFrame > 0) return false; // MC 1.21.1 i-frame: üst üste vurunca uçmaz!
     mob.hp -= dmg;
     mob.hurtTimer = 0.28;
+    if (!opts.ignoreIFrame) mob.iFrame = 0.45;
     mob.aggro = true;
-    mob.vel.x += knockDir.x * 6.5;
-    mob.vel.z += knockDir.z * 6.5;
-    mob.vel.y = Math.max(mob.vel.y, 4.2);
-    mob.onGround = false;
+    if (knockDir && (knockDir.x || knockDir.z)) {
+      const len = Math.hypot(knockDir.x, knockDir.z) || 1;
+      // MC 1.21.1 dengeli knockback: hız sonsuz birikmez, tok yatay + kısa yerden sekme
+      mob.vel.x = (knockDir.x / len) * 5.2;
+      mob.vel.z = (knockDir.z / len) * 5.2;
+      if (mob.onGround) {
+        mob.vel.y = 3.6;
+        mob.onGround = false;
+      } else {
+        mob.vel.y = Math.min(mob.vel.y, 1.5);
+      }
+    }
     playHit();
 
     // Pasif hayvan hasar alınca 4.5–6 saniye panikleyip kaçar, sonra durur!
     if (!mob.spec.hostile && mob.hp > 0) {
       mob.aiState = 'flee';
       mob.fleeTimer = 4.5 + Math.random() * 1.5;
-      mob.fleeYaw = Math.atan2(knockDir.x, knockDir.z) + (Math.random() - 0.5) * 0.7;
+      mob.fleeYaw = (knockDir && (knockDir.x || knockDir.z))
+        ? Math.atan2(knockDir.x, knockDir.z) + (Math.random() - 0.5) * 0.7
+        : Math.random() * Math.PI * 2;
     }
 
     if (mob.hp <= 0) {
       mob.dead = true;
       mob.deathTimer = 0.45;
+      const cookedByFire = mob.onFireTimer > 0 || !!opts.fromFire;
+      const COOKED_MAP = { 211: 202, 212: 203, 213: 204, 227: 228 };
       if (hooks?.spawnDrop) {
-        for (const [itemId, minC, maxC, kind] of mob.spec.drops) {
+        for (const [rawId, minC, maxC, kind] of mob.spec.drops) {
+          const itemId = (cookedByFire && COOKED_MAP[rawId]) ? COOKED_MAP[rawId] : rawId;
           const count = minC + Math.floor(Math.random() * (maxC - minC + 1));
           for (let c = 0; c < count; c++) {
             hooks.spawnDrop(itemId, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, kind || 'item');
@@ -702,13 +737,33 @@ export class MobManager {
         }
       }
 
-      // Gündüz güneş yanması (Zombi & İskelet)
-      if (isDay && m.spec.burns && this._hasOpenSky(getBlock, m.pos.x, m.pos.y, m.pos.z)) {
+      if (m.iFrame > 0) m.iFrame = Math.max(0, m.iFrame - dt);
+
+      // Ateş (86) veya Lav (87, 95-97) teması -> tutuşma + hayvan panik kaçışı!
+      const feetBid = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.15), Math.floor(m.pos.z));
+      const inWat = feetBid === 16 || (feetBid >= 88 && feetBid <= 94);
+      const inFireOrLava = feetBid === 86 || feetBid === 87 || (feetBid >= 95 && feetBid <= 97);
+      if (inWat) {
+        m.onFireTimer = 0;
+        m.fallStartY = m.pos.y; // Suya düşünce düşme hasarı SIFIRLANIR!
+      } else if (inFireOrLava) {
+        m.onFireTimer = 5.0;
+        if (!m.spec.hostile && m.aiState !== 'flee') {
+          m.aiState = 'flee';
+          m.fleeTimer = 5.0;
+          m.fleeYaw = Math.random() * Math.PI * 2;
+        }
+      }
+
+      // Gündüz güneş yanması (Zombi & İskelet) veya Ateş/Lav yanması (tüm mob & hayvanlar)
+      const sunBurn = isDay && m.spec.burns && !inWat && this._hasOpenSky(getBlock, m.pos.x, m.pos.y, m.pos.z);
+      if (sunBurn || m.onFireTimer > 0) {
+        if (m.onFireTimer > 0) m.onFireTimer = Math.max(0, m.onFireTimer - dt);
         if (m.model.fire) m.model.fire.visible = true;
         m.burnTimer += dt;
-        if (m.burnTimer >= 1.1) {
+        if (m.burnTimer >= 1.0) {
           m.burnTimer = 0;
-          this.hitMob(m, 2, new THREE.Vector3(0, 0, 0), hooks);
+          this.hitMob(m, 2, null, hooks, { ignoreIFrame: true, fromFire: true });
           if (m.dead) continue;
         }
       } else if (m.model.fire) {
@@ -735,7 +790,7 @@ export class MobManager {
         m.targetHeadYaw = 0;
 
         if (m.type === 'creeper') {
-          if (dist < 3.2) {
+          if (dist < 3.2 || m.forcedFuse) {
             if (m.fuseTimer < 0) { m.fuseTimer = 0; playCreeperHiss(); }
             m.fuseTimer += dt;
             const s = 1 + Math.sin(m.fuseTimer * 18) * 0.08 + m.fuseTimer * 0.16;
@@ -749,7 +804,7 @@ export class MobManager {
               continue;
             }
           } else {
-            if (dist > 6.0 && m.fuseTimer >= 0) { m.fuseTimer = -1; m.model.root.scale.set(1, 1, 1); }
+            if (dist > 6.0 && m.fuseTimer >= 0 && !m.forcedFuse) { m.fuseTimer = -1; m.model.root.scale.set(1, 1, 1); }
             moveX = (dx / dist) * m.spec.speed;
             moveZ = (dz / dist) * m.spec.speed;
           }
@@ -824,16 +879,22 @@ export class MobManager {
         }
       }
 
-      // Fizik & çarpışma
-      m.vel.x += (moveX - m.vel.x) * Math.min(1, dt * 8);
-      m.vel.z += (moveZ - m.vel.z) * Math.min(1, dt * 8);
-      // Tavuk yavaş süzülür
-      const grav = (m.type === 'chicken' && m.vel.y < 0) ? 7 : 24;
-      m.vel.y -= grav * dt;
-      if (m.vel.y < (m.type === 'chicken' ? -3.5 : -30)) m.vel.y = (m.type === 'chicken' ? -3.5 : -30);
+      // Fizik & çarpışma: Suda yüzme (batmaz, yüzeyde yüzer ve yavaşlar!) + Düşme hasarı
+      const watMul = inWat ? 0.52 : 1.0;
+      m.vel.x += (moveX * watMul - m.vel.x) * Math.min(1, dt * 8);
+      m.vel.z += (moveZ * watMul - m.vel.z) * Math.min(1, dt * 8);
+      if (inWat) {
+        // MC 1.21.1: su yüzeyinde yüzme kaldırma kuvveti
+        const aboveWat = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.75), Math.floor(m.pos.z));
+        const submerged = aboveWat === 16 || (aboveWat >= 88 && aboveWat <= 94);
+        m.vel.y = submerged ? Math.min(3.4, m.vel.y + 18 * dt) : Math.max(-1.2, Math.min(2.2, m.vel.y + 10 * dt));
+      } else {
+        const grav = (m.type === 'chicken' && m.vel.y < 0) ? 7 : 24;
+        m.vel.y -= grav * dt;
+        if (m.vel.y < (m.type === 'chicken' ? -3.5 : -30)) m.vel.y = (m.type === 'chicken' ? -3.5 : -30);
+      }
 
-      // Tavşan yürürken zıplar (hop)
-      if (m.spec.hops && m.onGround && Math.hypot(moveX, moveZ) > 0.3) {
+      if (m.spec.hops && m.onGround && !inWat && Math.hypot(moveX, moveZ) > 0.3) {
         m.vel.y = 5.4; m.onGround = false;
       }
 
@@ -848,14 +909,28 @@ export class MobManager {
 
       if (hitWall) {
         if (m.type === 'spider') m.vel.y = 4.2;
-        else if (m.onGround) { m.vel.y = 8.4; m.onGround = false; }
+        else if (m.onGround || inWat) { m.vel.y = inWat ? 5.2 : 8.4; m.onGround = false; }
       }
+
+      const wasOnGround = m.onGround;
+      if (wasOnGround || inWat || m.vel.y > 0) m.fallStartY = Math.max(m.fallStartY ?? m.pos.y, m.pos.y);
 
       const ny = m.pos.y + m.vel.y * dt;
       if (!this._collides(getBlock, m.pos.x, ny, m.pos.z, m.spec.radius, m.spec.height)) {
         m.pos.y = ny; m.onGround = false;
       } else {
-        if (m.vel.y < 0) { m.pos.y = Math.floor(m.pos.y); m.onGround = true; }
+        if (m.vel.y < 0) {
+          m.pos.y = Math.floor(m.pos.y);
+          m.onGround = true;
+          // Düşme hasarı: 3 bloktan yüksekten karaya düşerse hasar alır (tavuk ve su hariç!)
+          if (!wasOnGround && !inWat && m.type !== 'chicken') {
+            const drop = (m.fallStartY ?? m.pos.y) - m.pos.y;
+            if (drop > 3.2) {
+              this.hitMob(m, Math.floor(drop - 3), null, hooks, { ignoreIFrame: true });
+            }
+          }
+          m.fallStartY = m.pos.y;
+        }
         m.vel.y = 0;
       }
 

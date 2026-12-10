@@ -337,12 +337,15 @@ export class Effects {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       d.age += dt;
-      // Ateş içindeki eşya alev alır ve küle döner (MC)
+      // Ateş (86) veya Lav (87, 95-97) içindeki eşya yanıp yok olur (MC 1.21.1)
       const fbx = Math.floor(d.m.position.x), fby = Math.floor(d.m.position.y), fbz = Math.floor(d.m.position.z);
-      if (this.getBlock && (this.getBlock(fbx, fby, fbz) === 86 || this.fireAt(fbx, fby, fbz))) {
-        this.burst(fbx, fby, fbz, 3, 6); // duman-kıvılcım
+      const curB = this.getBlock ? this.getBlock(fbx, fby, fbz) : 0;
+      const underB = this.getBlock ? this.getBlock(fbx, Math.floor(d.m.position.y - 0.25), fbz) : 0;
+      const isBurnBlock = (b) => b === 86 || b === 87 || (b >= 95 && b <= 97);
+      if (isBurnBlock(curB) || isBurnBlock(underB) || this.fireAt(fbx, fby, fbz)) {
+        this.burst(fbx, fby, fbz, 3, 6);
         this.scene.remove(d.m); this.drops.splice(i, 1);
-        this.stat.expired++; this.dbg(`ateş-yanı #${d.id}`);
+        this.stat.expired++; this.dbg(`ateş-lav-yanı #${d.id}`);
         continue;
       }
       if (d.age > DROP_LIFETIME) { this.scene.remove(d.m); this.drops.splice(i, 1); this.stat.expired++; this.dbg(`süre-doldu #${d.id}`); continue; }
@@ -358,21 +361,32 @@ export class Effects {
           continue;
         }
       } else {
-        d.vel.y -= 20 * dt;
-        if (d.vel.y < -12) d.vel.y = -12;
-        const nx = d.m.position.x + d.vel.x * dt;
-        const ny = d.m.position.y + d.vel.y * dt;
-        const nz = d.m.position.z + d.vel.z * dt;
-        const below = this.getBlock(Math.floor(nx), Math.floor(ny - 0.2), Math.floor(nz));
-        if (below === null) {
-          // chunk yüklenmemiş: void'e düşürme, havada bekle
-          d.vel.multiplyScalar(0.9);
-        } else if (below && d.vel.y <= 0) {
-          d.m.position.set(nx, Math.floor(ny - 0.2) + 1 + (d.flat ? 0.19 : 0.14), nz); // dik eşya yarı boyda oturur
-          d.vel.set(0, 0, 0);
+        const isWat = (b) => b === 16 || (b >= 88 && b <= 94);
+        const inWater = isWat(curB);
+        if (inWater) {
+          // MC 1.21.1: Suya atılan eşya hafif batıp kaldırma kuvvetiyle su yüzeyinde yüzer!
+          d.vel.y = Math.min(2.2, d.vel.y + 16 * dt);
+          d.vel.x *= Math.max(0, 1 - dt * 3.5);
+          d.vel.z *= Math.max(0, 1 - dt * 3.5);
+          const aboveWat = isWat(this.getBlock(fbx, fby + 1, fbz));
+          const targetY = aboveWat ? (d.m.position.y + d.vel.y * dt) : Math.min(fby + 0.86, d.m.position.y + d.vel.y * dt);
+          d.m.position.set(d.m.position.x + d.vel.x * dt, targetY, d.m.position.z + d.vel.z * dt);
         } else {
-          d.m.position.set(nx, ny, nz);
-          if (d.m.position.y < -80) { this.scene.remove(d.m); this.drops.splice(i, 1); this.stat.voided++; this.dbg(`boşluğa-düştü #${d.id}`); continue; }
+          d.vel.y -= 20 * dt;
+          if (d.vel.y < -12) d.vel.y = -12;
+          const nx = d.m.position.x + d.vel.x * dt;
+          const ny = d.m.position.y + d.vel.y * dt;
+          const nz = d.m.position.z + d.vel.z * dt;
+          const below = this.getBlock(Math.floor(nx), Math.floor(ny - 0.2), Math.floor(nz));
+          if (below === null) {
+            d.vel.multiplyScalar(0.9);
+          } else if (below && !isWat(below) && below !== 21 && below !== 86 && d.vel.y <= 0) {
+            d.m.position.set(nx, Math.floor(ny - 0.2) + 1 + (d.flat ? 0.19 : 0.14), nz);
+            d.vel.set(0, 0, 0);
+          } else {
+            d.m.position.set(nx, ny, nz);
+            if (d.m.position.y < -80) { this.scene.remove(d.m); this.drops.splice(i, 1); this.stat.voided++; this.dbg(`boşluğa-düştü #${d.id}`); continue; }
+          }
         }
       }
       if (d.flat) d.m.rotation.y += dt * 1.6; // dik eşya yavaşça Y'de döner

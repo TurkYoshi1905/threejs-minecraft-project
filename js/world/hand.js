@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName } from './blocks.js';
 import { ITEMS } from './items.js';
+import { getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
 // Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
@@ -223,15 +224,20 @@ export class FirstPersonHand {
     this.pivot = new THREE.Group();
     this.scene.add(this.pivot);
 
-    // Steve boş sağ kolu (MC 1.21.1 Faithful 1.21.1 steve.png)
-    const steveTex = new THREE.TextureLoader().load('textures/entity/steve.png');
-    steveTex.magFilter = THREE.NearestFilter;
-    steveTex.minFilter = THREE.NearestFilter;
-    steveTex.colorSpace = THREE.SRGBColorSpace;
-    steveTex.generateMipmaps = false;
-
+    // Oyuncu sağ kolu (Steve / Alex / Özel Skin — canlı güncellenir)
+    const steveTex = loadPixelTexture(getActiveSkinUrl());
     const armMat = new THREE.MeshLambertMaterial({ map: steveTex });
     const sleeveMat = new THREE.MeshLambertMaterial({ map: steveTex, alphaTest: 0.5, transparent: true });
+    this._armMat = armMat;
+    this._sleeveMat = sleeveMat;
+    window.addEventListener('mc-skin-change', (ev) => {
+      const nt = loadPixelTexture(ev.detail?.url || getActiveSkinUrl());
+      if (this._armMat.map && this._armMat.map !== nt) this._armMat.map.dispose();
+      this._armMat.map = nt;
+      this._sleeveMat.map = nt;
+      this._armMat.needsUpdate = true;
+      this._sleeveMat.needsUpdate = true;
+    });
     this.armGroup = new THREE.Group();
     const armMesh = new THREE.Mesh(steveArmGeometry(4, 12, 4, 40, 16, 64, 64, 1 / 16), armMat);
     const sleeveMesh = new THREE.Mesh(steveArmGeometry(4.35, 12.35, 4.35, 40, 32, 64, 64, 1 / 16), sleeveMat);

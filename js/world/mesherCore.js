@@ -325,51 +325,41 @@ function addStair(bucket, wx, y, wz, rect, face, light) {
   else addSubBox(bucket, wx + 0.5, y + 0.5, wz, wx + 1, y + 1, wz + 1, rect, light, false);            // -x'e bakar -> arkası +x
 }
 
-// MC 1.21.1 / Prisma 3D Kırmızı Yatak: Çok parçalı kusursuz 3D geometri
-// (4 meşe bacak + ahşap kasa + kırmızı battaniye + beyaz çarşaf kıvrımı + kabarık 3D beyaz yastık)
+// Birebir Minecraft 1.21.1 Kırmızı Yatak: Düz 9/16 şilte + 4 meşe bacak + gerçek entity/bed/red.png UV
 function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
   const f = (face | 0) & 3; // 0:+z, 1:-z, 2:+x, 3:-x (ayaktan başa doğru yön)
-  const redRect   = uvMap['red_wool']   || uvMap['stone'];
-  const whiteRect = uvMap['white_wool'] || uvMap['stone'];
-  const woodRect  = uvMap['oak_planks'] || uvMap['stone'];
+  const topRect = uvMap[isHead ? 'bed_top_head' : 'bed_top_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const sideRect = uvMap[isHead ? 'bed_side_head' : 'bed_side_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const endRect = uvMap[isHead ? 'bed_end_head' : 'bed_end_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const woodRect = uvMap['oak_planks'] || uvMap['stone'];
 
-  const yLegTop = y + 3 / 16;
-  const yFrameTop = y + 5 / 16;
-  const yTop = y + 9 / 16;
+  const yBot = y + 3 / 16, yTop = y + 9 / 16;
   const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1;
+  const { u0, v0, u1, v1 } = topRect;
+  // Üst yüz köşeleri: p0=(x0,z1), p1=(x1,z1), p2=(x1,z0), p3=(x0,z0).
+  // bed_top_head'de yastık v1'de, kırmızı örtü v0'da. Baş uç (+Z/+X/-Z/-X) v1'e hizalanır!
+  let topUV;
+  if (f === 0) topUV = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];      // baş +Z (z1 -> v1)
+  else if (f === 1) topUV = [[u1, v0], [u0, v0], [u0, v1], [u1, v1]]; // baş -Z (z0 -> v1)
+  else if (f === 2) topUV = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]; // baş +X (x1 -> v1)
+  else topUV = [[u1, v1], [u1, v0], [u0, v0], [u0, v1]];              // baş -X (x0 -> v1)
 
-  // 1) Alt ahşap kasa (3/16..5/16)
-  addSubBox(bucket, x0, yLegTop, z0, x1, yFrameTop, z1, woodRect, light, true);
+  const full = (r) => [[r.u0, r.v0], [r.u1, r.v0], [r.u1, r.v1], [r.u0, r.v1]];
+  const sT = 1.0 * light, sX = 0.8 * light, sZ = 0.72 * light, sB = 0.55 * light;
 
-  // 2) Şilte / Battaniye / Beyaz Çarşaf & Kabarık 3D Yastık
-  if (!isHead) {
-    // Ayak yarısı: kesintisiz kırmızı battaniye (5/16..9/16)
-    addSubBox(bucket, x0, yFrameTop, z0, x1, yTop, z1, redRect, light, true);
-  } else {
-    // Baş yarısı: iç kısım kırmızı battaniye devamı (%35), baş ucu beyaz çarşaf (%65) + kabarık 3D beyaz yastık!
-    const split = 0.35;
-    const pPad = 2 / 16;
-    const yPillowTop = y + 10.6 / 16;
-    if (f === 0) { // baş +Z ucunda
-      addSubBox(bucket, x0, yFrameTop, z0, x1, yTop, z0 + split, redRect, light, true);
-      addSubBox(bucket, x0, yFrameTop, z0 + split, x1, yTop, z1, whiteRect, light, true);
-      addSubBox(bucket, x0 + pPad, yTop, z0 + split + 1 / 16, x1 - pPad, yPillowTop, z1 - pPad, whiteRect, light, true);
-    } else if (f === 1) { // baş -Z ucunda
-      addSubBox(bucket, x0, yFrameTop, z1 - split, x1, yTop, z1, redRect, light, true);
-      addSubBox(bucket, x0, yFrameTop, z0, x1, yTop, z1 - split, whiteRect, light, true);
-      addSubBox(bucket, x0 + pPad, yTop, z0 + pPad, x1 - pPad, yPillowTop, z1 - split - 1 / 16, whiteRect, light, true);
-    } else if (f === 2) { // baş +X ucunda
-      addSubBox(bucket, x0, yFrameTop, z0, x0 + split, yTop, z1, redRect, light, true);
-      addSubBox(bucket, x0 + split, yFrameTop, z0, x1, yTop, z1, whiteRect, light, true);
-      addSubBox(bucket, x0 + split + 1 / 16, yTop, z0 + pPad, x1 - pPad, yPillowTop, z1 - pPad, whiteRect, light, true);
-    } else { // baş -X ucunda
-      addSubBox(bucket, x1 - split, yFrameTop, z0, x1, yTop, z1, redRect, light, true);
-      addSubBox(bucket, x0, yFrameTop, z0, x1 - split, yTop, z1, whiteRect, light, true);
-      addSubBox(bucket, x0 + pPad, yTop, z0 + pPad, x1 - split - 1 / 16, yPillowTop, z1 - pPad, whiteRect, light, true);
-    }
-  }
+  // Düz 9/16 şilte üst & alt
+  pushQuad(bucket, [x0,yTop,z1],[x1,yTop,z1],[x1,yTop,z0],[x0,yTop,z0], [0,1,0], topUV, sT, sT, sT);
+  pushQuad(bucket, [x0,yBot,z0],[x1,yBot,z0],[x1,yBot,z1],[x0,yBot,z1], [0,-1,0], full(woodRect), sB, sB, sB);
 
-  // 3) 2 ahşap ayak (dış köşelerde 3/16 x 3/16 x 3/16)
+  // Yan ve uç yüzler (iç birleşim yüzü atlanır -> ortada dikiş yok)
+  const skipDir = isHead ? ['nz', 'pz', 'nx', 'px'][f] : ['pz', 'nz', 'px', 'nx'][f];
+  const zEnd = f === 0 || f === 1;
+  if (skipDir !== 'pz') pushQuad(bucket, [x0,yBot,z1],[x1,yBot,z1],[x1,yTop,z1],[x0,yTop,z1], [0,0,1],  full(zEnd ? endRect : sideRect), sZ, sZ, sZ);
+  if (skipDir !== 'nz') pushQuad(bucket, [x1,yBot,z0],[x0,yBot,z0],[x0,yTop,z0],[x1,yTop,z0], [0,0,-1], full(zEnd ? endRect : sideRect), sZ, sZ, sZ);
+  if (skipDir !== 'px') pushQuad(bucket, [x1,yBot,z1],[x1,yBot,z0],[x1,yTop,z0],[x1,yTop,z1], [1,0,0],  full(zEnd ? sideRect : endRect), sX, sX, sX);
+  if (skipDir !== 'nx') pushQuad(bucket, [x0,yBot,z0],[x0,yBot,z1],[x0,yTop,z1],[x0,yTop,z0], [-1,0,0], full(zEnd ? sideRect : endRect), sX, sX, sX);
+
+  // 2 ahşap ayak (dış köşelerde 3/16 x 3/16 x 3/16)
   const lw = 3 / 16;
   const corners = [];
   if ((f === 0 && isHead) || (f === 1 && !isHead)) corners.push([x0, z1 - lw], [x1 - lw, z1 - lw]);
@@ -377,7 +367,7 @@ function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
   else if ((f === 2 && isHead) || (f === 3 && !isHead)) corners.push([x1 - lw, z0], [x1 - lw, z1 - lw]);
   else corners.push([x0, z0], [x0, z1 - lw]);
   for (const [lx, lz] of corners) {
-    addSubBox(bucket, lx, y, lz, lx + lw, yLegTop, lz + lw, woodRect, light, true);
+    addSubBox(bucket, lx, y, lz, lx + lw, yBot, lz + lw, woodRect, light, true);
   }
 }
 
