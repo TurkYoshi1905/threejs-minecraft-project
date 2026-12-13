@@ -2718,12 +2718,23 @@ function tryBreakFromCross() {
   const hit = raycastVoxel(eye, dir, REACH);
   if (hit) breakInstant(hit);
 }
+// MC 1.21.1 Kritik Vuruş koşulu:
+// Havada + aşağı düşerken (vel.y < -0.5), suda/lavda/merdivende değilken, koşmuyorken ve körlük yokken 1.5x hasar + partikül!
+function isCriticalHit() {
+  return !player.onGround && !player.flying && player.vel.y < -0.5
+    && !player.inWater && !player.inLava
+    && !onLadder(player.pos.x, player.pos.y, player.pos.z)
+    && !player.sprinting
+    && !statusEffects.has('blindness');
+}
+
 document.addEventListener('mousedown', (e) => {
   if (!locked || !chunkManager || player.dead || IS_SPECTATOR) return;
   if (inventory?.isOpen || chat?.isOpen) return;
   if (craftTable?.isOpen || furnaceUI?.isOpen) return;
   if (e.button === 0) {
     fpHand?.triggerSwing();
+    const crit = isCriticalHit();
     // Önce mob vuruş kontrolü (MC 1.21.1 savaş sistemi)
     if (mobMgr) {
       camera.getWorldDirection(_rayDirTmp);
@@ -2739,15 +2750,19 @@ document.addEventListener('mousedown', (e) => {
         else if (itemDef?.tool === 'shovel') dmg = 2;
         dmg += statusEffects.levelOf('strength') * 3;
         dmg = Math.max(0.5, dmg - statusEffects.levelOf('weakness') * 2);
-        // Düşerken kritik vuruş (%50 ekstra hasar, MC)
-        if (!player.onGround && !player.flying && player.vel.y < -0.5) dmg = Math.round(dmg * 1.5);
-        mobMgr.hitMob(hitMob, dmg, _rayDirTmp, {
+        if (crit) dmg = Math.round(dmg * 1.5 * 2) / 2;
+        const didHit = mobMgr.hitMob(hitMob, dmg, _rayDirTmp, {
           spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
         }, { sprinting: !!player.sprinting });
+        if (didHit && crit) {
+          const cx = hitMob.pos.x, cy = hitMob.pos.y + hitMob.spec.height * 0.65, cz = hitMob.pos.z;
+          effects?.spawnCritParticles(cx, cy, cz);
+          if (mpMgr?.active) mpMgr.sendCrit(cx, cy, cz);
+        }
         return;
       }
     }
-    // Çok Oyunculu PvP vuruş kontrolü (dengeli knockback)
+    // Çok Oyunculu PvP vuruş kontrolü (dengeli knockback + MC 1.21.1 kritik vuruş)
     if (mpMgr && mpMgr.active) {
       camera.getWorldDirection(_rayDirTmp);
       _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
@@ -2756,7 +2771,16 @@ document.addEventListener('mousedown', (e) => {
       let dmg = 1;
       if (itemDef?.tool === 'sword') dmg = [0, 4, 5, 6, 7][itemDef.tier] || 4;
       else if (itemDef?.tool === 'axe') dmg = [0, 3, 4, 5, 6][itemDef.tier] || 3;
-      if (mpMgr.raycastAndHit(_rayEyeTmp, _rayDirTmp, 4.5, dmg)) return;
+      else if (itemDef?.tool === 'pickaxe') dmg = [0, 2, 3, 4, 5][itemDef.tier] || 2;
+      else if (itemDef?.tool === 'shovel') dmg = 2;
+      dmg += statusEffects.levelOf('strength') * 3;
+      dmg = Math.max(0.5, dmg - statusEffects.levelOf('weakness') * 2);
+      if (crit) dmg = Math.round(dmg * 1.5 * 2) / 2;
+      const pvpRes = mpMgr.raycastAndHit(_rayEyeTmp, _rayDirTmp, 4.5, dmg, { crit, sprinting: !!player.sprinting });
+      if (pvpRes) {
+        if (crit && pvpRes.pos) effects?.spawnCritParticles(pvpRes.pos.x, pvpRes.pos.y, pvpRes.pos.z);
+        return;
+      }
     }
     if (GAMEMODE === 'creative') {
       const dir = new THREE.Vector3();
@@ -3754,8 +3778,9 @@ async function enterWorld(id, opts = null) {
 
     // oyuncu kaydını yükle (yeni dünya = boş envanter + spawn)
     say(t('loading.loadingPlayer'));
+    let saved = null;
     try {
-      const saved = await dbPlayers.get(WORLD_ID);
+      saved = await dbPlayers.get(WORLD_ID);
       // Fırın verisini yükle (yoksa boş)
       try { furnaceMgr.clear(); if (saved?.furnaces) furnaceMgr.load(saved.furnaces); } catch {}
       try { doorMgr.clear(); if (saved?.doors) doorMgr.load(saved.doors); } catch {}
@@ -3802,7 +3827,7 @@ async function enterWorld(id, opts = null) {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
       await chunkManager.ensureChunk(scx + dx, scz + dz);
     // Güvenli doğma noktası doğrulaması (asla yerin altında, blok içinde veya sıvıda doğma yok!)
-    if (!saved || collides(player.pos.x, player.pos.y, player.pos.z)) {
+    if (!saved?.pos || collides(player.pos.x, player.pos.y, player.pos.z)) {
       ensureSafeSpawn(player.pos);
       player.fallStart = player.pos.y;
     }
@@ -3848,13 +3873,17 @@ async function enterWorld(id, opts = null) {
             mpApplyingRemote = false;
           }
         },
-        onLocalHit: (dmg, kx, ky, kz, attacker) => {
+        onLocalHit: (dmg, kx, ky, kz, attacker, crit = false) => {
           if (player.dead) return;
           player.vel.x = kx;
           player.vel.y = Math.min(5.2, ky);
           player.vel.z = kz;
           player.onGround = false;
-          damage(dmg, `${attacker} tarafından vuruldun`);
+          if (crit) effects?.spawnCritParticles(player.pos.x, player.pos.y + 1.05, player.pos.z);
+          damage(dmg, `${attacker} tarafından ${crit ? 'kritik ' : ''}vuruldun`);
+        },
+        onCrit: (x, y, z) => {
+          effects?.spawnCritParticles(x, y, z);
         },
         onRemoteTp: (x, y, z, by) => {
           player.pos.set(

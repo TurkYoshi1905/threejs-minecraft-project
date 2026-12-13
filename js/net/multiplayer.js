@@ -139,6 +139,7 @@ export class MultiplayerManager {
     this.onChat = opts.onChat || (() => {});
     this.onRemoteBlock = opts.onRemoteBlock || (() => {});
     this.onLocalHit = opts.onLocalHit || (() => {});
+    this.onCrit = opts.onCrit || (() => {});
     this.onRemoteTp = opts.onRemoteTp || (() => {});
     this.onHostShutdown = opts.onHostShutdown || (() => {});
     this.getLocalState = opts.getLocalState || (() => null);
@@ -155,6 +156,7 @@ export class MultiplayerManager {
     this._sendBlock = null;
     this._sendChat = null;
     this._sendHit = null;
+    this._sendCrit = null;
     this._sendTp = null;
     this._sendPing = null;
     this._sendPong = null;
@@ -208,6 +210,7 @@ export class MultiplayerManager {
     const [sendBlock, getBlock] = this.room.makeAction('block');
     const [sendChat, getChat] = this.room.makeAction('chat');
     const [sendHit, getHit] = this.room.makeAction('hit');
+    const [sendCrit, getCrit] = this.room.makeAction('crit');
     const [sendTp, getTp] = this.room.makeAction('tp');
     const [sendPing, getPing] = this.room.makeAction('ping');
     const [sendPong, getPong] = this.room.makeAction('pong');
@@ -218,6 +221,7 @@ export class MultiplayerManager {
     this._sendBlock = sendBlock;
     this._sendChat = sendChat;
     this._sendHit = sendHit;
+    this._sendCrit = sendCrit;
     this._sendTp = sendTp;
     this._sendPing = sendPing;
     this._sendPong = sendPong;
@@ -339,7 +343,12 @@ export class MultiplayerManager {
 
     getHit((data) => {
       if (!data) return;
-      this.onLocalHit(data.dmg || 2, data.kx || 0, data.ky || 4.8, data.kz || 0, data.attacker || 'Oyuncu');
+      this.onLocalHit(data.dmg || 2, data.kx || 0, data.ky || 4.8, data.kz || 0, data.attacker || 'Oyuncu', !!data.crit);
+    });
+
+    getCrit((data) => {
+      if (!data || typeof data.x !== 'number') return;
+      this.onCrit(data.x, data.y, data.z);
     });
 
     if (this.isHost) {
@@ -482,9 +491,13 @@ export class MultiplayerManager {
     await this.leave();
   }
 
-  // PvP: Bakılan yöndeki uzak oyuncuya vur (dengeli knockback)
-  raycastAndHit(origin, dir, maxDist, dmg) {
-    if (!this._sendHit || !this.peers.size) return false;
+  sendCrit(x, y, z) {
+    if (this._sendCrit) this._sendCrit({ x, y, z });
+  }
+
+  // PvP: Bakılan yöndeki uzak oyuncuya vur (MC 1.21.1 dengeli knockback + kritik vuruş senkronizasyonu)
+  raycastAndHit(origin, dir, maxDist, dmg, opts = {}) {
+    if (!this._sendHit || !this.peers.size) return null;
     let best = null;
     let bestDist = maxDist;
     for (const p of this.peers.values()) {
@@ -498,13 +511,18 @@ export class MultiplayerManager {
         best = p;
       }
     }
-    if (!best) return false;
+    if (!best) return null;
     const hLen = Math.hypot(dir.x, dir.z) || 1;
-    const kx = (dir.x / hLen) * 5.8;
-    const kz = (dir.z / hLen) * 5.8;
+    const kbMul = opts.sprinting ? 8.8 : 5.8;
+    const kx = (dir.x / hLen) * kbMul;
+    const kz = (dir.z / hLen) * kbMul;
     best.hurtT = 0.28;
-    this._sendHit({ dmg, kx, ky: 4.8, kz, attacker: getPlayerName() }, best.id);
-    return true;
+    const crit = !!opts.crit;
+    this._sendHit({ dmg, kx, ky: opts.sprinting ? 5.2 : 4.8, kz, attacker: getPlayerName(), crit }, best.id);
+    if (crit) {
+      this.sendCrit(best.pos.x, best.pos.y + 1.05, best.pos.z);
+    }
+    return { hit: true, peer: best, pos: { x: best.pos.x, y: best.pos.y + 1.05, z: best.pos.z } };
   }
 
   update(dt) {
@@ -616,6 +634,6 @@ export class MultiplayerManager {
     this.peers.clear();
     this.roomId = null;
     this.isHost = false;
-    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = null;
+    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = null;
   }
 }

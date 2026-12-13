@@ -95,6 +95,7 @@ export class Effects {
     this.atlas = atlas;
     this.getBlock = getBlock;
     this.parts = [];   // {m, vel, life}
+    this.critParts = []; // {m, vel, life, maxLife} — MC 1.21.1 kritik vuruş partikülleri
     this.drops = [];   // {m, id, vel, age}
     this.fires = [];   // {m, x, y, z, age, sub} — Effects-managed fire meshes
     this.dropMatCache = {};
@@ -125,10 +126,11 @@ export class Effects {
   clearAll() {
     try {
       for (const p of this.parts) { this.scene.remove(p.m); try { p.m.material.dispose(); } catch {} }
+      for (const p of this.critParts) { this.scene.remove(p.m); try { p.m.material.dispose(); } catch {} }
       for (const d of this.drops) { this.scene.remove(d.m); }
       this.clearAllFire();
     } catch {}
-    this.parts = []; this.drops = [];
+    this.parts = []; this.critParts = []; this.drops = [];
     this.hideCrack();
   }
 
@@ -200,6 +202,57 @@ export class Effects {
       this.parts.push({
         m, life: 0.5 + Math.random() * 0.3,
         vel: new THREE.Vector3((Math.random() - 0.5) * 4, 2 + Math.random() * 3.5, (Math.random() - 0.5) * 4),
+      });
+    }
+  }
+
+  // MC 1.21.1 Kritik Vuruş Partikülü (yerel Faithful 1.21.1 textures/particle/critical_hit.png)
+  _critTexture() {
+    if (this._critTex) return this._critTex;
+    const t = new THREE.TextureLoader().load('textures/particle/critical_hit.png');
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = false;
+    this._critTex = t;
+    return t;
+  }
+
+  spawnCritParticles(x, y, z, count = 14) {
+    const budget = particleBudget();
+    if (budget <= 0) return;
+    const n = Math.max(4, Math.round(count * budget));
+    const tex = this._critTexture();
+    for (let i = 0; i < n; i++) {
+      if (this.critParts.length > 140) {
+        const old = this.critParts.shift();
+        this.scene.remove(old.m);
+        try { old.m.material.dispose(); } catch {}
+      }
+      const shade = 0.85 + Math.random() * 0.15;
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        color: new THREE.Color(shade, shade * 0.96, shade * 0.88),
+        transparent: true,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.22 + Math.random() * 0.14;
+      sp.scale.set(sz, sz, 1);
+      sp.position.set(
+        x + (Math.random() - 0.5) * 0.65,
+        y + (Math.random() - 0.5) * 0.55,
+        z + (Math.random() - 0.5) * 0.65
+      );
+      this.scene.add(sp);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 2.4;
+      const maxLife = 0.42 + Math.random() * 0.25;
+      this.critParts.push({
+        m: sp,
+        life: maxLife,
+        maxLife,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 1.4 + Math.random() * 2.2, Math.sin(ang) * spd),
       });
     }
   }
@@ -334,6 +387,16 @@ export class Effects {
       p.m.position.addScaledVector(p.vel, dt);
       p.m.rotation.x += dt * 6; p.m.rotation.y += dt * 5;
       if (p.life <= 0) { this.scene.remove(p.m); p.m.material.dispose(); this.parts.splice(i, 1); }
+    }
+    // kritik vuruş partikülleri
+    for (let i = this.critParts.length - 1; i >= 0; i--) {
+      const p = this.critParts[i];
+      p.life -= dt;
+      p.vel.y -= 6.5 * dt;
+      p.vel.multiplyScalar(Math.max(0, 1 - dt * 2.4));
+      p.m.position.addScaledVector(p.vel, dt);
+      p.m.material.opacity = Math.max(0, Math.min(1, p.life / p.maxLife));
+      if (p.life <= 0) { this.scene.remove(p.m); try { p.m.material.dispose(); } catch {} this.critParts.splice(i, 1); }
     }
     // düşen eşyalar
     for (let i = this.drops.length - 1; i >= 0; i--) {
