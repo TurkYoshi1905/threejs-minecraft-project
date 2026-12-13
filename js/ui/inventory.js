@@ -104,6 +104,7 @@ export class InventoryUI {
   }
   open(mode) {
     if (mode) this.setMode(mode);
+    this.el.panel.classList.toggle('creative-mode', this.mode === 'creative');
     this.el.panel.classList.remove('hidden');
     this.renderAll();
   }

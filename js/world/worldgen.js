@@ -5,7 +5,7 @@ import { hashSeed, hash3, rngForChunk } from '../core/rng.js';
 // Chunk üretimi: deterministik, seed'e bağlı.
 // cx,cz -> Uint8Array(16*384*16), index: (y-MIN_Y)*256 + z*16 + x
 
-const noiseCache = new Map(); // seedStr -> {cont, hill, moist, river, lava}
+const noiseCache = new Map(); // seedStr -> {cont, hill, moist, temp, river, lava, detail}
 
 function noises(seedStr) {
   if (!noiseCache.has(seedStr)) {
@@ -13,39 +13,54 @@ function noises(seedStr) {
       cont: new ValueNoise2D(seedStr + ':cont'),
       hill: new ValueNoise2D(seedStr + ':hill'),
       moist: new ValueNoise2D(seedStr + ':moist'),
+      temp: new ValueNoise2D(seedStr + ':temp'),
       river: new ValueNoise2D(seedStr + ':river'),
       lava: new ValueNoise2D(seedStr + ':lava'),
+      detail: new ValueNoise2D(seedStr + ':detail'),
     });
   }
   return noiseCache.get(seedStr);
 }
 
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 export function heightAt(x, z, seedStr) {
-  const { cont, hill, river } = noises(seedStr);
-  // Kıyılar: domain warp — blobby/yuvarlak kıyılar yerine kıvrımlı doğal kıyılar (2. mertebe warp)
-  const warpX = cont.fbm(x / 250 + 13.7, z / 250 - 8.1, 3) * 24;
-  const warpZ = cont.fbm(x / 250 - 4.2, z / 250 + 18.3, 3) * 24;
+  const { cont, hill, river, temp, detail } = noises(seedStr);
+  // Kıyılar: domain warp — blobby/yuvarlak kıyılar yerine kıvrımlı doğal kıyılar
+  const warpX = cont.fbm(x / 260 + 13.7, z / 260 - 8.1, 3) * 28;
+  const warpZ = cont.fbm(x / 260 - 4.2, z / 260 + 18.3, 3) * 28;
   const X = x + warpX, Z = z + warpZ;
-  const c = cont.fbm(X / 210, Z / 210, 4);      // -1..1 kıta
-  const h = hill.fbm(x / 38, z / 38, 3);        // -1..1 tepe (3 octave daha dişli)
-  const r = river.fbm(x / 160, z / 160, 2);     // nehir maskesi (~0 = nehir)
-  let y = 74 + c * 17 + h * 8;
-  // Okyanus sadece belirgin çukurda / dağ sadece belirgin tepede
-  if (c < -0.42) y -= 15;
-  else if (c < -0.28) y -= 6;
-  if (c > 0.42) y += 4 + Math.max(0, h) * 8; // yüksek platolar daha belirgin
-  // Nehir yatağı: dar + yumuşak çökertme (max 3 blok, kenara smoothstep).
+  const c = cont.fbm(X / 230, Z / 230, 4);      // -1..1 kıta
+  const h = hill.fbm(x / 52, z / 52, 3);        // -1..1 yumuşak tepeler
+  const d = detail.fbm(x / 22, z / 22, 2);      // -1..1 mikro arazi detayı
+  const r = river.fbm(X / 190, Z / 190, 2);     // kıvrımlı nehir maskesi (~0 = nehir)
+  const tp = temp.fbm(X / 300, Z / 300, 2);     // -1..1 sıcaklık (biyom geçişi)
+
+  // Yumuşak biyom geçişli yükseklik eğrisi (ani basamaklar yerine smoothstep)
+  let y = 70 + c * 16 + h * 7.5 + d * 2.2;
+  const oceanFactor = smoothstep(-0.22, -0.52, c);
+  y -= oceanFactor * 16;
+  const mountainFactor = smoothstep(0.32, 0.72, c);
+  y += mountainFactor * (14 + Math.max(0, h) * 14);
+  // Soğuk biyomlarda yüksek platolar, çöl biyomunda daha düz kumullar
+  if (tp > 0.35 && c > -0.1 && c < 0.35) {
+    const flatT = smoothstep(0.35, 0.6, tp);
+    y = y * (1 - flatT * 0.35) + (SEA_LEVEL + 6 + d * 1.8) * (flatT * 0.35);
+  }
+  // Nehir yatağı ve göletler: yumuşak kenarlı doğal su kanalları
   const ar = Math.abs(r);
-  if (ar < 0.08 && y > SEA_LEVEL - 4) {
-    const t = Math.max(0, 1 - ar / 0.08); // 0 kenar -> 1 merkez
+  if (ar < 0.095 && y > SEA_LEVEL - 5) {
+    const t = Math.max(0, 1 - ar / 0.095);
     const s = t * t * (3 - 2 * t);
-    const target = SEA_LEVEL - 1;
-    const depth = Math.min(3, Math.max(0, y - target));
+    const target = SEA_LEVEL - 2;
+    const depth = Math.min(6, Math.max(0, y - target));
     y -= depth * s;
   }
-  y = Math.max(MIN_Y + 4, Math.min(150, Math.floor(y)));
+  y = Math.max(MIN_Y + 4, Math.min(156, Math.floor(y)));
   // Lav havuzu çukuru: zemin 1-2 blok aşağı çekilir (MC badlands gölü)
-  // Sadece kuru arazide (deniz seviyesinin üstünde) ve 110'un altında
   if (y > SEA_LEVEL + 2 && y < 110) {
     y -= lavaPoolDepth(x, z, seedStr);
   }
@@ -159,14 +174,16 @@ export function generateChunk(cx, cz, seedStr, seedNum) {
     for (let lz = 0; lz < 16; lz++) {
       const wx = cx * 16 + lx, wz = cz * 16 + lz;
       const h = heightAt(wx, wz, seedStr);
-      const { moist } = noises(seedStr);
-      const m = moist.fbm(wx / 90, wz / 90, 2); // -1..1 nem (kumsal/kil yamaları)
-      // Sahil kum bandı gürültüyle daralır/yamar: dev kum levhaları yerine organik kıyı
+      const { moist, temp } = noises(seedStr);
+      const m = moist.fbm(wx / 110, wz / 110, 2);   // -1..1 nem
+      const tp = temp.fbm(wx / 300, wz / 300, 2);   // -1..1 sıcaklık
+      // Sahil kum bandı + sıcak kurak çöl biyomu + soğuk karlı tepeler
       const beachM = moist.fbm(wx / 55 + 7.7, wz / 55 - 13.3, 2);
       const nearShore = h >= SEA_LEVEL - 2 && h <= SEA_LEVEL + 1;
-      const sandy = (nearShore && beachM > -0.3) || (m > 0.5 && h < SEA_LEVEL + 6) || (h === SEA_LEVEL + 1 && beachM > 0.15);
-      const gravelPatch = m < -0.5 && h <= SEA_LEVEL + 3;
-      const snowy = h >= 105;
+      const desertBiome = tp > 0.42 && m < -0.12 && h >= SEA_LEVEL && h < 92;
+      const sandy = desertBiome || (nearShore && beachM > -0.3) || (m > 0.52 && h < SEA_LEVEL + 5) || (h === SEA_LEVEL + 1 && beachM > 0.15);
+      const gravelPatch = !desertBiome && m < -0.52 && h <= SEA_LEVEL + 3;
+      const snowy = h >= 100 || (tp < -0.42 && h >= SEA_LEVEL + 8);
       for (let y = MIN_Y; y <= h; y++) {
         let id = 3; // taş
         if (y === MIN_Y) id = 10; // bedrock
@@ -258,17 +275,17 @@ export function generateChunk(cx, cz, seedStr, seedNum) {
     }
   }
 
-  // Ağaçlar: meşe/huş/ladin EŞİT (her biri ~%33). Sayıca az (1-2, ormanda en fazla 3) — MC hisleri
+  // Ağaçlar: biyoma duyarlı (taygada ladin, ormanda meşe/huş, ovada seyrek)
   const rng = rngForChunk(seedNum, cx, cz);
-  const { moist: moistN } = noises(seedStr);
+  const { moist: moistN, temp: tempN } = noises(seedStr);
   const forest = moistN.fbm(cx * 16 / 120, cz * 16 / 120, 2);
-  const maxTrees = forest > 0.15 ? 3 : (forest > -0.1 ? 2 : 1);
-  const treeCount = Math.max(1, Math.floor(rng() * maxTrees));
+  const chunkTemp = tempN.fbm(cx * 16 / 300, cz * 16 / 300, 2);
+  const maxTrees = forest > 0.2 ? 4 : (forest > -0.05 ? 2 : 1);
+  const treeCount = forest < -0.35 ? (rng() < 0.35 ? 1 : 0) : Math.max(1, Math.floor(rng() * maxTrees));
   const placedTrees = []; // ağaçlar yan yana olmasın (Manhattan mesafe >= 3)
   for (let t = 0; t < treeCount; t++) {
     const lx = 2 + Math.floor(rng() * 12);
     const lz = 2 + Math.floor(rng() * 12);
-    // Bu chunk içindeki ağaçlarla minimum mesafe
     let tooClose = false;
     for (const [px, pz] of placedTrees) {
       if (Math.abs(px - lx) + Math.abs(pz - lz) < 3) { tooClose = true; break; }
@@ -280,10 +297,10 @@ export function generateChunk(cx, cz, seedStr, seedNum) {
     if (h >= 150) continue; // tepe katlarında ağaç yok
     const topId = blocks[(h - MIN_Y) * 256 + lz * 16 + lx];
     if (topId !== 1 && topId !== 18) continue; // çim veya karlı çim üstüne
-    // Türler EŞIT: %33 ladin, %33 huş, %33 meşe
+    // Biyom türüne göre doğal ağaç seçimi
     const roll = rng();
-    const spruceHere = roll < 1 / 3;
-    const birchHere = !spruceHere && roll < 2 / 3;
+    const spruceHere = topId === 18 || chunkTemp < -0.22 ? roll < 0.78 : roll < 0.22;
+    const birchHere = !spruceHere && (forest > 0.15 ? roll < 0.55 : roll < 0.45);
     placedTrees.push([lx, lz]);
     const trunkId = spruceHere ? 68 : birchHere ? 65 : 5;
     const leafId = spruceHere ? 70 : birchHere ? 67 : 6;

@@ -844,6 +844,10 @@ body.at-border::after {
   color: #222;
   font-size: 13px;
 }
+#invPanel.creative-mode .inv-box {
+  width: min(760px, 92vw);
+  max-height: 92vh;
+}
 .inv-title {
   font-family: 'Press Start 2P', monospace; font-size: 11px;
   display: flex; justify-content: space-between; align-items: center;
@@ -869,7 +873,7 @@ body.at-border::after {
 #invCursorInfo { font-size: 11px; opacity: 0.78; margin-bottom: 6px; }
 #invGrid {
   display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px;
-  margin-bottom: 8px; max-height: 205px; overflow-y: auto;
+  margin-bottom: 8px; max-height: 360px; min-height: 260px; overflow-y: auto;
   background: #8b8b8b; padding: 5px;
   border: 2px solid; border-color: #4a4a4a #eee #eee #4a4a4a;
 }
@@ -1528,7 +1532,9 @@ body.at-border::after {
   cursor: pointer;
 }
 .setting-num {
-  width: 48px;
+  width: 78px;
+  min-width: 78px;
+  box-sizing: border-box;
   background: #1a1a1a;
   border: 2px solid #444;
   border-radius: 3px;
@@ -1536,9 +1542,16 @@ body.at-border::after {
   font-family: inherit;
   font-size: 12px;
   font-weight: bold;
-  padding: 4px 6px;
+  padding: 5px 6px;
   text-align: center;
+  overflow: visible;
   outline: none;
+  -moz-appearance: textfield;
+}
+.setting-num::-webkit-outer-spin-button,
+.setting-num::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .setting-num:focus {
   border-color: #6fcf47;
@@ -2514,3 +2527,176 @@ body.at-border::after {
   font-size: 12px;
   min-height: 0;
 }
+
+/* ============ ESC -> ÇOK OYUNCULU AÇ MODALI (MINECRAFT TAŞ ESTETİĞİ) ============ */
+#openMpModal {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+#openMpModal.hidden { display: none !important; }
+.open-mp-box {
+  width: min(440px, 94vw);
+  background: #23252a;
+  border: 3px solid #0e0f12;
+  box-shadow: inset 2px 2px 0 #454954, inset -2px -2px 0 #14161a, 0 18px 44px rgba(0,0,0,0.75);
+  color: #f0f2f5;
+  font-family: monospace;
+}
+.open-mp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #1a1c20;
+  border-bottom: 2px solid #0e0f12;
+}
+.open-mp-head h3 {
+  margin: 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 13px;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #000;
+}
+.open-mp-x {
+  background: #3a3d46;
+  color: #fff;
+  border: 2px solid #14161a;
+  box-shadow: inset 1px 1px 0 #5b5f6c;
+  padding: 4px 9px;
+  cursor: pointer;
+  font-weight: bold;
+}
+.open-mp-x:hover { background: #4d515c; }
+.open-mp-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.open-mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.open-mp-field label {
+  font-size: 12px;
+  color: #c5ccd8;
+  font-weight: bold;
+}
+.open-mp-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.open-mp-badge {
+  font-size: 12px;
+  color: #9be88a;
+  background: #14171c;
+  border: 1px solid #353a45;
+  padding: 2px 8px;
+}
+.open-mp-toggle-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: #1b1d22;
+  border: 2px solid #121418;
+  padding: 8px 12px;
+}
+.open-mp-foot {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #1a1c20;
+  border-top: 2px solid #0e0f12;
+}
+.open-mp-foot .mc-btn { width: 100%; }
+
+/* ============ ÇOK OYUNCULU TAB OYUNCU LİSTESİ & PING ============ */
+#tabPlayerList {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 82;
+  min-width: 310px;
+  max-width: min(460px, 92vw);
+  background: rgba(14, 16, 22, 0.84);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  color: #f3f5f8;
+  font-family: monospace;
+  pointer-events: none;
+  user-select: none;
+}
+#tabPlayerList.hidden { display: none !important; }
+.tab-pl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  background: rgba(0, 0, 0, 0.45);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  font-weight: bold;
+  color: #ffe87c;
+  text-shadow: 1px 1px 0 #000;
+}
+.tab-pl-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+.tab-pl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 12px;
+  font-size: 13px;
+  text-shadow: 1px 1px 0 #000;
+}
+.tab-pl-row:nth-child(even) {
+  background: rgba(255, 255, 255, 0.04);
+}
+.tab-pl-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffffff;
+}
+.tab-pl-host {
+  font-size: 10px;
+  color: #8ee88a;
+  background: rgba(54, 92, 52, 0.55);
+  border: 1px solid #4e8a4a;
+  padding: 1px 5px;
+}
+.tab-pl-ping-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #cfd6e2;
+}
+.tab-ping-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 12px;
+}
+.tab-ping-bars i {
+  display: block;
+  width: 2.5px;
+  background: #3d424d;
+}
+.tab-ping-bars i.on { background: #55ff55; }
+.tab-ping-bars.med i.on { background: #ffff55; }
+.tab-ping-bars.bad i.on { background: #ff5555; }

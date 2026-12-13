@@ -60,6 +60,7 @@ export const dbWorlds = {
     };
     t.onerror = () => reject(t.error);
   })),
+  getAll: () => dbWorlds.list(),
 };
 
 export const dbPlayers = {
@@ -81,6 +82,18 @@ export const dbChunks = {
   get: (worldId, cx, cz) => tx('chunks', 'readonly', (s) => s.get([worldId, cx, cz])),
   put: (worldId, cx, cz, blocks) => tx('chunks', 'readwrite', (s) => s.put({
     worldId, cx, cz, blocks: blocks.slice ? blocks.slice() : new Uint8Array(blocks), savedAt: Date.now(),
+  })),
+  listWorld: (worldId) => openDB().then((db) => new Promise((resolve, reject) => {
+    const out = [];
+    const t = db.transaction('chunks', 'readonly');
+    const idx = t.objectStore('chunks').index('by-world');
+    const req = idx.openCursor(IDBKeyRange.only(worldId));
+    req.onsuccess = (e) => {
+      const c = e.target.result;
+      if (c) { out.push(c.value); c.continue(); }
+      else resolve(out);
+    };
+    req.onerror = () => reject(req.error);
   })),
   deleteWorld: (worldId) => openDB().then((db) => new Promise((resolve, reject) => {
     const t = db.transaction('chunks', 'readwrite');

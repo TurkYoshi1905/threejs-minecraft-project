@@ -53,10 +53,10 @@ export const FLUID_LAVA = 2;
 export const WATER_SOURCE_ID = 16;
 export const LAVA_SOURCE_ID = 87;
 export const OBSIDIAN_ID = 98;
-export const WATER_MAX_LEVEL = 7;   // MC: kaynak 7 blok
-export const LAVA_MAX_LEVEL = 3;    // MC: kaynak 3 blok
-export const WATER_TICK = 0.25;     // 4 tick/sn (MC su tick rate 5)
-export const LAVA_TICK = 0.5;       // 2 tick/sn (MC lav tick rate 10 -> yavaş)
+export const WATER_MAX_LEVEL = 7;   // MC 1.21.1: kaynak 7 blok
+export const LAVA_MAX_LEVEL = 3;    // MC 1.21.1 Overworld: kaynak 3 blok
+export const WATER_TICK = 0.25;     // 5 MC tick (250ms) aralıkla 1 blok dalga yayılımı
+export const LAVA_TICK = 1.5;       // 30 MC tick (1500ms) aralıkla 1 blok dalga yayılımı
 const WATER_BUDGET = 384;           // tick başına işlenen hücre
 const LAVA_BUDGET = 256;
 
@@ -256,8 +256,12 @@ export class FluidSim {
   }
 
   processQueue(q, type, budget, hooks) {
+    // MC 1.21.1 Dalga Sınırı (Frontier Snapshot):
+    // Her tick'te YALNIZCA bu tick başında kuyrukta bekleyen hücreler işlenir.
+    // Yeni eklenen komşular bir sonraki WATER_TICK (250ms) / LAVA_TICK (1500ms) adımında yayılır!
+    const limit = Math.min(q.size, budget);
     let n = 0;
-    while (n < budget) {
+    while (n < limit) {
       const c = q.shift();
       if (!c) break;
       n++;

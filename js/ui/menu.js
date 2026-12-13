@@ -790,32 +790,47 @@ async function init() {
     };
   }
 
-  // Oyun Modu Değiştirme Butonu (Minecraft Java Tarzı)
+  // Oyun Modu Değiştirme Butonu (Minecraft Java Tarzı: Hayatta Kalma -> Zorlu/Hardcore -> Yaratıcı)
   const btnToggleMode = $('btnToggleMode');
   const worldMode = $('worldMode');
   const modeDescription = $('modeDescription');
+  const renderModeUI = (mode) => {
+    if (!btnToggleMode || !worldMode) return;
+    worldMode.value = mode;
+    if (mode === 'hardcore') {
+      btnToggleMode.textContent = 'Oyun Modu: Hardcore (Zorlu)';
+      btnToggleMode.style.color = '#ff8080';
+      if (modeDescription) {
+        modeDescription.innerHTML = `
+          <span class="mode-desc-title" style="color:#ff6b6b">☠️ Hardcore Mod (Tek Can — Zor)</span>
+          <span class="mode-desc-text">MC 1.21.1 Zor (Hard) hasar dengesi, tek yaşam! Ölürsen yeniden doğamazsın (yalnızca İzleyici Modu veya dünyayı silme).</span>
+        `;
+      }
+    } else if (mode === 'creative') {
+      btnToggleMode.textContent = t('create.gameModeCreative');
+      btnToggleMode.style.color = '';
+      if (modeDescription) {
+        modeDescription.innerHTML = `
+          <span class="mode-desc-title">${t('create.modeCreativeTitle')}</span>
+          <span class="mode-desc-text">${t('create.modeCreativeDesc')}</span>
+        `;
+      }
+    } else {
+      btnToggleMode.textContent = t('create.gameModeSurvival');
+      btnToggleMode.style.color = '';
+      if (modeDescription) {
+        modeDescription.innerHTML = `
+          <span class="mode-desc-title">${t('create.modeSurvivalTitle')}</span>
+          <span class="mode-desc-text">${t('create.modeSurvivalDesc')}</span>
+        `;
+      }
+    }
+  };
   if (btnToggleMode && worldMode) {
     btnToggleMode.onclick = () => {
       const cur = worldMode.value;
-      if (cur === 'creative') {
-        worldMode.value = 'survival';
-        btnToggleMode.textContent = t('create.gameModeSurvival');
-        if (modeDescription) {
-          modeDescription.innerHTML = `
-            <span class="mode-desc-title">${t('create.modeSurvivalTitle')}</span>
-            <span class="mode-desc-text">${t('create.modeSurvivalDesc')}</span>
-          `;
-        }
-      } else {
-        worldMode.value = 'creative';
-        btnToggleMode.textContent = t('create.gameModeCreative');
-        if (modeDescription) {
-          modeDescription.innerHTML = `
-            <span class="mode-desc-title">${t('create.modeCreativeTitle')}</span>
-            <span class="mode-desc-text">${t('create.modeCreativeDesc')}</span>
-          `;
-        }
-      }
+      const next = cur === 'survival' ? 'hardcore' : (cur === 'hardcore' ? 'creative' : 'survival');
+      renderModeUI(next);
     };
   }
 
@@ -865,7 +880,9 @@ async function init() {
       const wm = $('worldMode');
       const name = (wn ? wn.value.trim() : '') || t('create.defaultName');
       const seed = (ws ? ws.value.trim() : '') || randomSeed();
-      const gamemode = (wm ? wm.value : 'survival') === 'creative' ? 'creative' : 'survival';
+      const rawMode = wm ? wm.value : 'survival';
+      const hardcore = rawMode === 'hardcore';
+      const gamemode = rawMode === 'creative' ? 'creative' : 'survival';
       const type = (document.getElementById('worldType')?.value === 'flat') ? 'flat' : 'default';
       const id = 'w-' + Date.now().toString(36);
       await dbWorlds.put({
@@ -873,6 +890,8 @@ async function init() {
         name: name.slice(0, 32),
         seed: seed.slice(0, 64),
         gamemode,
+        hardcore,
+        hardcoreDead: false,
         type,
         createdAt: Date.now(),
         lastPlayed: Date.now(),
@@ -1030,6 +1049,126 @@ async function init() {
       updatePreview();
     }
   }
+
+  // ============ DÜNYA DIŞA AKTAR (EXPORT) & İÇE AKTAR (IMPORT) ============
+  const u8ToBase64 = (u8) => {
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < u8.length; i += step) {
+      bin += String.fromCharCode(...u8.subarray(i, i + step));
+    }
+    return btoa(bin);
+  };
+  const base64ToU8 = (b64) => {
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  };
+
+  const btnExportWorld = $('btnExportWorld');
+  if (btnExportWorld) {
+    btnExportWorld.onclick = async () => {
+      const act = activeId();
+      const world = await dbWorlds.get(act);
+      if (!world) { alert('Önce indirmek için bir dünya seçin.'); return; }
+      try {
+        const player = await dbPlayers.get(world.id);
+        const chunks = await dbChunks.listWorld(world.id);
+        const payload = {
+          format: 'threejs-minecraft-world',
+          version: 1,
+          exportedAt: Date.now(),
+          world: {
+            name: world.name,
+            seed: world.seed,
+            gamemode: world.gamemode || 'survival',
+            hardcore: !!world.hardcore,
+            hardcoreDead: !!world.hardcoreDead,
+            type: world.type || 'default',
+            createdAt: world.createdAt || Date.now(),
+          },
+          player: player ? { ...player, worldId: undefined } : null,
+          chunks: chunks.map((c) => ({
+            cx: c.cx | 0,
+            cz: c.cz | 0,
+            blocksB64: u8ToBase64(c.blocks instanceof Uint8Array ? c.blocks : new Uint8Array(c.blocks)),
+          })),
+        };
+        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const safeName = String(world.name || 'dunya').replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ _-]/g, '').trim().replace(/\s+/g, '_') || 'dunya';
+        a.href = url;
+        a.download = `${safeName}.mcworld.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      } catch (err) {
+        alert('Dünya dışa aktarılamadı: ' + (err?.message || String(err)));
+      }
+    };
+  }
+
+  const btnImportWorld = $('btnImportWorld');
+  const importWorldInput = $('importWorldInput');
+  if (btnImportWorld && importWorldInput) {
+    btnImportWorld.onclick = () => { importWorldInput.value = ''; importWorldInput.click(); };
+    importWorldInput.onchange = async () => {
+      const file = importWorldInput.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (!data || data.format !== 'threejs-minecraft-world' || data.version !== 1 || !data.world || typeof data.world !== 'object') {
+          throw new Error('Geçersiz veya desteklenmeyen dünya dosyası biçimi.');
+        }
+        if (typeof data.world.name !== 'string' || typeof data.world.seed !== 'string') {
+          throw new Error('Dünya meta verisi (ad/seed) eksik.');
+        }
+        const expectedLen = 16 * 384 * 16;
+        const decodedChunks = [];
+        if (Array.isArray(data.chunks)) {
+          for (const ch of data.chunks) {
+            if (typeof ch?.cx !== 'number' || typeof ch?.cz !== 'number' || typeof ch?.blocksB64 !== 'string') {
+              throw new Error('Bozuk chunk kaydı tespit edildi.');
+            }
+            const u8 = base64ToU8(ch.blocksB64);
+            if (u8.length !== expectedLen) {
+              throw new Error(`Chunk boyutu uyuşmuyor (${u8.length} != ${expectedLen}).`);
+            }
+            decodedChunks.push({ cx: ch.cx | 0, cz: ch.cz | 0, blocks: u8 });
+          }
+        }
+        const newId = 'w-imp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5);
+        await dbWorlds.put({
+          id: newId,
+          name: String(data.world.name).slice(0, 32),
+          seed: String(data.world.seed).slice(0, 64),
+          gamemode: data.world.gamemode === 'creative' ? 'creative' : 'survival',
+          hardcore: !!data.world.hardcore,
+          hardcoreDead: !!data.world.hardcoreDead,
+          type: data.world.type === 'flat' ? 'flat' : 'default',
+          createdAt: data.world.createdAt || Date.now(),
+          lastPlayed: Date.now(),
+        });
+        if (data.player && typeof data.player === 'object') {
+          await dbPlayers.put({ ...data.player, worldId: newId });
+        }
+        for (const ch of decodedChunks) {
+          await dbChunks.put(newId, ch.cx, ch.cz, ch.blocks);
+        }
+        await setActive(newId);
+        await renderList();
+        alert(`"${data.world.name}" dünyası başarıyla içe aktarıldı (${decodedChunks.length} chunk).`);
+      } catch (err) {
+        alert('Dünya içe aktarılamadı: ' + (err?.message || String(err)));
+      }
+    };
+  }
+
+  window.__openMultiMenu = () => { showScreen('menuMulti'); renderServerList(); };
 
   const btnMulti = $('btnMulti');
   if (btnMulti) btnMulti.onclick = () => { showScreen('menuMulti'); renderServerList(); };

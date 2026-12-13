@@ -231,8 +231,21 @@ function buildChickenModel(mat) {
   head.pivot.add(beak.pivot, wattle.pivot);
   const wingL = makePart(1, 4, 6, 24, 13, 64, 32, mat, 3.5, 9, 0);
   const wingR = makePart(1, 4, 6, 24, 13, 64, 32, mat, -3.5, 9, 0);
-  const legL = makePart(3, 5, 3, 26, 0, 64, 32, mat, 1.5, 5, 0, 0, -2.5, 0);
-  const legR = makePart(3, 5, 3, 26, 0, 64, 32, mat, -1.5, 5, 0, 0, -2.5, 0);
+  // MC 1.21.1 Tavuk bacakları: ince 1px sarı-turuncu bacak + 3x1x3 perdeli ayak (siyah blok hatası olmadan!)
+  const legMat = new THREE.MeshLambertMaterial({ color: 0xe3a83b });
+  const makeChickenLeg = (px) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(px * PX, 5 * PX, 0);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(1 * PX, 4.5 * PX, 1 * PX), legMat);
+    shin.position.set(0, -2.25 * PX, 0);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(2.6 * PX, 0.8 * PX, 2.8 * PX), legMat);
+    foot.position.set(0, -4.6 * PX, 0.6 * PX);
+    shin.castShadow = foot.castShadow = true;
+    pivot.add(shin, foot);
+    return { pivot };
+  };
+  const legL = makeChickenLeg(1.5);
+  const legR = makeChickenLeg(-1.5);
   root.add(body.pivot, head.pivot, wingL.pivot, wingR.pivot, legL.pivot, legR.pivot);
   return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], wings: [wingL.pivot, wingR.pivot], fire: null };
 }
@@ -409,6 +422,7 @@ export class MobManager {
       attackCd: 0.6,
       hurtTimer: 0,
       iFrame: 0,          // MC 1.21.1 vuruş bağışıklığı (havaya uçmayı engeller)
+      kbTimer: 0,         // Knockback kayma süresi
       burnTimer: 0,
       onFireTimer: 0,     // ateş/lav yanma süresi
       fuseTimer: -1,
@@ -625,15 +639,15 @@ export class MobManager {
     mob.aggro = true;
     if (knockDir && (knockDir.x || knockDir.z)) {
       const len = Math.hypot(knockDir.x, knockDir.z) || 1;
-      // MC 1.21.1 dengeli knockback: hız sonsuz birikmez, tok yatay + kısa yerden sekme
-      mob.vel.x = (knockDir.x / len) * 5.2;
-      mob.vel.z = (knockDir.z / len) * 5.2;
-      if (mob.onGround) {
-        mob.vel.y = 3.6;
-        mob.onGround = false;
-      } else {
-        mob.vel.y = Math.min(mob.vel.y, 1.5);
-      }
+      // MC 1.21.1 Knockback fiziği: normal vuruş ~2.5-3 blok, koşarak vuruş (sprint) ~4.5-5 blok geri itme + zıplatma
+      const sprintBonus = !!opts.sprinting;
+      const horiz = sprintBonus ? 12.8 : 8.4;
+      const vert = sprintBonus ? 5.6 : 4.8;
+      mob.vel.x = mob.vel.x * 0.35 + (knockDir.x / len) * horiz;
+      mob.vel.z = mob.vel.z * 0.35 + (knockDir.z / len) * horiz;
+      mob.vel.y = mob.onGround ? vert : Math.max(mob.vel.y, vert * 0.65);
+      mob.onGround = false;
+      mob.kbTimer = sprintBonus ? 0.36 : 0.28;
     }
     playHit();
 
@@ -670,7 +684,8 @@ export class MobManager {
 
   update(dt, hooks) {
     if (!dt || dt <= 0) return;
-    const { playerPos, timeOfDay, gamemode, playerDead, getBlock, damagePlayer, onCreeperExplode } = hooks;
+    const { playerPos, timeOfDay, gamemode, playerDead, hardcore, getBlock, damagePlayer, onCreeperExplode } = hooks;
+    const hardMul = hardcore ? 1.5 : 1.0; // MC 1.21.1 Hard zorluk (Hardcore): 1.5x düşman hasarı
     const isNight = timeOfDay >= 13188 && timeOfDay <= 22812;
     const isDay = timeOfDay < 12542 || timeOfDay > 23460;
 
@@ -797,7 +812,7 @@ export class MobManager {
             m.model.root.scale.set(s, 1 + m.fuseTimer * 0.08, s);
             if (m.fuseTimer >= 1.5) {
               playExplode();
-              if (onCreeperExplode) onCreeperExplode(m.pos.x, m.pos.y + 0.8, m.pos.z, 3);
+              if (onCreeperExplode) onCreeperExplode(m.pos.x, m.pos.y + 0.8, m.pos.z, hardcore ? 4.2 : 3);
               this.scene.remove(m.model.root);
               m.mat.dispose();
               this.mobs.splice(i, 1);
@@ -823,7 +838,7 @@ export class MobManager {
           }
           if (dist < m.spec.range && m.attackCd <= 0) {
             m.attackCd = m.spec.cd;
-            if (damagePlayer) damagePlayer(m.spec.dmg, m.type);
+            if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, m.type);
           }
         }
       } else if (m.aiState === 'flee' && m.fleeTimer > 0) {
@@ -879,10 +894,17 @@ export class MobManager {
         }
       }
 
-      // Fizik & çarpışma: Suda yüzme (batmaz, yüzeyde yüzer ve yavaşlar!) + Düşme hasarı
+      // Fizik & çarpışma: Suda yüzme + knockback sönümleme + Düşme hasarı
       const watMul = inWat ? 0.52 : 1.0;
-      m.vel.x += (moveX * watMul - m.vel.x) * Math.min(1, dt * 8);
-      m.vel.z += (moveZ * watMul - m.vel.z) * Math.min(1, dt * 8);
+      if (m.kbTimer > 0) {
+        m.kbTimer = Math.max(0, m.kbTimer - dt);
+        const kbDrag = Math.max(0, 1 - dt * 2.8);
+        m.vel.x *= kbDrag;
+        m.vel.z *= kbDrag;
+      } else {
+        m.vel.x += (moveX * watMul - m.vel.x) * Math.min(1, dt * 8);
+        m.vel.z += (moveZ * watMul - m.vel.z) * Math.min(1, dt * 8);
+      }
       if (inWat) {
         // MC 1.21.1: su yüzeyinde yüzme kaldırma kuvveti
         const aboveWat = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.75), Math.floor(m.pos.z));
@@ -976,7 +998,7 @@ export class MobManager {
       if (gamemode === 'survival' && !playerDead) {
         const dx = a.pos.x - playerPos.x, dz = a.pos.z - playerPos.z;
         if (dx * dx + dz * dz < 0.45 * 0.45 && a.pos.y >= playerPos.y && a.pos.y <= playerPos.y + 1.8) {
-          if (damagePlayer) damagePlayer(3, 'skeleton');
+          if (damagePlayer) damagePlayer(3 * hardMul, 'skeleton');
           this.scene.remove(a.mesh);
           this.arrows.splice(i, 1);
           continue;

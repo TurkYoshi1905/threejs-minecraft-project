@@ -239,8 +239,9 @@ function addChest(bucket, wx, y, wz, uvMap, st, light) {
     { dir: 'nz', n: [0, 0, -1], shade: 0.7, p: [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]] },
   ];
 
-  // Üst/alt yüz UV rotasyonu: çift sandıkta topL/topR dikişsiz birleşsin diye face'e göre döndürülür.
-  const TOP_ROT = [0, 2, 1, 3][face]; // 0:+z, 1:-z (180°), 2:+x (90°), 3:-x (270°)
+  // Üst/alt yüz UV rotasyonu: çift sandıkta topL/topR 4 yönde de dikişsiz birleşir.
+  // face 0 (+z): 0°, face 1 (-z): 180°, face 2 (+x): 270°, face 3 (-x): 90°
+  const TOP_ROT = [0, 2, 3, 1][face];
   for (const f of boxFaces) {
     if (f.dir === skipDir) continue;
     const tex = faceTextureName(27, f.dir, 0, cc);
@@ -345,19 +346,34 @@ function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
   else topUV = [[u1, v1], [u1, v0], [u0, v0], [u0, v1]];              // baş -X (x0 -> v1)
 
   const full = (r) => [[r.u0, r.v0], [r.u1, r.v0], [r.u1, r.v1], [r.u0, r.v1]];
+  const flipU = (r) => [[r.u1, r.v0], [r.u0, r.v0], [r.u0, r.v1], [r.u1, r.v1]];
   const sT = 1.0 * light, sX = 0.8 * light, sZ = 0.72 * light, sB = 0.55 * light;
 
   // Düz 9/16 şilte üst & alt
   pushQuad(bucket, [x0,yTop,z1],[x1,yTop,z1],[x1,yTop,z0],[x0,yTop,z0], [0,1,0], topUV, sT, sT, sT);
   pushQuad(bucket, [x0,yBot,z0],[x1,yBot,z0],[x1,yBot,z1],[x0,yBot,z1], [0,-1,0], full(woodRect), sB, sB, sB);
 
-  // Yan ve uç yüzler (iç birleşim yüzü atlanır -> ortada dikiş yok)
+  // Yan ve uç yüzler (iç birleşim yüzü atlanır -> ortada dikiş yok).
+  // bed_side_head'de u0 (sol) = yastık/baş ucu, u1 (sağ) = orta birleşim ucu.
+  // Her yan yüzde u0'ın baş ucuna denk gelmesi için p0/p1 sırasına göre full vs flipU seçilir!
   const skipDir = isHead ? ['nz', 'pz', 'nx', 'px'][f] : ['pz', 'nz', 'px', 'nx'][f];
   const zEnd = f === 0 || f === 1;
-  if (skipDir !== 'pz') pushQuad(bucket, [x0,yBot,z1],[x1,yBot,z1],[x1,yTop,z1],[x0,yTop,z1], [0,0,1],  full(zEnd ? endRect : sideRect), sZ, sZ, sZ);
-  if (skipDir !== 'nz') pushQuad(bucket, [x1,yBot,z0],[x0,yBot,z0],[x0,yTop,z0],[x1,yTop,z0], [0,0,-1], full(zEnd ? endRect : sideRect), sZ, sZ, sZ);
-  if (skipDir !== 'px') pushQuad(bucket, [x1,yBot,z1],[x1,yBot,z0],[x1,yTop,z0],[x1,yTop,z1], [1,0,0],  full(zEnd ? sideRect : endRect), sX, sX, sX);
-  if (skipDir !== 'nx') pushQuad(bucket, [x0,yBot,z0],[x0,yBot,z1],[x0,yTop,z1],[x0,yTop,z0], [-1,0,0], full(zEnd ? sideRect : endRect), sX, sX, sX);
+  if (skipDir !== 'pz') {
+    const uv = zEnd ? full(endRect) : (f === 2 ? flipU(sideRect) : full(sideRect));
+    pushQuad(bucket, [x0,yBot,z1],[x1,yBot,z1],[x1,yTop,z1],[x0,yTop,z1], [0,0,1], uv, sZ, sZ, sZ);
+  }
+  if (skipDir !== 'nz') {
+    const uv = zEnd ? full(endRect) : (f === 2 ? full(sideRect) : flipU(sideRect));
+    pushQuad(bucket, [x1,yBot,z0],[x0,yBot,z0],[x0,yTop,z0],[x1,yTop,z0], [0,0,-1], uv, sZ, sZ, sZ);
+  }
+  if (skipDir !== 'px') {
+    const uv = zEnd ? (f === 0 ? full(sideRect) : flipU(sideRect)) : full(endRect);
+    pushQuad(bucket, [x1,yBot,z1],[x1,yBot,z0],[x1,yTop,z0],[x1,yTop,z1], [1,0,0], uv, sX, sX, sX);
+  }
+  if (skipDir !== 'nx') {
+    const uv = zEnd ? (f === 0 ? flipU(sideRect) : full(sideRect)) : full(endRect);
+    pushQuad(bucket, [x0,yBot,z0],[x0,yBot,z1],[x0,yTop,z1],[x0,yTop,z0], [-1,0,0], uv, sX, sX, sX);
+  }
 
   // 2 ahşap ayak (dış köşelerde 3/16 x 3/16 x 3/16)
   const lw = 3 / 16;
@@ -435,9 +451,35 @@ function addFluid(bucket, wx, y, wz, id, fType, getAt, rect, tint, light) {
   }
 }
 
+// MC 1.21.1 Duvar Merdiveni (Ladder): dikey duvara yapışık 1/16 kalınlık, çift taraflı cutout
+// face: 0 = +Z duvarına yapışık, 1 = -Z duvarına yapışık, 2 = +X duvarına yapışık, 3 = -X duvarına yapışık
+function addLadder(bucket, wx, y, wz, rect, face, light) {
+  const f = (face | 0) & 3;
+  const eps = 1 / 16;
+  const uv = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]];
+  const s = (f >= 2 ? 0.85 : 0.78) * light;
+  if (f === 0) {
+    const z = wz + 1 - eps;
+    pushQuad(bucket, [wx + 1, y, z], [wx, y, z], [wx, y + 1, z], [wx + 1, y + 1, z], [0, 0, -1], uv, s, s, s);
+    pushQuad(bucket, [wx, y, z], [wx + 1, y, z], [wx + 1, y + 1, z], [wx, y + 1, z], [0, 0, 1], uv, s, s, s);
+  } else if (f === 1) {
+    const z = wz + eps;
+    pushQuad(bucket, [wx, y, z], [wx + 1, y, z], [wx + 1, y + 1, z], [wx, y + 1, z], [0, 0, 1], uv, s, s, s);
+    pushQuad(bucket, [wx + 1, y, z], [wx, y, z], [wx, y + 1, z], [wx + 1, y + 1, z], [0, 0, -1], uv, s, s, s);
+  } else if (f === 2) {
+    const x = wx + 1 - eps;
+    pushQuad(bucket, [x, y, wz], [x, y, wz + 1], [x, y + 1, wz + 1], [x, y + 1, wz], [-1, 0, 0], uv, s, s, s);
+    pushQuad(bucket, [x, y, wz + 1], [x, y, wz], [x, y + 1, wz], [x, y + 1, wz + 1], [1, 0, 0], uv, s, s, s);
+  } else {
+    const x = wx + eps;
+    pushQuad(bucket, [x, y, wz + 1], [x, y, wz], [x, y + 1, wz], [x, y + 1, wz + 1], [1, 0, 0], uv, s, s, s);
+    pushQuad(bucket, [x, y, wz], [x, y, wz + 1], [x, y + 1, wz + 1], [x, y + 1, wz], [-1, 0, 0], uv, s, s, s);
+  }
+}
+
 export function buildChunkGeometry(
   blocks, cx, cz, getBlockGlobal, uvMap, MIN_Y, WORLD_HEIGHT,
-  getTorch, getFurnace, getDoor, getChest, getTorchList, getStair, getBed
+  getTorch, getFurnace, getDoor, getChest, getTorchList, getStair, getBed, getLadder
 ) {
   const op = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const tr = { pos: [], nor: [], uv: [], col: [], idx: [] };
@@ -552,6 +594,17 @@ export function buildChunkGeometry(
           const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
           const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
           addBed(op, wx, y, wz, uvMap, face, !!b.bedHead, faceLight);
+          continue;
+        }
+
+        // Duvar Merdiveni (Ladder)
+        if (b.ladder) {
+          const wx = baseWX + lx;
+          const rect = uvMap['ladder'] || uvMap['oak_planks'] || uvMap['stone'];
+          const face = getLadder ? (getLadder(wx, y, wz) || 0) : 0;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addLadder(op, wx, y, wz, rect, face, faceLight);
           continue;
         }
 

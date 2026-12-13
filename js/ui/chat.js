@@ -10,9 +10,9 @@ import { blockName, itemName } from '../core/names.js';
 //   clearInv(), kill(), pos(), releaseLock(), relock()
 // }
 
-const CMDS = ['clear', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kill', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'weather'];
+const CMDS = ['clear', 'difficulty', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kill', 'list', 'locate', 'say', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'weather'];
 const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox'];
-const SUGGEST_EFFECTS = ['night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'regeneration', 'resistance', 'fire_resistance', 'water_breathing', 'haste'];
+const SUGGEST_EFFECTS = ['invisibility', 'night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'weakness', 'regeneration', 'poison', 'absorption', 'resistance', 'fire_resistance', 'water_breathing', 'haste', 'mining_fatigue', 'blindness', 'levitation'];
 const SUGGEST_TIMES = ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'];
 const SUGGEST_MODES = ['creative', 'survival'];
 const SUGGEST_DURS = ['30', '60', '120', '300', 'infinite'];
@@ -51,7 +51,7 @@ export function resolveBlock(query) {
     'emerald_ore': 79, 'emerald_block': 80, 'copper_ore': 81, 'copper_block': 82,
     'raw_iron_block': 83, 'raw_gold_block': 84, 'raw_copper_block': 85,
     'command_block': 168, 'komut_bloku': 168, 'komut_blogu': 168, 'komutbloğu': 168,
-    'glowstone': 176, 'sea_lantern': 181, 'red_bed': 190, 'bed': 190,
+    'glowstone': 176, 'sea_lantern': 181, 'red_bed': 190, 'bed': 190, 'ladder': 197, 'merdiven': 197,
   };
   if (EN_BLOCKS[q]) return EN_BLOCKS[q];
 
@@ -146,6 +146,7 @@ export class ChatUI {
     this.input = document.getElementById('chatInput');
     this._suggList = [];
     this._suggIdx = 0;
+    this._suggNavigated = false;
     this._suggEl = document.createElement('div');
     this._suggEl.id = 'chatSuggest';
     this._suggEl.style.cssText = 'position:absolute;left:0;right:0;bottom:100%;margin-bottom:4px;background:rgba(12,14,18,0.94);border:1px solid rgba(255,255,255,0.22);display:none;flex-direction:column;max-height:170px;overflow-y:auto;font-family:monospace;font-size:13px;z-index:90;';
@@ -174,6 +175,7 @@ export class ChatUI {
   _hideSuggestions() {
     this._suggList = [];
     this._suggIdx = 0;
+    this._suggNavigated = false;
     if (this._suggEl) this._suggEl.style.display = 'none';
   }
   _allGiveNames() {
@@ -199,10 +201,13 @@ export class ChatUI {
     if (argIdx === 0) {
       pool = CMDS.map((c) => '/' + c);
       const qCmd = '/' + q;
-      return pool.filter((x) => x.startsWith(qCmd)).slice(0, 10);
+      return pool.filter((x) => x.startsWith(qCmd)).slice(0, 18);
     }
     const cmd = (parts[0] || '').toLowerCase();
+    const mpNames = (typeof this.api.listPlayers === 'function' ? this.api.listPlayers() : []).map((p) => p.name).filter(Boolean);
     if (cmd === 'gamemode' && argIdx === 1) pool = SUGGEST_MODES;
+    else if (cmd === 'difficulty' && argIdx === 1) pool = ['peaceful', 'easy', 'normal', 'hard'];
+    else if (cmd === 'locate' && argIdx === 1) pool = ['spawn', 'biome', 'surface'];
     else if (cmd === 'time' && argIdx === 1) pool = ['set', 'add', 'query'];
     else if (cmd === 'time' && argIdx === 2 && parts[1] === 'set') pool = SUGGEST_TIMES;
     else if (cmd === 'time' && argIdx === 2 && parts[1] === 'add') pool = ['1000', '6000', '12000'];
@@ -237,14 +242,19 @@ export class ChatUI {
       if (argIdx >= 1 && argIdx <= 3) pool = ['~', '~1', '~-1'];
       else if (argIdx === 4) pool = this._allGiveNames();
     }
-    else if (cmd === 'tp' && argIdx >= 1 && argIdx <= 3) pool = ['~', '0', '80'];
+    else if (cmd === 'tp') {
+      if (argIdx === 1) pool = [...mpNames, '~', '0', '80'];
+      else if (argIdx === 2) pool = [...mpNames, '~', '80', '0'];
+      else if (argIdx === 3) pool = ['~', '0'];
+    }
 
-    return pool.filter((x) => x.toLowerCase().startsWith(q)).slice(0, 10);
+    return pool.filter((x) => x.toLowerCase().startsWith(q)).slice(0, 18);
   }
   updateSuggestions() {
     const list = this.getSuggestions(this.input.value);
     this._suggList = list;
     this._suggIdx = 0;
+    this._suggNavigated = false;
     if (!list.length) { this._hideSuggestions(); return; }
     this._suggEl.style.display = 'flex';
     this._renderSuggestions();
@@ -252,6 +262,7 @@ export class ChatUI {
   _renderSuggestions() {
     if (!this._suggEl) return;
     this._suggEl.innerHTML = '';
+    let activeRow = null;
     this._suggList.forEach((item, idx) => {
       const row = document.createElement('div');
       row.textContent = item;
@@ -263,7 +274,11 @@ export class ChatUI {
         this._applySuggestion();
       };
       this._suggEl.appendChild(row);
+      if (idx === this._suggIdx) activeRow = row;
     });
+    if (activeRow) {
+      try { activeRow.scrollIntoView({ block: 'nearest' }); } catch {}
+    }
   }
   _applySuggestion() {
     if (!this._suggList.length) return;
@@ -293,6 +308,11 @@ export class ChatUI {
   onKey(e) {
     e.stopPropagation();
     if (e.code === 'Enter') {
+      if (this._suggList.length && this._suggNavigated) {
+        e.preventDefault();
+        this._applySuggestion();
+        return;
+      }
       const v = this.input.value.trim();
       if (v) { this.history.unshift(v); if (this.history.length > 100) this.history.pop(); }
       this.close(true);
@@ -306,6 +326,7 @@ export class ChatUI {
       e.preventDefault();
       if (this._suggList.length) {
         this._suggIdx = (this._suggIdx - 1 + this._suggList.length) % this._suggList.length;
+        this._suggNavigated = true;
         this._renderSuggestions();
       } else if (this.history.length) {
         this.hi = Math.min(this.hi + 1, this.history.length - 1);
@@ -315,6 +336,7 @@ export class ChatUI {
       e.preventDefault();
       if (this._suggList.length) {
         this._suggIdx = (this._suggIdx + 1) % this._suggList.length;
+        this._suggNavigated = true;
         this._renderSuggestions();
       } else if (this.hi > 0) {
         this.hi--;
@@ -418,7 +440,16 @@ export class ChatUI {
         return r.ok ? { text: t('chat.blockPlaced', xyz.join(' ')), cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
       case 'tp': {
-        if (a.length < 3) return { text: t('chat.usageTp'), cls: 'err' };
+        // Çok oyunculu oyuncular arası ışınlanma: /tp <hedefOyuncu>  veya  /tp <oyuncu1> <oyuncu2>
+        if (a.length === 1 && A.tpPlayer) {
+          const r = A.tpPlayer(null, a[0]);
+          return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
+        }
+        if (a.length === 2 && A.tpPlayer) {
+          const r = A.tpPlayer(a[0], a[1]);
+          return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
+        }
+        if (a.length < 3) return { text: 'Kullanım: /tp <x> <y> <z> | /tp <oyuncu> | /tp <oyuncu1> <oyuncu2>', cls: 'err' };
         const p = A.pos();
         const xyz = [a[0], a[1], a[2]].map((v, i) => {
           const r = num(v, 0);
@@ -429,6 +460,31 @@ export class ChatUI {
         if (xyz.some((v) => v === null)) return { text: t('chat.invalidCoords'), cls: 'err' };
         const r = A.tp(xyz[0], xyz[1], xyz[2]);
         return r.ok ? { text: t('chat.teleported', xyz.map((v) => v.toFixed(1)).join(' ')), cls: 'ok' } : { text: r.msg, cls: 'err' };
+      }
+      case 'list': {
+        const players = A.listPlayers ? A.listPlayers() : [{ name: getPlayerName(), ping: 0 }];
+        const names = players.map((p) => `${p.name}${p.isHost ? ' [Host]' : ''} (${p.ping ?? 0}ms)`).join(', ');
+        return { text: `Çevrimiçi oyuncular (${players.length}): ${names}`, cls: 'sys' };
+      }
+      case 'say': {
+        const text = a.join(' ').trim();
+        if (!text) return { text: 'Kullanım: /say <mesaj>', cls: 'err' };
+        const line = `[Sunucu] ${text}`;
+        try { A.onChatSend?.(line); } catch {}
+        return { text: line, cls: 'sys' };
+      }
+      case 'difficulty': {
+        const d = (a[0] || '').toLowerCase();
+        if (!['peaceful', 'easy', 'normal', 'hard'].includes(d)) {
+          return { text: 'Kullanım: /difficulty <peaceful|easy|normal|hard>', cls: 'err' };
+        }
+        const r = A.setDifficulty ? A.setDifficulty(d) : { ok: true, msg: `Zorluk ayarlandı: ${d}` };
+        return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
+      }
+      case 'locate': {
+        const what = (a[0] || 'spawn').toLowerCase();
+        const r = A.locate ? A.locate(what) : { ok: false, msg: 'Konum bulunamadı.' };
+        return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
       case 'time': {
         if (a[0] === 'set' && a[1] !== undefined) {

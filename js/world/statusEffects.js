@@ -4,30 +4,44 @@ import { getLang } from '../core/i18n.js';
 // Faithful 1.21.1 textures/mob_effect/*.png ikonları kullanılır.
 
 export const EFFECT_DEFS = {
-  night_vision:    { tr: 'Gece Görüşü',       en: 'Night Vision',    icon: 'night_vision',    color: '#6b8cff' },
-  speed:           { tr: 'Hız',               en: 'Speed',           icon: 'speed',           color: '#33ebff' },
-  slowness:        { tr: 'Yavaşlık',          en: 'Slowness',        icon: 'slowness',        color: '#8bafe0' },
-  jump_boost:      { tr: 'Zıplama Desteği',   en: 'Jump Boost',      icon: 'jump_boost',      color: '#fdff84' },
-  strength:        { tr: 'Güç',               en: 'Strength',        icon: 'strength',        color: '#ffc700' },
-  regeneration:    { tr: 'Yenilenme',         en: 'Regeneration',    icon: 'regeneration',    color: '#cd5cab' },
-  resistance:      { tr: 'Direnç',            en: 'Resistance',      icon: 'resistance',      color: '#9146f0' },
-  fire_resistance: { tr: 'Ateş Direnci',      en: 'Fire Resistance', icon: 'fire_resistance', color: '#ff9900' },
-  water_breathing: { tr: 'Su Altında Nefes',  en: 'Water Breathing', icon: 'water_breathing', color: '#98dac0' },
-  haste:           { tr: 'Acele',             en: 'Haste',           icon: 'haste',           color: '#d9c043' },
+  night_vision:    { tr: 'Gece Görüşü',           en: 'Night Vision',    icon: 'night_vision',    color: '#6b8cff' },
+  invisibility:    { tr: 'Görünmezlik',           en: 'Invisibility',    icon: 'invisibility',    color: '#d9e0f2' },
+  speed:           { tr: 'Hız',                   en: 'Speed',           icon: 'speed',           color: '#33ebff' },
+  slowness:        { tr: 'Yavaşlık',              en: 'Slowness',        icon: 'slowness',        color: '#8bafe0' },
+  jump_boost:      { tr: 'Zıplama Desteği',       en: 'Jump Boost',      icon: 'jump_boost',      color: '#fdff84' },
+  strength:        { tr: 'Güç',                   en: 'Strength',        icon: 'strength',        color: '#ffc700' },
+  weakness:        { tr: 'Zayıflık',              en: 'Weakness',        icon: 'weakness',        color: '#484d48' },
+  regeneration:    { tr: 'Yenilenme',             en: 'Regeneration',    icon: 'regeneration',    color: '#cd5cab' },
+  poison:          { tr: 'Zehir',                 en: 'Poison',          icon: 'poison',          color: '#4e9331' },
+  absorption:      { tr: 'Emilim',                en: 'Absorption',      icon: 'absorption',      color: '#2552a5' },
+  resistance:      { tr: 'Direnç',                en: 'Resistance',      icon: 'resistance',      color: '#9146f0' },
+  fire_resistance: { tr: 'Ateş Direnci',          en: 'Fire Resistance', icon: 'fire_resistance', color: '#ff9900' },
+  water_breathing: { tr: 'Su Altında Nefes',      en: 'Water Breathing', icon: 'water_breathing', color: '#98dac0' },
+  haste:           { tr: 'Acele',                 en: 'Haste',           icon: 'haste',           color: '#d9c043' },
+  mining_fatigue:  { tr: 'Madencilik Yorgunluğu', en: 'Mining Fatigue',  icon: 'mining_fatigue',  color: '#4a4217' },
+  blindness:       { tr: 'Körlük',                en: 'Blindness',       icon: 'blindness',       color: '#1f1f23' },
+  levitation:      { tr: 'Yükselme',              en: 'Levitation',      icon: 'levitation',      color: '#ceffff' },
 };
 
 const ALIASES = {
   night_vision: 'night_vision', nightvision: 'night_vision', nv: 'night_vision',
   gece_gorusu: 'night_vision', gecegorusu: 'night_vision', 'gece_görüşü': 'night_vision',
+  invisibility: 'invisibility', invis: 'invisibility', gorunmezlik: 'invisibility', 'görünmezlik': 'invisibility',
   speed: 'speed', hiz: 'speed', 'hız': 'speed',
   slowness: 'slowness', yavaslik: 'slowness', 'yavaşlık': 'slowness',
   jump_boost: 'jump_boost', jump: 'jump_boost', ziplama: 'jump_boost', 'zıplama': 'jump_boost',
   strength: 'strength', guc: 'strength', 'güç': 'strength',
+  weakness: 'weakness', zayiflik: 'weakness', 'zayıflık': 'weakness',
   regeneration: 'regeneration', regen: 'regeneration', yenilenme: 'regeneration',
+  poison: 'poison', zehir: 'poison',
+  absorption: 'absorption', emilim: 'absorption',
   resistance: 'resistance', direnc: 'resistance', 'direnç': 'resistance',
   fire_resistance: 'fire_resistance', fireres: 'fire_resistance', ates_direnci: 'fire_resistance', 'ateş_direnci': 'fire_resistance',
   water_breathing: 'water_breathing', su_altinda_nefes: 'water_breathing', nefes: 'water_breathing',
   haste: 'haste', acele: 'haste',
+  mining_fatigue: 'mining_fatigue', fatigue: 'mining_fatigue', yorgunluk: 'mining_fatigue',
+  blindness: 'blindness', korluk: 'blindness', 'körlük': 'blindness',
+  levitation: 'levitation', yukselme: 'levitation', 'yükselme': 'levitation',
 };
 
 export function resolveEffectName(raw) {
@@ -175,17 +189,39 @@ export class StatusEffectManager {
           hooks.healPlayer(1);
         }
       }
+      // Zehir efekti: 1 HP'ye kadar periyodik hasar (öldürmez, MC 1.21.1)
+      if (id === 'poison' && hooks?.poisonTick) {
+        e.regenAcc += dt;
+        const interval = Math.max(0.45, 1.25 / e.level);
+        if (e.regenAcc >= interval) {
+          e.regenAcc = 0;
+          hooks.poisonTick(1);
+        }
+      }
     }
 
-    // Gece görüşü ekran filtresi
+    // Gece görüşü & Körlük ekran filtresi
     const nv = this.nightVisionFactor();
+    const blind = this.has('blindness');
     if (this._nvOverlay) {
-      this._nvOverlay.style.opacity = nv > 0 ? (0.85 * nv).toFixed(3) : '0';
+      if (blind) {
+        this._nvOverlay.style.background = 'radial-gradient(circle at 50% 50%, rgba(5,5,10,0.45) 10%, rgba(0,0,0,0.96) 65%)';
+        this._nvOverlay.style.mixBlendMode = 'normal';
+        this._nvOverlay.style.opacity = '1';
+      } else {
+        this._nvOverlay.style.background = 'radial-gradient(circle at 50% 50%, rgba(150, 185, 255, 0.08) 0%, rgba(85, 115, 210, 0.18) 100%)';
+        this._nvOverlay.style.mixBlendMode = 'screen';
+        this._nvOverlay.style.opacity = nv > 0 ? (0.85 * nv).toFixed(3) : '0';
+      }
     }
     if (hooks?.canvas) {
-      hooks.canvas.style.filter = nv > 0
-        ? `brightness(${(1 + 0.28 * nv).toFixed(3)}) contrast(${(1 + 0.05 * nv).toFixed(3)}) saturate(${(1 + 0.14 * nv).toFixed(3)})`
-        : '';
+      if (blind) {
+        hooks.canvas.style.filter = 'brightness(0.42) contrast(1.15)';
+      } else {
+        hooks.canvas.style.filter = nv > 0
+          ? `brightness(${(1 + 0.28 * nv).toFixed(3)}) contrast(${(1 + 0.05 * nv).toFixed(3)}) saturate(${(1 + 0.14 * nv).toFixed(3)})`
+          : '';
+      }
     }
 
     this._hudAcc += dt;

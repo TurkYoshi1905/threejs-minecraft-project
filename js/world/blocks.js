@@ -156,6 +156,8 @@ export const BLOCKS = {
   194: { ad: 'Koyu Meşe Merdiven', adEn: 'Dark Oak Stairs', all: 'dark_oak_planks', stair: true, saydam: true, blast: 2 },
   195: { ad: 'Kuvars Merdiven', adEn: 'Quartz Stairs', all: 'quartz_block_top', stair: true, saydam: true, blast: 0.8 },
   196: { ad: 'Cilalı Andezit Merdiven', adEn: 'Polished Andesite Stairs', all: 'polished_andesite', stair: true, saydam: true, blast: 6 },
+  // --- Duvar Merdiveni (Ladder, ID 197) ---
+  197: { ad: 'Duvar Merdiveni', adEn: 'Ladder', all: 'ladder', ladder: true, saydam: true, cutout: true, desteksiz: true, blast: 0.4 },
 };
 
 export function defaultKindOf(id) {
@@ -229,4 +231,5 @@ export const BREAK_TIME = {
   186: 3.0, 187: 3.0, 188: 2.25, 189: 3.0,
   190: 0.3, 191: 0.3,
   192: 3.0, 193: 3.0, 194: 3.0, 195: 1.2, 196: 2.25,
+  197: 0.6,
 };

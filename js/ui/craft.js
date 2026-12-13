@@ -57,6 +57,8 @@ export const RECIPES = [
   { out: { id: 25, count: 3 }, p: [[7, 7], [7, 7], [7, 7]] }, // 6 meşe tahtası -> 3 kapı (MC)
   { out: { id: 25, count: 3 }, p: [[66, 66], [66, 66], [66, 66]] }, // 6 huş tahtası -> 3 kapı (MC)
   { out: { id: 25, count: 3 }, p: [[69, 69], [69, 69], [69, 69]] }, // 6 ladin tahtası -> 3 kapı (MC)
+  // ============ DUVAR MERDİVENİ (Ladder, MC 1.21.1): 7 Çubuk H-deseni -> 3 Merdiven ============
+  { out: { id: 197, count: 3 }, p: [[100, 0, 100], [100, 100, 100], [100, 0, 100]] },
   // ============ KOVA (MC 1.21.1) ============
   { out: { id: 139, count: 1 }, p: [[102, 0, 102], [0, 102, 0]] },  // demir külçesi V -> kova
   // Kova için 3 ayrı iron ingot da V üstünde M V V — opsiyonel 2. tarif:

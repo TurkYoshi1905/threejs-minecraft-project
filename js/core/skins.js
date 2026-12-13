@@ -48,23 +48,26 @@ export function loadPixelTexture(url) {
   return tex;
 }
 
-// MC 64x64 kutu UV eşleyici (Steve/Alex standart 1.21.1 düzeni)
-function mcBoxGeo(w, h, d, u, v, tw = 64, th = 64, scale = 1 / 16) {
-  const g = new THREE.BoxGeometry(w * scale, h * scale, d * scale);
-  const setFaceUV = (faceIdx, x, y, fw, fh) => {
+// MC 64x64 kutu UV eşleyici (Steve/Alex standart 1.21.1 düzeni).
+// inflate: dış katmanlar (hat/jacket/sleeve/pant) için geometri genişletme — UV piksel koordinatlarını ASLA kaydırmaz!
+function mcBoxGeo(w, h, d, u, v, tw = 64, th = 64, scale = 1 / 16, inflate = 0) {
+  const g = new THREE.BoxGeometry((w + inflate) * scale, (h + inflate) * scale, (d + inflate) * scale);
+  const setFaceUV = (faceIdx, x, y, fw, fh, flipU = false, flipV = false) => {
     const u0 = x / tw, u1 = (x + fw) / tw;
     const v1 = 1 - y / th, v0 = 1 - (y + fh) / th;
+    const a = flipU ? u1 : u0, b = flipU ? u0 : u1;
+    const top = flipV ? v0 : v1, bot = flipV ? v1 : v0;
     const uv = g.attributes.uv;
     const o = faceIdx * 4;
-    uv.setXY(o + 0, u0, v1);
-    uv.setXY(o + 1, u1, v1);
-    uv.setXY(o + 2, u0, v0);
-    uv.setXY(o + 3, u1, v0);
+    uv.setXY(o + 0, a, top);
+    uv.setXY(o + 1, b, top);
+    uv.setXY(o + 2, a, bot);
+    uv.setXY(o + 3, b, bot);
   };
-  setFaceUV(0, u + d + w,     v + d, d, h); // +X
-  setFaceUV(1, u,             v + d, d, h); // -X
-  setFaceUV(2, u + d,         v,     w, d); // +Y
-  setFaceUV(3, u + d + w,     v,     w, d); // -Y
+  setFaceUV(0, u + d + w,     v + d, d, h); // +X (sol yan)
+  setFaceUV(1, u,             v + d, d, h); // -X (sağ yan)
+  setFaceUV(2, u + d,         v,     w, d); // +Y (üst)
+  setFaceUV(3, u + d + w,     v,     w, d, false, true); // -Y (alt)
   setFaceUV(4, u + d,         v + d, w, h); // +Z (ön)
   setFaceUV(5, u + d + w + d, v + d, w, h); // -Z (arka)
   g.attributes.uv.needsUpdate = true;
@@ -72,10 +75,12 @@ function mcBoxGeo(w, h, d, u, v, tw = 64, th = 64, scale = 1 / 16) {
 }
 
 // Tam eklemli MC 1.21.1 Oyuncu 3D Modeli (Skin Viewer + Multiplayer için ortak)
-export function buildPlayerModel(skinUrl) {
-  const tex = loadPixelTexture(skinUrl || getActiveSkinUrl());
+export function buildPlayerModel(skinUrl, isSlim = null) {
+  const resolvedUrl = skinUrl || getActiveSkinUrl();
+  const slim = isSlim !== null ? !!isSlim : resolvedUrl.includes('alex.png');
+  const tex = loadPixelTexture(resolvedUrl);
   const baseMat = new THREE.MeshLambertMaterial({ map: tex });
-  const overMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5 });
+  const overMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
 
   const root = new THREE.Group();
   const S = 1 / 16; // 16 piksel = 1 blok (toplam boy ~1.8 blok)
@@ -83,9 +88,9 @@ export function buildPlayerModel(skinUrl) {
   // Kafa (pivot boyun: y = 24px = 1.50m)
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 24 * S, 0);
-  const head = new THREE.Mesh(mcBoxGeo(8, 8, 8, 0, 0, 64, 64, S), baseMat);
+  const head = new THREE.Mesh(mcBoxGeo(8, 8, 8, 0, 0, 64, 64, S, 0), baseMat);
   head.position.y = 4 * S;
-  const hat = new THREE.Mesh(mcBoxGeo(8.6, 8.6, 8.6, 32, 0, 64, 64, S), overMat);
+  const hat = new THREE.Mesh(mcBoxGeo(8, 8, 8, 32, 0, 64, 64, S, 0.5), overMat);
   hat.position.y = 4 * S;
   headPivot.add(head, hat);
   root.add(headPivot);
@@ -93,31 +98,34 @@ export function buildPlayerModel(skinUrl) {
   // Gövde pivotu (eğilme/koşma/yüzme için öne eğilebilir)
   const torsoPivot = new THREE.Group();
   torsoPivot.position.set(0, 12 * S, 0);
-  const body = new THREE.Mesh(mcBoxGeo(8, 12, 4, 16, 16, 64, 64, S), baseMat);
+  const body = new THREE.Mesh(mcBoxGeo(8, 12, 4, 16, 16, 64, 64, S, 0), baseMat);
   body.position.set(0, 6 * S, 0);
-  const jacket = new THREE.Mesh(mcBoxGeo(8.5, 12.5, 4.5, 16, 32, 64, 64, S), overMat);
+  const jacket = new THREE.Mesh(mcBoxGeo(8, 12, 4, 16, 32, 64, 64, S, 0.5), overMat);
   jacket.position.set(0, 6 * S, 0);
   torsoPivot.add(body, jacket);
   root.add(torsoPivot);
 
-  // Sağ Kol (omuz pivot: x = -6px, y = 22px)
+  const armW = slim ? 3 : 4;
+  const armX = slim ? 5.5 : 6;
+
+  // Sağ Kol (omuz pivot: x = -armX, y = 22px)
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(-6 * S, 22 * S, 0);
-  const rArm = new THREE.Mesh(mcBoxGeo(4, 12, 4, 40, 16, 64, 64, S), baseMat);
+  rightArmPivot.position.set(-armX * S, 22 * S, 0);
+  const rArm = new THREE.Mesh(mcBoxGeo(armW, 12, 4, 40, 16, 64, 64, S, 0), baseMat);
   rArm.position.y = -4 * S;
-  const rSleeve = new THREE.Mesh(mcBoxGeo(4.4, 12.4, 4.4, 40, 32, 64, 64, S), overMat);
+  const rSleeve = new THREE.Mesh(mcBoxGeo(armW, 12, 4, 40, 32, 64, 64, S, 0.45), overMat);
   rSleeve.position.y = -4 * S;
   const heldSlot = new THREE.Group();
   heldSlot.position.set(0, -10 * S, 3 * S);
   rightArmPivot.add(rArm, rSleeve, heldSlot);
   root.add(rightArmPivot);
 
-  // Sol Kol (omuz pivot: x = +6px, y = 22px)
+  // Sol Kol (omuz pivot: x = +armX, y = 22px)
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(6 * S, 22 * S, 0);
-  const lArm = new THREE.Mesh(mcBoxGeo(4, 12, 4, 32, 48, 64, 64, S), baseMat);
+  leftArmPivot.position.set(armX * S, 22 * S, 0);
+  const lArm = new THREE.Mesh(mcBoxGeo(armW, 12, 4, 32, 48, 64, 64, S, 0), baseMat);
   lArm.position.y = -4 * S;
-  const lSleeve = new THREE.Mesh(mcBoxGeo(4.4, 12.4, 4.4, 48, 48, 64, 64, S), overMat);
+  const lSleeve = new THREE.Mesh(mcBoxGeo(armW, 12, 4, 48, 48, 64, 64, S, 0.45), overMat);
   lSleeve.position.y = -4 * S;
   leftArmPivot.add(lArm, lSleeve);
   root.add(leftArmPivot);
@@ -125,9 +133,9 @@ export function buildPlayerModel(skinUrl) {
   // Sağ Bacak (kalça pivot: x = -2px, y = 12px)
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(-2 * S, 12 * S, 0);
-  const rLeg = new THREE.Mesh(mcBoxGeo(4, 12, 4, 0, 16, 64, 64, S), baseMat);
+  const rLeg = new THREE.Mesh(mcBoxGeo(4, 12, 4, 0, 16, 64, 64, S, 0), baseMat);
   rLeg.position.y = -6 * S;
-  const rPant = new THREE.Mesh(mcBoxGeo(4.4, 12.4, 4.4, 0, 32, 64, 64, S), overMat);
+  const rPant = new THREE.Mesh(mcBoxGeo(4, 12, 4, 0, 32, 64, 64, S, 0.45), overMat);
   rPant.position.y = -6 * S;
   rightLegPivot.add(rLeg, rPant);
   root.add(rightLegPivot);
@@ -135,9 +143,9 @@ export function buildPlayerModel(skinUrl) {
   // Sol Bacak (kalça pivot: x = +2px, y = 12px)
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(2 * S, 12 * S, 0);
-  const lLeg = new THREE.Mesh(mcBoxGeo(4, 12, 4, 16, 48, 64, 64, S), baseMat);
+  const lLeg = new THREE.Mesh(mcBoxGeo(4, 12, 4, 16, 48, 64, 64, S, 0), baseMat);
   lLeg.position.y = -6 * S;
-  const lPant = new THREE.Mesh(mcBoxGeo(4.4, 12.4, 4.4, 0, 48, 64, 64, S), overMat);
+  const lPant = new THREE.Mesh(mcBoxGeo(4, 12, 4, 0, 48, 64, 64, S, 0.45), overMat);
   lPant.position.y = -6 * S;
   leftLegPivot.add(lLeg, lPant);
   root.add(leftLegPivot);

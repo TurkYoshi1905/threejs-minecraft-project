@@ -255,8 +255,8 @@ export class Effects {
     if (id === 16 || id === 86) return;
     const k = kind || defaultKindOf(id);
     if (this.drops.length > DROP_CAP) { const d = this.drops.shift(); this.scene.remove(d.m); this.dbg('drop-atıldı(eski)'); }
-    const flat = k === 'item'; // MC: eşyalar yerde yatan düz sprite, bloklar mini küp
-    const m = flat ? this.dropItemMesh(id) : new THREE.Mesh(this.dropGeo, this.dropMats(id, k));
+    const flat = k === 'item' || id === 21 || id === 197 || id === 25; // MC: eşyalar + düz bloklar (meşale/merdiven/kapı) 2D sprite
+    const m = flat ? this.dropItemMesh(id, k) : new THREE.Mesh(this.dropGeo, this.dropMats(id, k));
     m.position.set(x + 0.5, y + 0.6, z + 0.5);
     m.rotation.y = Math.random() * Math.PI * 2; // rastgele yaw (MC)
     this.scene.add(m);
@@ -270,25 +270,27 @@ export class Effects {
 
   // MC tarzı dik eşya: yere dikey, rastgele yaw ile döner (billboard değil)
   itemTexCache = {};
-  itemTex(id) {
-    if (!this.itemTexCache[id]) {
-      const tex = ITEMS[id]?.tex || 'stick';
+  itemTex(id, kind = 'item') {
+    const ck = kind + ':' + id;
+    if (!this.itemTexCache[ck]) {
+      const tex = kind === 'item' ? (ITEMS[id]?.tex || 'stick') : (BLOCKS[id]?.all || 'torch');
       const t = new THREE.TextureLoader().load(`textures/${tex}.png`);
       t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
       t.colorSpace = THREE.SRGBColorSpace;
-      this.itemTexCache[id] = t;
+      this.itemTexCache[ck] = t;
     }
-    return this.itemTexCache[id];
+    return this.itemTexCache[ck];
   }
-  dropItemMesh(id) {
+  dropItemMesh(id, kind = 'item') {
+    const ck = kind + ':' + id;
     if (!this.dropItemGeo) this.dropItemGeo = new THREE.PlaneGeometry(0.38, 0.38);
     if (!this.dropItemMatCache) this.dropItemMatCache = {};
-    if (!this.dropItemMatCache[id]) {
-      this.dropItemMatCache[id] = new THREE.MeshLambertMaterial({
-        map: this.itemTex(id), transparent: true, alphaTest: 0.2, side: THREE.DoubleSide,
+    if (!this.dropItemMatCache[ck]) {
+      this.dropItemMatCache[ck] = new THREE.MeshLambertMaterial({
+        map: this.itemTex(id, kind), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide,
       });
     }
-    const m = new THREE.Mesh(this.dropItemGeo, this.dropItemMatCache[id]);
+    const m = new THREE.Mesh(this.dropItemGeo, this.dropItemMatCache[ck]);
     // Dikey dur: düzlem X/Z düzleminde değil, Y ekseninde ayakta
     m.rotation.set(0, Math.random() * Math.PI * 2, 0);
     return m;

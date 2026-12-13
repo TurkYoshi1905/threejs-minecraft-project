@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Three.js Minecraft ⛏️</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=26" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
@@ -90,9 +90,12 @@
         <div class="btn-grid-2">
           <button id="playBtn" class="mc-btn green" data-i18n="menu.playSelected">▶ Seçili Dünyada Oyna</button>
           <button id="btnOpenCreate" class="mc-btn" data-i18n="menu.newWorld">+ Yeni Dünya Oluştur</button>
+          <button id="btnExportWorld" class="mc-btn" type="button">📥 Dünyayı İndir</button>
+          <button id="btnImportWorld" class="mc-btn" type="button">📤 Dünya Yükle</button>
           <button id="btnDeleteSelected" class="mc-btn red" data-i18n="menu.deleteWorld">🗑️ Dünyayı Sil</button>
           <button id="btnBackMain" class="mc-btn" data-i18n="common.back">← Ana Menü</button>
         </div>
+        <input id="importWorldInput" type="file" accept=".json,.mcworld.json,application/json" style="display:none" />
       </div>
     </div>
 
@@ -266,10 +269,51 @@
       <h2 data-i18n="pause.title">⏸️ Duraklatıldı</h2>
       <button id="resumeBtn" class="mc-btn green big" data-i18n="pause.resume">▶ Oyuna Dön</button>
       <button id="pauseSettingsBtn" class="mc-btn big" data-i18n="pause.settings">⚙️ Ayarlar</button>
+      <button id="openMpBtn" class="mc-btn" type="button">🌐 Çok Oyunculu Aç</button>
       <button id="respawnBtn2" class="mc-btn" data-i18n="pause.respawn">🔄 Doğma Noktasına Git</button>
       <button id="toMainBtn" class="mc-btn" data-i18n="pause.toMenu">🗺️ Ana Menü (Dünyalar)</button>
     </div>
     <small data-i18n="pause.hint">İpucu: E envanter • T sohbet • H yardım</small>
+  </div>
+
+  <!-- ESC -> Çok Oyunculu Aç Modalı (Minecraft Estetiği) -->
+  <div id="openMpModal" class="hidden">
+    <div class="open-mp-box">
+      <div class="open-mp-head">
+        <h3>Çok Oyunculu Aç</h3>
+        <button id="openMpClose" type="button" class="open-mp-x">✕</button>
+      </div>
+      <div class="open-mp-body">
+        <div class="open-mp-field">
+          <label for="openMpName">Oda / Sunucu Adı</label>
+          <input id="openMpName" class="mc-input" maxlength="32" placeholder="Benim Dünyam" />
+        </div>
+        <div class="open-mp-field">
+          <div class="open-mp-row-top">
+            <label for="openMpMax">Maksimum Oyuncu</label>
+            <span class="open-mp-badge"><strong id="openMpMaxVal">8</strong> / 10</span>
+          </div>
+          <input id="openMpMax" type="range" min="2" max="10" value="8" class="mp-range" />
+        </div>
+        <div class="open-mp-field open-mp-toggle-row">
+          <label for="openMpCheats">Hile & Komut İzni</label>
+          <button id="openMpCheats" type="button" class="mc-btn small" data-on="1">Açık</button>
+        </div>
+      </div>
+      <div class="open-mp-foot">
+        <button id="openMpCancel" type="button" class="mc-btn">İptal</button>
+        <button id="openMpStart" type="button" class="mc-btn green">▶ Çok Oyunculuyu Başlat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Çok Oyunculu TAB Oyuncu Listesi -->
+  <div id="tabPlayerList" class="hidden">
+    <div class="tab-pl-head">
+      <span id="tabPlTitle">Sunucu</span>
+      <span id="tabPlCount">1 / 10</span>
+    </div>
+    <div id="tabPlRows" class="tab-pl-rows"></div>
   </div>
 
   <!-- ============ AYARLAR (neredeyse tam ekran, kategorili) ============ -->
@@ -468,9 +512,13 @@
 
   <!-- Ölüm ekranı -->
   <div id="deathScreen" class="hidden">
-    <h1 data-i18n="death.title">💀 Öldün!</h1>
+    <h1 id="deathTitle" data-i18n="death.title">💀 Öldün!</h1>
     <p id="deathMsg">Yüksekten düştün</p>
     <button id="respawnBtn" class="mc-btn green big" data-i18n="death.respawnBtn">Yeniden Doğ</button>
+    <div id="hardcoreDeathBtns" class="hidden" style="display:flex;flex-direction:column;gap:10px;width:min(340px,90vw);">
+      <button id="spectateBtn" class="mc-btn big" type="button">👁️ Dünyayı İzle (İzleyici Modu)</button>
+      <button id="deleteHardcoreBtn" class="mc-btn red big" type="button">🗑️ Dünyayı Sil ve Ana Menüye Dön</button>
+    </div>
   </div>
 
   <!-- Sohbet + komut (T) -->
@@ -505,7 +553,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=24"></script>
-  <script type="module" src="js/ui/menu.js?v=25"></script>
+  <script type="module" src="js/main.js?v=26"></script>
+  <script type="module" src="js/ui/menu.js?v=26"></script>
 </body>
 </html>

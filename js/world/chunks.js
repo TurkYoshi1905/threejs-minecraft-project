@@ -294,12 +294,12 @@ export class ChunkManager {
     const nPz = extractEdgeSlice(this.chunks.get(key(cx, cz + 1))?.blocks, 'nz');
     const nNz = extractEdgeSlice(this.chunks.get(key(cx, cz - 1))?.blocks, 'pz');
 
-    // Bu chunk içindeki özel blokların (meşale, fırın, kapı, sandık, merdiven, yatak) durumunu topla
-    let torches = null, furnaces = null, doors = null, chests = null, stairs = null, beds = null;
+    // Bu chunk içindeki özel blokların (meşale, fırın, kapı, sandık, merdiven, yatak, duvar merdiveni) durumunu topla
+    let torches = null, furnaces = null, doors = null, chests = null, stairs = null, beds = null, ladders = null;
     const baseWX = cx * 16, baseWZ = cz * 16;
     for (let i = 0; i < blocks.length; i++) {
       const id = blocks[i];
-      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && (id < 186 || id > 196)) continue;
+      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && (id < 186 || id > 197)) continue;
       const y = MIN_Y + Math.floor(i / 256);
       const lz = Math.floor((i % 256) / 16), lx = i % 16;
       const wx = baseWX + lx, wz = baseWZ + lz;
@@ -324,6 +324,9 @@ export class ChunkManager {
       } else if ((id === 190 || id === 191) && this.bedFacing) {
         if (!beds) beds = {};
         beds[ck] = this.bedFacing(wx, y, wz) || 0;
+      } else if (id === 197 && this.ladderFacing) {
+        if (!ladders) ladders = {};
+        ladders[ck] = this.ladderFacing(wx, y, wz) || 0;
       }
     }
 
@@ -340,7 +343,7 @@ export class ChunkManager {
       cx, cz, version: c.meshVersion,
       blocks,
       nPx, nNx, nPz, nNz,
-      torches, furnaces, doors, chests, torchList, stairs, beds,
+      torches, furnaces, doors, chests, torchList, stairs, beds, ladders,
     }, transfers);
   }
 
@@ -475,7 +478,8 @@ export class ChunkManager {
       this.chestState || null,
       this.torchListFn || null,
       this.stairFacing || null,
-      this.bedFacing || null
+      this.bedFacing || null,
+      this.ladderFacing || null
     );
     this._applyMeshBuckets(c, op, tr, em);
   }

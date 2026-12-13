@@ -303,21 +303,34 @@ async function buildBedTileFromEntity(name) {
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   // MC 1.21.1 entity/bed/red.png (64x64):
-  // Head top: (6, 6, 16, 16), Foot top: (6, 28, 16, 16)
-  // Head side: (0, 6, 6, 16), Foot side: (0, 28, 6, 16)
-  // Head end: (6, 0, 16, 6), Foot end: (22, 22, 16, 6)
+  // Head top: (6, 6, 16, 16) -> üstte beyaz yastık (y=6..12), altta kırmızı battaniye (y=12..22)
+  // Foot top: (6, 28, 16, 16) -> kırmızı battaniye
+  // Head side (sol): (0, 6, 6, 16) -> x=0 ahşap alt kenar, x=5 üst yorgan/yastık kenarı; y=6..12 beyaz yastık, y=12..22 kırmızı
+  // Foot side (sol): (0, 28, 6, 16) -> x=0 ahşap alt kenar, x=5 üst yorgan kenarı
+  // Head end: (6, 0, 16, 6) -> y=0 ahşap alt kenar, y=5 üst yastık kenarı
+  // Foot end: (22, 22, 16, 6) -> y=22 ahşap alt kenar, y=27 üst yorgan kenarı
   if (name === 'bed_top_head') { g.drawImage(img, 6, 6, 16, 16, 0, 0, 16, 16); return c; }
   if (name === 'bed_top_foot') { g.drawImage(img, 6, 28, 16, 16, 0, 0, 16, 16); return c; }
   if (name === 'bed_side_head') {
-    g.save(); g.translate(16, 0); g.rotate(Math.PI / 2);
+    // -90° döndür: x=5 (üst yastık/battaniye) -> y=0 (ÜST), x=0 (ahşap çerçeve) -> y=16 (ALT);
+    // y=6 (yastık ucu) -> x=0 (SOL), y=22 (battaniye/orta birleşim) -> x=16 (SAĞ).
+    g.save(); g.translate(0, 16); g.rotate(-Math.PI / 2);
     g.drawImage(img, 0, 6, 6, 16, 0, 0, 16, 16); g.restore(); return c;
   }
   if (name === 'bed_side_foot') {
-    g.save(); g.translate(16, 0); g.rotate(Math.PI / 2);
+    g.save(); g.translate(0, 16); g.rotate(-Math.PI / 2);
     g.drawImage(img, 0, 28, 6, 16, 0, 0, 16, 16); g.restore(); return c;
   }
-  if (name === 'bed_end_head') { g.drawImage(img, 6, 0, 16, 6, 0, 0, 16, 16); return c; }
-  if (name === 'bed_end_foot') { g.drawImage(img, 22, 22, 16, 6, 0, 0, 16, 16); return c; }
+  if (name === 'bed_end_head') {
+    // Dikey ters çevir: ahşap çerçeve ALTTA, beyaz yastık ÜSTTE
+    g.save(); g.translate(0, 16); g.scale(1, -1);
+    g.drawImage(img, 6, 0, 16, 6, 0, 0, 16, 16); g.restore(); return c;
+  }
+  if (name === 'bed_end_foot') {
+    // Dikey ters çevir: ahşap çerçeve ALTTA, kırmızı yorgan ÜSTTE
+    g.save(); g.translate(0, 16); g.scale(1, -1);
+    g.drawImage(img, 22, 22, 16, 6, 0, 0, 16, 16); g.restore(); return c;
+  }
   if (name === 'bed_icon') {
     // Temiz MC kırmızı yatak ikonu: beyaz yastık (üst) + kırmızı battaniye (alt) + meşe ayak
     g.fillStyle = '#7a5a2e'; g.fillRect(1, 11, 2, 4); g.fillRect(13, 11, 2, 4);

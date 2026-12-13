@@ -188,6 +188,10 @@ let lastLeafDecayCheck = 0;
 const torchMap = new Map(); // "x,y,z" -> facing (0 yerde, 1..4 duvarda)
 const stairMap = new Map(); // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
 const bedMap = new Map();   // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
+const ladderMap = new Map(); // "x,y,z" -> face (0:+z wall, 1:-z wall, 2:+x wall, 3:-x wall)
+let IS_HARDCORE = false;
+let IS_SPECTATOR = false;
+let DIFFICULTY = 'normal'; // 'peaceful' | 'easy' | 'normal' | 'hard'
 const cmdBlockMap = new Map(); // "x,y,z" -> { cmd, mode: 'impulse'|'repeat', acc, lastOut }
 let activeCmdKey = null;
 let bedSpawnPos = null;     // uyunan yatağın respawn koordinatı
@@ -301,6 +305,52 @@ function spawnPos() {
   return new THREE.Vector3(best.x + 0.5, best.h + 2, best.z + 0.5);
 }
 
+function findSafeYAt(wx, wz) {
+  if (!chunkManager) return null;
+  const bx = Math.floor(wx), bz = Math.floor(wz);
+  const startY = WORLD_TYPE === 'flat' ? MIN_Y + 12 : Math.min(MAX_Y - 2, Math.max(SEA_LEVEL + 60, heightAt(bx, bz, SEED_STR) + 32));
+  for (let y = startY; y >= MIN_Y + 1; y--) {
+    const id = getBlock(bx, y, bz);
+    if (!id) continue;
+    // Sıvı (su/lav) veya ateş üstünde doğma!
+    if (isFluid(id) || id === 86) return null;
+    const b = BLOCKS[id];
+    if (!b || b.saydam && !b.slab && !b.stair) continue;
+    const a1 = getBlock(bx, y + 1, bz);
+    const a2 = getBlock(bx, y + 2, bz);
+    const clear1 = !a1 || (!isFluid(a1) && a1 !== 86 && (a1 === 21 || a1 === 197));
+    const clear2 = !a2 || (!isFluid(a2) && a2 !== 86 && (a2 === 21 || a2 === 197));
+    if (clear1 && clear2) return y + 1.02;
+  }
+  return null;
+}
+
+function ensureSafeSpawn(pos) {
+  if (!chunkManager || !pos) return pos;
+  const directY = findSafeYAt(pos.x, pos.z);
+  if (directY !== null) {
+    pos.y = directY;
+    return pos;
+  }
+  // Mevcut sütun sıvı/tıkalıysa yüklü spawn çevresinde en yakın güvenli katı yüzeyi bul
+  const bx0 = Math.floor(pos.x), bz0 = Math.floor(pos.z);
+  for (let r = 1; r <= 14; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+        const sy = findSafeYAt(bx0 + dx, bz0 + dz);
+        if (sy !== null) {
+          pos.set(bx0 + dx + 0.5, sy, bz0 + dz + 0.5);
+          return pos;
+        }
+      }
+    }
+  }
+  // Son emniyet: blok içinde kalmamak için yukarı çıkar
+  while (collides(pos.x, pos.y, pos.z) && pos.y < MAX_Y - 2) pos.y += 1;
+  return pos;
+}
+
 function getBlock(x, y, z) { return chunkManager ? chunkManager.getBlock(x, y, z) : 0; }
 function isDoorBlock(id) { return id === 25 || id === 26; }
 // Sıvılar (su, lav, akan su/lav) hiçbir zaman katı değildir -> oyuncu içine girer (MC)
@@ -308,12 +358,12 @@ function isFluid(id) { return !!BLOCKS[id]?.sivi; }
 function isFloorSolid(x, y, z) {
   const id = getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
   if (!id || isFluid(id)) return false;
-  if (id === 21 || id === 25 || id === 26 || id === 86) return false;
+  if (id === 21 || id === 25 || id === 26 || id === 86 || id === 197) return false;
   return true;
 }
 function blockTopHeight(bx, by, bz, wx, wz) {
   const id = getBlock(bx, by, bz);
-  if (!id || isFluid(id) || id === 21 || id === 86) return 0;
+  if (!id || isFluid(id) || id === 21 || id === 86 || id === 197) return 0;
   const b = BLOCKS[id];
   if (!b) return 1;
   if (b.slab) return 0.5;
@@ -334,7 +384,7 @@ function solidAt(x, y, z) {
   const id = getBlock(bx, by, bz);
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
-  if (id === 21 || id === 86) return false; // meşale, ateş katı değil
+  if (id === 21 || id === 86 || id === 197) return false; // meşale, ateş, merdiven katı değil
   if (id === 25 || id === 26) { // MC 1.21.1 kapı: kapalı ve açık konumda tam 3/16 dikey kanat çarpışma kutusu!
     const doorBaseY = id === 25 ? by : by - 1;
     try {
@@ -366,6 +416,12 @@ function solidAt(x, y, z) {
 function inWater(px, py, pz) { return fluidTypeOf(getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz))) === FLUID_WATER; }
 // Lav içinde mi? (kaynak 87 veya akan lav 95-97)
 function inLava(px, py, pz) { return fluidTypeOf(getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz))) === FLUID_LAVA; }
+function onLadder(px, py, pz) {
+  const bx = Math.floor(px), bz = Math.floor(pz);
+  const b0 = getBlock(bx, Math.floor(py + 0.1), bz);
+  const b1 = getBlock(bx, Math.floor(py + 1.0), bz);
+  return b0 === 197 || b1 === 197;
+}
 function collides(px, py, pz) {
   for (const dx of [-PW, PW]) for (const dz of [-PW, PW]) for (const dy of [0.1, 0.9, PH - 0.1]) {
     if (solidAt(px + dx, py + dy, pz + dz)) return true;
@@ -405,12 +461,16 @@ function movePlayer(dt, allowInput = true) {
   // Yumuşak geçiş: mevcut hızı hedef hızla eşitle (MC anlık değil, yumuşak ivme)
   const speedLerp = Math.min(1, dt * 12);
   currentSpeed += (targetSpeed - currentSpeed) * speedLerp;
-  // Lav içinde yatay hareket çok yavaş (MC: ağır, çamur gibi)
+  // Su ve lav içinde yatay hareket sürtünmesi (MC 1.21.1: su 0.62x, lav 0.42x)
+  const inWaterNow = inWater(player.pos.x, player.pos.y, player.pos.z);
   const inLavaNow = inLava(player.pos.x, player.pos.y, player.pos.z);
+  player.inWater = inWaterNow;
+  player.inLava = inLavaNow;
   const spdLv = statusEffects.levelOf('speed');
   const slwLv = statusEffects.levelOf('slowness');
   const effSpdMul = Math.max(0.2, 1 + spdLv * 0.2 - slwLv * 0.15);
-  const speed = currentSpeed * (inLavaNow ? 0.45 : 1) * effSpdMul;
+  const fluidSpdMul = inLavaNow ? 0.42 : (inWaterNow ? 0.62 : 1);
+  const speed = currentSpeed * fluidSpdMul * effSpdMul;
   const f = allowInput ? ((keys[getBind('forward')] ? 1 : 0) - (keys[getBind('back')] ? 1 : 0)) : 0;
   const s = allowInput ? ((keys[getBind('right')] ? 1 : 0) - (keys[getBind('left')] ? 1 : 0)) : 0;
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
@@ -430,29 +490,36 @@ function movePlayer(dt, allowInput = true) {
     }
   }
 
-  // Otomatik Basamak Çıkma (MC 1.21.1 Auto Step-Up: yarım basamak & merdivenlere zıplamadan çık)
+  // Otomatik Basamak Çıkma (MC 1.21.1 Auto Step-Up) + Sıvıda kenar bloğa tırmanma tespiti
+  let hitHorizWall = false;
   if (!collides(player.pos.x + dx, player.pos.y, player.pos.z)) {
     player.pos.x += dx;
   } else if (player.onGround && !player.flying && !collides(player.pos.x + dx, player.pos.y + 0.56, player.pos.z)) {
     player.pos.y += 0.52;
     player.pos.x += dx;
+  } else if (dx !== 0) {
+    hitHorizWall = true;
   }
   if (!collides(player.pos.x, player.pos.y, player.pos.z + dz)) {
     player.pos.z += dz;
   } else if (player.onGround && !player.flying && !collides(player.pos.x, player.pos.y + 0.56, player.pos.z + dz)) {
     player.pos.y += 0.52;
     player.pos.z += dz;
+  } else if (dz !== 0) {
+    hitHorizWall = true;
   }
 
   const water = inWater(player.pos.x, player.pos.y, player.pos.z);
   const lava = inLava(player.pos.x, player.pos.y, player.pos.z);
+  player.inWater = water;
+  player.inLava = lava;
 
   if (player.flying) {
     player.vel.y = 0;
     if (keys[getBind('jump')]) player.pos.y += 10 * dt;
     if (keys[getBind('sneak')]) player.pos.y -= 10 * dt;
-    // uçarken çarpışma: yukarı/aşağı da kontrol
-    if (collides(player.pos.x, player.pos.y, player.pos.z)) {
+    // uçarken çarpışma: yukarı/aşağı da kontrol (izleyici modunda da güvenli)
+    if (!IS_SPECTATOR && collides(player.pos.x, player.pos.y, player.pos.z)) {
       if (keys[getBind('jump')]) player.pos.y -= 10 * dt;
       if (keys[getBind('sneak')]) player.pos.y += 10 * dt;
     }
@@ -462,21 +529,60 @@ function movePlayer(dt, allowInput = true) {
     return;
   }
 
-  // MC 1.21.1: suda yüzme (hafif batma, Space ile yükselme),
-  // lavda çok yavaş batma (ağırlık hissi) ve Space ile yavaş yükselme.
+  // MC 1.21.1 Merdiven (Ladder) Tırmanma Fiziği:
+  // Space basılı -> yukarı tırman (+3.2 m/s), Shift -> sabit tutun (0), bırakınca sabit iniş (-2.4 m/s), düşme hasarı sıfırlanır.
+  if (onLadder(player.pos.x, player.pos.y, player.pos.z)) {
+    const jumpHeld = allowInput && keys[getBind('jump')];
+    const sneakHeld = allowInput && keys[getBind('sneak')];
+    if (jumpHeld) player.vel.y = 3.2;
+    else if (sneakHeld) player.vel.y = 0;
+    else player.vel.y = -2.4;
+    player.fallStart = player.pos.y;
+    const nyLad = player.pos.y + player.vel.y * dt;
+    if (!collides(player.pos.x, nyLad, player.pos.z)) {
+      player.pos.y = nyLad;
+      player.onGround = false;
+    } else {
+      if (player.vel.y < 0) player.onGround = true;
+      player.vel.y = 0;
+    }
+    return;
+  }
+
+  // Yükselme (Levitation) efekti: havaya doğru sabit yükselme
+  const levLv = statusEffects.levelOf('levitation');
+  if (levLv > 0) {
+    player.vel.y = 1.6 + levLv * 0.8;
+    player.fallStart = player.pos.y;
+    const nyLev = player.pos.y + player.vel.y * dt;
+    if (!collides(player.pos.x, nyLev, player.pos.z)) {
+      player.pos.y = nyLev;
+      player.onGround = false;
+    } else {
+      player.vel.y = 0;
+    }
+    return;
+  }
+
+  // MC 1.21.1: lavda ağır yüzme (hafif batma, Space ile yükselme ve kenar bloğa tırmanıp çıkma)
   if (lava) {
-    player.vel.y -= 6 * dt;              // lav: yerçekimi çok daha zayıf
-    if (player.vel.y < -2.2) player.vel.y = -2.2;
-    if (keys['Space']) player.vel.y = 1.6; // yavaş yüzme
-    if (player.onGround) player.fallStart = player.pos.y;
+    player.vel.y -= 4.5 * dt;
+    if (player.vel.y < -1.8) player.vel.y = -1.8;
+    const jumpHeld = allowInput && keys[getBind('jump')];
+    if (jumpHeld) {
+      // Kenar bloğa yaslanıp zıplarken lavdan dışarı çıkabilme impulsu (MC 1.21.1)
+      const targetUp = hitHorizWall ? 5.6 : 3.2;
+      player.vel.y = Math.min(targetUp, player.vel.y + 18 * dt);
+    }
+    player.fallStart = player.pos.y;
     const nyL = player.pos.y + player.vel.y * dt;
     player.onGround = false;
     if (player.vel.y <= 0) {
       let maxFloorL = -Infinity;
-      for (const dx of [-PW, PW]) {
-        for (const dz of [-PW, PW]) {
-          const bx = Math.floor(player.pos.x + dx);
-          const bz = Math.floor(player.pos.z + dz);
+      for (const cdx of [-PW, PW]) {
+        for (const cdz of [-PW, PW]) {
+          const bx = Math.floor(player.pos.x + cdx);
+          const bz = Math.floor(player.pos.z + cdz);
           for (let by = Math.floor(nyL); by <= Math.floor(player.pos.y - 0.0001); by++) {
             if (isFloorSolid(bx, by, bz)) maxFloorL = Math.max(maxFloorL, by + 1);
           }
@@ -488,12 +594,11 @@ function movePlayer(dt, allowInput = true) {
         player.vel.y = 0;
       } else player.pos.y = nyL;
     } else {
-      // Yukarı yüzme: tavan (tavan engeli) kontrolü — kafası katı bloğa girmez (MC)
       let hitCeilL = false, lowestCeilL = Infinity;
-      for (const dx of [-PW, PW]) {
-        for (const dz of [-PW, PW]) {
-          const bx = Math.floor(player.pos.x + dx);
-          const bz = Math.floor(player.pos.z + dz);
+      for (const cdx of [-PW, PW]) {
+        for (const cdz of [-PW, PW]) {
+          const bx = Math.floor(player.pos.x + cdx);
+          const bz = Math.floor(player.pos.z + cdz);
           const by = Math.floor(nyL + PH);
           if (isFloorSolid(bx, by, bz)) {
             hitCeilL = true;
@@ -512,15 +617,18 @@ function movePlayer(dt, allowInput = true) {
     return;
   }
 
-  player.vel.y -= (water ? 8 : 28) * dt;
-  if (player.vel.y < (water ? -6 : -40)) player.vel.y = (water ? -6 : -40);
+  player.vel.y -= (water ? 6.5 : 28) * dt;
+  if (player.vel.y < (water ? -3.0 : -40)) player.vel.y = (water ? -3.0 : -40);
   if (allowInput && keys[getBind('jump')]) {
-    if (water) player.vel.y = 5;
-    else if (player.onGround) {
+    if (water) {
+      const targetSwimUp = hitHorizWall ? 5.5 : 4.2;
+      player.vel.y = Math.min(targetSwimUp, player.vel.y + 22 * dt);
+    } else if (player.onGround) {
       player.vel.y = 9 + statusEffects.levelOf('jump_boost') * 1.25;
       if (GAMEMODE === 'survival') addExhaustion(player.sprinting ? 0.8 : 0.25);
     }
   }
+  if (water) player.fallStart = player.pos.y;
   if (player.onGround) player.fallStart = player.pos.y;
   const ny = player.pos.y + player.vel.y * dt;
   player.onGround = false;
@@ -768,9 +876,9 @@ function updateHearts() {
   const el = document.getElementById('hearts');
   if (!el) return;
   updateArmorBar();
-  if (GAMEMODE !== 'survival') { el.innerHTML = ''; return; }
-  // MC 1.21.1: her yuva = koyu container (arka) + full/half (üst) — CSS outline yok
-  const H = heartIcons();
+  if (GAMEMODE !== 'survival' || IS_SPECTATOR) { el.innerHTML = ''; return; }
+  // MC 1.21.1: her yuva = koyu container (arka) + full/half (üst) — Hardcore'da Faithful hardcore kalp ikonları
+  const H = heartIcons(IS_HARDCORE);
   let html = '';
   for (let i = 0; i < 10; i++) {
     const hp = player.health - i * 2;
@@ -795,14 +903,18 @@ function hurtFlash() {
 }
 function updateModeBadge() {
   const el = document.getElementById('modeBadge');
-  if (el) el.textContent = GAMEMODE === 'creative' ? t('mode.creative') : t('mode.survival');
+  if (el) {
+    if (IS_SPECTATOR) { el.textContent = 'İZLEYİCİ'; el.style.color = '#9fd3ff'; }
+    else if (IS_HARDCORE) { el.textContent = 'HARDCORE'; el.style.color = '#ff6b6b'; }
+    else { el.textContent = GAMEMODE === 'creative' ? t('mode.creative') : t('mode.survival'); el.style.color = ''; }
+  }
   // 2x2 üretim ızgarası sadece survival'da (MC kuralı)
   const cw = document.getElementById('craft2Wrap');
-  if (cw) cw.style.display = GAMEMODE === 'survival' ? '' : 'none';
-  if (GAMEMODE !== 'survival') try { invRecipeBook?.toggle(false); } catch {}
+  if (cw) cw.style.display = (GAMEMODE === 'survival' && !IS_SPECTATOR) ? '' : 'none';
+  if (GAMEMODE !== 'survival' || IS_SPECTATOR) try { invRecipeBook?.toggle(false); } catch {}
 }
 function damage(n, reason) {
-  if (GAMEMODE !== 'survival' || player.dead || n <= 0) return;
+  if (GAMEMODE !== 'survival' || IS_SPECTATOR || player.dead || n <= 0) return;
   // Ateş direnci efekti: ateş ve lav hasarını tamamen engeller (MC)
   if (statusEffects.has('fire_resistance') && (reason === t('msg.fire') || reason === t('subtitle.ignite'))) return;
   // Zırh azaltması + Direnç efekti (%20/seviye, maks %80)
@@ -830,11 +942,28 @@ function kill(reason = t('death.defaultReason')) {
   effects?.hideCrack();
   document.exitPointerLock?.();
   document.getElementById('deathMsg').textContent = reason;
+  const respBtn = document.getElementById('respawnBtn');
+  const hcBtns = document.getElementById('hardcoreDeathBtns');
+  const dTitle = document.getElementById('deathTitle');
+  if (IS_HARDCORE) {
+    if (dTitle) dTitle.textContent = '☠️ Oyun Bitti! (Hardcore)';
+    if (respBtn) respBtn.classList.add('hidden');
+    if (hcBtns) hcBtns.classList.remove('hidden');
+    dbWorlds.get(WORLD_ID).then((w) => {
+      if (w) { w.hardcoreDead = true; w.lastPlayed = Date.now(); dbWorlds.put(w); }
+    }).catch(() => {});
+  } else {
+    if (dTitle) dTitle.textContent = t('death.title');
+    if (respBtn) respBtn.classList.remove('hidden');
+    if (hcBtns) hcBtns.classList.add('hidden');
+  }
   document.getElementById('deathScreen').classList.remove('hidden');
   refreshMenus();
 }
 function respawn() {
-  player.pos.copy(spawnPos());
+  if (IS_HARDCORE) return;
+  player.pos.copy(bedSpawnPos || spawnPos());
+  ensureSafeSpawn(player.pos);
   player.vel.set(0, 0, 0);
   player.health = 20; player.dead = false;
   player.oxygen = 300; player.drownTimer = 0;
@@ -1091,7 +1220,8 @@ function deathHidden() { return document.getElementById('deathScreen').classList
 function anyOverlay() {
   const settingsOpen = !!(document.getElementById('settingsPanel') && !document.getElementById('settingsPanel').classList.contains('hidden'));
   const cmdOpen = !!(document.getElementById('cmdBlockModal') && document.getElementById('cmdBlockModal').style.display === 'flex');
-  return settingsOpen || cmdOpen || (inventory && inventory.isOpen) || (chat && chat.isOpen) || (craftTable && craftTable.isOpen) || (furnaceUI && furnaceUI.isOpen) || (chestUI && chestUI.isOpen) || !deathHidden();
+  const openMpOpen = !document.getElementById('openMpModal')?.classList.contains('hidden');
+  return settingsOpen || cmdOpen || openMpOpen || !!sleepState || (inventory && inventory.isOpen) || (chat && chat.isOpen) || (craftTable && craftTable.isOpen) || (furnaceUI && furnaceUI.isOpen) || (chestUI && chestUI.isOpen) || !deathHidden();
 }
 function dropOverflowAtPlayer(id, count, kind = null) {
   // çanta dolunca üretilenler yere düşer (blok+eşya)
@@ -1231,6 +1361,7 @@ function trySleepInBed(bx, by, bz) {
   const el = ensureSleepOverlay();
   el.style.display = 'flex';
   el.querySelector('#sleepTitle').textContent = 'Uyunuyor... (10 sn)';
+  refreshMenus();
 }
 function cancelSleep() {
   if (!sleepState) return;
@@ -1240,6 +1371,8 @@ function cancelSleep() {
   player.vel.set(0, 0, 0);
   const el = document.getElementById('sleepOverlay');
   if (el) el.style.display = 'none';
+  if (!player.dead) tryLock();
+  refreshMenus();
 }
 function updateSleep(dt) {
   if (!sleepState) return;
@@ -1581,7 +1714,151 @@ document.getElementById('resumeBtn').onclick = () => {
   try { document.getElementById('settingsPanel')?.classList.add('hidden'); } catch {}
   wantMain = false; tryLock();
 };
-document.getElementById('toMainBtn').onclick = () => { wantMain = true; refreshMenus(); };
+document.getElementById('toMainBtn').onclick = async () => {
+  if (mpMgr?.active) {
+    if (mpMgr.isHost) {
+      await mpMgr.shutdownRoom('Host sunucudan ayrıldı. Bağlantı kapatıldı.');
+    } else {
+      await mpMgr.leave();
+    }
+    await exitToMenu(true);
+    return;
+  }
+  wantMain = true;
+  refreshMenus();
+};
+document.getElementById('spectateBtn')?.addEventListener('click', () => {
+  IS_SPECTATOR = true;
+  player.dead = false;
+  player.flying = true;
+  player.health = 20;
+  document.getElementById('deathScreen')?.classList.add('hidden');
+  updateHearts(); updateModeBadge();
+  toast('İzleyici Modu etkin. Blok kıramaz veya koyamazsın.');
+  tryLock();
+});
+document.getElementById('deleteHardcoreBtn')?.addEventListener('click', async () => {
+  const wid = WORLD_ID;
+  document.getElementById('deathScreen')?.classList.add('hidden');
+  await exitToMenu(false);
+  try {
+    await dbChunks.deleteWorld(wid);
+    await dbWorlds.delete(wid);
+    await dbPlayers.remove(wid);
+  } catch {}
+  location.reload();
+});
+
+// ============ ESC -> ÇOK OYUNCULU AÇ MODALI ============
+(function wireOpenMpModal() {
+  const btn = document.getElementById('openMpBtn');
+  const modal = document.getElementById('openMpModal');
+  const closeBtn = document.getElementById('openMpClose');
+  const cancelBtn = document.getElementById('openMpCancel');
+  const startBtn = document.getElementById('openMpStart');
+  const nameIn = document.getElementById('openMpName');
+  const maxIn = document.getElementById('openMpMax');
+  const maxVal = document.getElementById('openMpMaxVal');
+  const cheatsBtn = document.getElementById('openMpCheats');
+  if (!btn || !modal) return;
+  const closeModal = () => { modal.classList.add('hidden'); refreshMenus(); };
+  if (maxIn && maxVal) {
+    maxIn.oninput = () => { maxVal.textContent = maxIn.value; };
+  }
+  if (cheatsBtn) {
+    cheatsBtn.onclick = () => {
+      const on = cheatsBtn.dataset.on === '1';
+      cheatsBtn.dataset.on = on ? '0' : '1';
+      cheatsBtn.textContent = on ? 'Kapalı' : 'Açık';
+    };
+  }
+  btn.onclick = () => {
+    if (mpMgr?.active) { toast('Zaten çok oyunculu oturumdasın.'); return; }
+    if (nameIn && !nameIn.value.trim()) nameIn.value = `${WORLD_NAME || getPlayerName()} Sunucusu`;
+    if (maxIn && maxVal) maxVal.textContent = maxIn.value;
+    modal.classList.remove('hidden');
+    pauseEl?.classList.add('hidden');
+  };
+  if (closeBtn) closeBtn.onclick = closeModal;
+  if (cancelBtn) cancelBtn.onclick = closeModal;
+  if (startBtn) {
+    startBtn.onclick = async () => {
+      const srvName = (nameIn?.value || '').trim().slice(0, 32) || `${getPlayerName()} Sunucusu`;
+      const maxPlayers = Math.max(2, Math.min(10, parseInt(maxIn?.value || '8', 10) || 8));
+      const allowCheats = cheatsBtn?.dataset.on !== '0';
+      const roomId = 'srv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      modal.classList.add('hidden');
+      try {
+        await mpMgr?.connect({
+          roomId,
+          isHost: true,
+          serverName: srvName,
+          maxPlayers,
+          allowCheats,
+          worldName: WORLD_NAME,
+          worldType: WORLD_TYPE,
+          seed: SEED_STR,
+          gamemode: GAMEMODE,
+        });
+        toast(`Çok oyunculu açıldı: ${srvName} (Maks. ${maxPlayers} oyuncu)`);
+      } catch (e) {
+        toast('Çok oyunculu açılamadı: ' + (e?.message || String(e)));
+      }
+      updateOpenMpBtnVisibility();
+      tryLock();
+    };
+  }
+})();
+
+function updateOpenMpBtnVisibility() {
+  const btn = document.getElementById('openMpBtn');
+  if (btn) btn.style.display = mpMgr?.active ? 'none' : '';
+}
+
+// ============ ÇOK OYUNCULU TAB OYUNCU LİSTESİ & CANLI PING ============
+let tabListOpen = false;
+let tabListTimer = null;
+function renderTabPlayerList() {
+  const box = document.getElementById('tabPlayerList');
+  if (!box || !mpMgr?.active) { box?.classList.add('hidden'); return; }
+  const players = mpMgr.getPlayerList();
+  const titleEl = document.getElementById('tabPlTitle');
+  const cntEl = document.getElementById('tabPlCount');
+  const rowsEl = document.getElementById('tabPlRows');
+  if (titleEl) titleEl.textContent = mpMgr.serverName || 'Çok Oyunculu Sunucu';
+  if (cntEl) cntEl.textContent = `${players.length} / ${mpMgr.maxPlayers}`;
+  if (rowsEl) {
+    rowsEl.innerHTML = players.map((p) => {
+      const ms = p.ping || 0;
+      const bars = ms <= 0 ? 5 : ms < 60 ? 5 : ms < 120 ? 4 : ms < 200 ? 3 : ms < 350 ? 2 : 1;
+      const cls = bars >= 4 ? '' : (bars >= 2 ? ' med' : ' bad');
+      const barHtml = [4, 6, 8, 10, 12].map((h, i) => `<i style="height:${h}px" class="${i < bars ? 'on' : ''}"></i>`).join('');
+      const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      return `<div class="tab-pl-row">` +
+        `<span class="tab-pl-name">${esc(p.name)}${p.isHost ? '<span class="tab-pl-host">HOST</span>' : ''}</span>` +
+        `<span class="tab-pl-ping-wrap"><span>${ms} ms</span><span class="tab-ping-bars${cls}">${barHtml}</span></span>` +
+      `</div>`;
+    }).join('');
+  }
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab' && worldReady && mpMgr?.active && !anyOverlay() && !chat?.isOpen) {
+    e.preventDefault();
+    if (!tabListOpen) {
+      tabListOpen = true;
+      renderTabPlayerList();
+      document.getElementById('tabPlayerList')?.classList.remove('hidden');
+      tabListTimer = setInterval(renderTabPlayerList, 500);
+    }
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Tab' && tabListOpen) {
+    tabListOpen = false;
+    document.getElementById('tabPlayerList')?.classList.add('hidden');
+    if (tabListTimer) { clearInterval(tabListTimer); tabListTimer = null; }
+  }
+});
 document.getElementById('respawnBtn2').onclick = () => {
   player.pos.copy(spawnPos()); player.vel.set(0, 0, 0);
   wantMain = false; tryLock();
@@ -2150,7 +2427,7 @@ function swapHeldItem(newId) {
 function tryBucket(hit) {
   const sel = inventory?.selectedSlot();
   if (!sel || (sel.kind || 'item') !== 'item') return 'none';
-  if (sel.id === 139) { // BOŞ KOVA
+  if (sel.id === 139) { // BOŞ KOVA: yalnızca su/lav kaynağı çeker, asla 3D blok olarak yere konulmaz!
     if (hit.fluid) {
       const info = fluidInfo(hit.id);
       if (!info) return 'none';
@@ -2162,15 +2439,6 @@ function tryBucket(hit) {
       renderHotbar();
       return 'bucket';
     }
-    // Katı bloğa sağ tık: kova bloğu olarak yerleştir (MC)
-    const bx = hit.x + hit.nx, by = hit.y + hit.ny, bz = hit.z + hit.nz;
-    if (by < MIN_Y || by > MAX_Y) return 'none';
-    const cur = chunkManager.getBlock(bx, by, bz);
-    if (cur !== 0 && !isFluid(cur) && cur !== 21) return 'none';
-    if (playerInside(bx, by, bz)) return 'none';
-    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) { toast(t('msg.noBlocks')); return 'none'; }
-    chunkManager.setBlock(bx, by, bz, BUCKET_BLOCK_ID);
-    renderHotbar();
     return 'bucket';
   }
   if (sel.id === 140 || sel.id === 141) { // DOLU KOVA
@@ -2319,9 +2587,10 @@ function tryPlaceFromCross() {
     return 'placed';
   }
   if (id === 26) { toast(t('msg.doorPlaceBottom')); return 'none'; }
-  // Kırmızı Yatak (190): 2 blok uzunluğunda (ayak 190 + baş 191) yerleştirilir (MC 1.21.1)
+  // Kırmızı Yatak (190): 2 blok uzunluğunda (ayak 190 oyuncuya yakın + baş 191 bakılan yönde ileri, MC 1.21.1)
   if (id === 190) {
-    const bf = faceFromYaw();
+    const OPP = [1, 0, 3, 2];
+    const bf = OPP[faceFromYaw()] ?? 0;
     // Ayaktan başa yön (oyuncunun baktığı ileri yön): face 0:+z, 1:-z, 2:+x, 3:-x
     const BDIR = [[0, 1], [0, -1], [1, 0], [-1, 0]];
     const [bdx, bdz] = BDIR[bf] || [0, 1];
@@ -2338,6 +2607,18 @@ function tryPlaceFromCross() {
     return 'placed';
   }
   if (id === 191) return 'none';
+  // Duvar Merdiveni (197): yalnızca katı dikey duvar yüzeyine yerleştirilir (MC 1.21.1)
+  if (id === 197) {
+    const clickedSolidWall = hit.ny === 0 && hit.id && BLOCKS[hit.id] && !BLOCKS[hit.id].saydam;
+    if (!clickedSolidWall) { toast('Merdiven yalnızca dikey duvar yüzeyine yerleştirilebilir!'); return 'none'; }
+    const wxDir = -hit.nx, wzDir = -hit.nz;
+    const lFace = wzDir === 1 ? 0 : wzDir === -1 ? 1 : wxDir === 1 ? 2 : 3;
+    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) { toast(t('msg.noBlocks')); return 'none'; }
+    ladderMap.set(tkey(px, py, pz), lFace);
+    chunkManager.setBlock(px, py, pz, 197);
+    renderHotbar();
+    return 'placed';
+  }
   // Meşale: SADECE katı opak bloğun yan yüzüne tıklanırsa duvar meşalesi olur (Görsel 2 düzeltmesi!).
   // Yan yana meşale veya saydam bloğa tıklanırsa altı katıysa DİK yer meşalesi (facing=0) olur.
   let torchFace = 0;
@@ -2438,7 +2719,7 @@ function tryBreakFromCross() {
   if (hit) breakInstant(hit);
 }
 document.addEventListener('mousedown', (e) => {
-  if (!locked || !chunkManager || player.dead) return;
+  if (!locked || !chunkManager || player.dead || IS_SPECTATOR) return;
   if (inventory?.isOpen || chat?.isOpen) return;
   if (craftTable?.isOpen || furnaceUI?.isOpen) return;
   if (e.button === 0) {
@@ -2457,11 +2738,12 @@ document.addEventListener('mousedown', (e) => {
         else if (itemDef?.tool === 'pickaxe') dmg = [0, 2, 3, 4, 5][itemDef.tier] || 2;
         else if (itemDef?.tool === 'shovel') dmg = 2;
         dmg += statusEffects.levelOf('strength') * 3;
+        dmg = Math.max(0.5, dmg - statusEffects.levelOf('weakness') * 2);
         // Düşerken kritik vuruş (%50 ekstra hasar, MC)
         if (!player.onGround && !player.flying && player.vel.y < -0.5) dmg = Math.round(dmg * 1.5);
         mobMgr.hitMob(hitMob, dmg, _rayDirTmp, {
           spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
-        });
+        }, { sprinting: !!player.sprinting });
         return;
       }
     }
@@ -2880,8 +3162,9 @@ function animate() {
       mobMgr.update(simDt, {
         playerPos: player.pos,
         timeOfDay,
-        gamemode: GAMEMODE,
-        playerDead: player.dead,
+        gamemode: IS_SPECTATOR ? 'creative' : GAMEMODE,
+        playerDead: player.dead || IS_SPECTATOR,
+        hardcore: IS_HARDCORE || DIFFICULTY === 'hard',
         getBlock: simGet,
         isNearLight: (sx, sy, sz) => {
           for (const k of torchMap.keys()) {
@@ -2917,7 +3200,8 @@ function animate() {
           }
           const d = Math.hypot(player.pos.x - ex, player.pos.y + 0.9 - ey, player.pos.z - ez);
           if (d < power * 2.2) {
-            const dmg = Math.max(2, Math.round((1 - d / (power * 2.2)) * 18));
+            const baseCreep = (IS_HARDCORE || DIFFICULTY === 'hard') ? 28 : 18;
+            const dmg = Math.max(2, Math.round((1 - d / (power * 2.2)) * baseCreep));
             damage(dmg, 'Creeper');
           }
         },
@@ -2945,9 +3229,17 @@ function animate() {
     statusEffects.update(simDt, {
       canvas,
       healPlayer: (n) => {
-        if (GAMEMODE === 'survival' && !player.dead && player.health < 20) {
+        if (GAMEMODE === 'survival' && !IS_SPECTATOR && !player.dead && player.health < 20) {
           player.health = Math.min(20, player.health + n);
           updateHearts();
+        }
+      },
+      poisonTick: (n) => {
+        if (GAMEMODE === 'survival' && !IS_SPECTATOR && !player.dead && player.health > 1) {
+          player.health = Math.max(1, player.health - n);
+          playerHurtFlashT = 0.22;
+          updateHearts();
+          hurtFlash();
         }
       },
     });
@@ -3118,8 +3410,12 @@ async function enterWorld(id, opts = null) {
       SEED_STR = String(w.seed || DEFAULT_SEED);
       SEED_NUM = hashSeed(SEED_STR) & 0xffffffff;
       GAMEMODE = w.gamemode === 'survival' ? 'survival' : 'creative';
+      IS_HARDCORE = !!w.hardcore;
+      IS_SPECTATOR = !!(w.hardcore && w.hardcoreDead);
+      DIFFICULTY = IS_HARDCORE ? 'hard' : 'normal';
       WORLD_TYPE = w.type === 'flat' ? 'flat' : 'default';
-      player.flying = false; // dunyaya yuruyerek baslanir (cift-Space ile ucma)
+      player.flying = IS_SPECTATOR; // Hardcore'da ölen dünya İzleyici Modu (uçuş) ile açılır
+      ladderMap.clear();
       w.lastPlayed = Date.now();
       try { await dbWorlds.put(w); } catch {}
     } catch {}
@@ -3211,6 +3507,7 @@ async function enterWorld(id, opts = null) {
     chunkManager.torchFacing = (x, y, z) => torchFacingAt(x, y, z);
     chunkManager.stairFacing = (x, y, z) => stairMap.get(tkey(x, y, z)) || 0;
     chunkManager.bedFacing = (x, y, z) => bedMap.get(tkey(x, y, z)) || 0;
+    chunkManager.ladderFacing = (x, y, z) => ladderMap.get(tkey(x, y, z)) || 0;
     // Mesher ışığı: chunk + payındaki meşaleler (14) ve lav (15) — taxicab’a seviye etiketini taşır
     chunkManager.torchListFn = (ccx, ccz) => {
       const out = [];
@@ -3286,7 +3583,7 @@ async function enterWorld(id, opts = null) {
         },
         pos: () => ({ x: player.pos.x, y: player.pos.y, z: player.pos.z }),
         tp: (x, y, z, toSpawn = false) => {
-          if (toSpawn) { player.pos.copy(spawnPos()); player.vel.set(0, 0, 0); return { ok: true }; }
+          if (toSpawn) { player.pos.copy(spawnPos()); ensureSafeSpawn(player.pos); player.vel.set(0, 0, 0); return { ok: true }; }
           if (Math.abs(x) > 250000 || Math.abs(z) > 250000) return { ok: false, msg: t('chat.outsideBorder') };
           player.pos.set(
             Math.max(-249999, Math.min(249999, x)),
@@ -3295,6 +3592,47 @@ async function enterWorld(id, opts = null) {
           );
           player.vel.set(0, 0, 0);
           return { ok: true };
+        },
+        listPlayers: () => mpMgr?.active ? mpMgr.getPlayerList() : [{ name: getPlayerName(), isHost: true, ping: 0, self: true }],
+        tpPlayer: (fromName, toName) => {
+          if (!mpMgr?.active) return { ok: false, msg: 'Oyuncu ışınlama yalnızca çok oyunculuda kullanılabilir.' };
+          const selfName = getPlayerName().toLowerCase();
+          const resolvePos = (name) => {
+            const low = String(name || '').toLowerCase();
+            if (low === selfName || low === '@s') return { self: true, name: getPlayerName(), pos: player.pos };
+            const peer = mpMgr.findPeerByName(name);
+            return peer ? { self: false, peer, name: peer.name, pos: peer.pos } : null;
+          };
+          const dest = resolvePos(toName);
+          if (!dest) return { ok: false, msg: `Oyuncu bulunamadı: ${toName}` };
+          if (!fromName) {
+            player.pos.set(dest.pos.x, dest.pos.y + 0.2, dest.pos.z);
+            player.vel.set(0, 0, 0);
+            return { ok: true, msg: `${dest.name} oyuncusuna ışınlanıldı.` };
+          }
+          const src = resolvePos(fromName);
+          if (!src) return { ok: false, msg: `Oyuncu bulunamadı: ${fromName}` };
+          if (src.self) {
+            player.pos.set(dest.pos.x, dest.pos.y + 0.2, dest.pos.z);
+            player.vel.set(0, 0, 0);
+            return { ok: true, msg: `${dest.name} oyuncusuna ışınlanıldı.` };
+          }
+          mpMgr.sendTeleportToPeer(src.peer.id, dest.pos.x, dest.pos.y + 0.2, dest.pos.z);
+          return { ok: true, msg: `${src.name} → ${dest.name} konumuna ışınlandı.` };
+        },
+        setDifficulty: (d) => {
+          if (IS_HARDCORE) return { ok: false, msg: 'Hardcore dünyada zorluk değiştirilemez (Hard kilitli)!' };
+          DIFFICULTY = d;
+          return { ok: true, msg: `Zorluk seviyesi ayarlandı: ${d}` };
+        },
+        locate: (what) => {
+          if (what === 'spawn') {
+            const sp = spawnPos();
+            return { ok: true, msg: `Doğma noktası: X=${Math.floor(sp.x)}, Y=${Math.floor(sp.y)}, Z=${Math.floor(sp.z)}` };
+          }
+          const bx = Math.floor(player.pos.x), bz = Math.floor(player.pos.z);
+          const h = heightAt(bx, bz, SEED_STR);
+          return { ok: true, msg: `Konum (${bx}, ${bz}) • Yüzey Y=${h}` };
         },
         setTime: (t) => { timeOfDay = t; },
         getTime: () => Math.floor(timeOfDay),
@@ -3463,6 +3801,11 @@ async function enterWorld(id, opts = null) {
     const scx = Math.floor(player.pos.x / 16), scz = Math.floor(player.pos.z / 16);
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
       await chunkManager.ensureChunk(scx + dx, scz + dz);
+    // Güvenli doğma noktası doğrulaması (asla yerin altında, blok içinde veya sıvıda doğma yok!)
+    if (!saved || collides(player.pos.x, player.pos.y, player.pos.z)) {
+      ensureSafeSpawn(player.pos);
+      player.fallStart = player.pos.y;
+    }
     for (const c of chunkManager.chunks.values()) chunkManager.remesh(c);
     scanTorches();
     scanLava();
@@ -3513,6 +3856,20 @@ async function enterWorld(id, opts = null) {
           player.onGround = false;
           damage(dmg, `${attacker} tarafından vuruldun`);
         },
+        onRemoteTp: (x, y, z, by) => {
+          player.pos.set(
+            Math.max(-249999, Math.min(249999, x)),
+            Math.max(MIN_Y + 1, Math.min(MAX_Y + 5, y)),
+            Math.max(-249999, Math.min(249999, z))
+          );
+          player.vel.set(0, 0, 0);
+          toast(`${by} seni ışınladı!`);
+        },
+        onHostShutdown: async (reason) => {
+          toast(reason || 'Host sunucuyu kapattı. Sunucular ekranına dönülüyor...');
+          await exitToMenu(false);
+          if (typeof window.__openMultiMenu === 'function') window.__openMultiMenu();
+        },
         getLocalState: () => {
           const sel = inventory ? inventory.selectedSlot() : null;
           return {
@@ -3527,6 +3884,7 @@ async function enterWorld(id, opts = null) {
             inWater: !!player.inWater,
             onGround: !!player.onGround,
             hurt: playerHurtFlashT > 0,
+            invisible: statusEffects.has('invisibility'),
             heldId: sel ? sel.id : 0,
             heldKind: sel ? (sel.kind || defaultKindOf(sel.id)) : '',
             name: getPlayerName(),
@@ -3536,9 +3894,11 @@ async function enterWorld(id, opts = null) {
       window.__mp = mpMgr;
     }
     if (opts?.mp) {
-      mpMgr.connect(opts.mp).catch((e) => {
+      mpMgr.connect(opts.mp).then(() => updateOpenMpBtnVisibility()).catch((e) => {
         try { chat?.msg('Çok oyunculu bağlantı hatası: ' + (e.message || e), 'err'); } catch {}
       });
+    } else {
+      updateOpenMpBtnVisibility();
     }
 
     tryLock(); // buton tıklamasından gelindiği için genelde tutar

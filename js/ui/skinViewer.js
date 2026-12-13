@@ -55,7 +55,19 @@ export class SkinViewer3D {
   }
 
   setSkin(url) {
-    this.model?.setSkin(url);
+    const resolved = url || getActiveSkinUrl();
+    const wantSlim = resolved.includes('alex.png');
+    if (this._isSlim !== wantSlim && this.model) {
+      const prevYaw = this.model.root.rotation.y;
+      this.scene.remove(this.model.root);
+      try { this.model.dispose(); } catch {}
+      this.model = buildPlayerModel(resolved, wantSlim);
+      this.model.root.rotation.y = prevYaw;
+      this.scene.add(this.model.root);
+      this._isSlim = wantSlim;
+      return;
+    }
+    this.model?.setSkin(resolved);
   }
 
   _loop() {

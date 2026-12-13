@@ -139,28 +139,41 @@ export class MultiplayerManager {
     this.onChat = opts.onChat || (() => {});
     this.onRemoteBlock = opts.onRemoteBlock || (() => {});
     this.onLocalHit = opts.onLocalHit || (() => {});
+    this.onRemoteTp = opts.onRemoteTp || (() => {});
+    this.onHostShutdown = opts.onHostShutdown || (() => {});
     this.getLocalState = opts.getLocalState || (() => null);
 
     this.room = null;
     this.roomId = null;
     this.isHost = false;
+    this.allowCheats = true;
     this.maxPlayers = 10;
     this.serverName = '';
-    this.peers = new Map(); // peerId -> { name, skinUrl, model, tag, pos, targetPos, yaw, targetYaw, pitch, swingT, walkPhase, joinedAnnounced }
+    this.peers = new Map(); // peerId -> { name, skinUrl, model, tag, pos, targetPos, yaw, targetYaw, pitch, swingT, walkPhase, joinedAnnounced, invisible, pingMs, isHost }
     this._sendState = null;
     this._sendSkin = null;
     this._sendBlock = null;
     this._sendChat = null;
     this._sendHit = null;
+    this._sendTp = null;
+    this._sendPing = null;
+    this._sendPong = null;
+    this._sendShutdown = null;
     this._stateAcc = 0;
+    this._pingTimer = null;
     this._hbTimer = null;
     this._skinListener = (ev) => {
       if (this._sendSkin) {
-        this._sendSkin({ name: getPlayerName(), skinUrl: ev.detail?.url || getActiveSkinUrl() });
+        this._sendSkin({ name: getPlayerName(), skinUrl: ev.detail?.url || getActiveSkinUrl(), isHost: this.isHost });
       }
     };
     window.addEventListener('mc-skin-change', this._skinListener);
-    this._unloadHandler = () => { if (this.isHost && this.roomId) unregisterServer(this.roomId); };
+    this._unloadHandler = () => {
+      if (this.isHost && this.roomId) {
+        try { this._sendShutdown?.({ reason: 'Host sunucuyu kapattı.' }); } catch {}
+        unregisterServer(this.roomId);
+      }
+    };
     window.addEventListener('beforeunload', this._unloadHandler);
   }
 
@@ -171,6 +184,7 @@ export class MultiplayerManager {
     await this.leave();
     this.roomId = cfg.roomId;
     this.isHost = !!cfg.isHost;
+    this.allowCheats = cfg.allowCheats !== false;
     this.maxPlayers = Math.max(2, Math.min(10, +cfg.maxPlayers || 10));
     this.serverName = cfg.serverName || 'Sunucu';
 
@@ -194,20 +208,29 @@ export class MultiplayerManager {
     const [sendBlock, getBlock] = this.room.makeAction('block');
     const [sendChat, getChat] = this.room.makeAction('chat');
     const [sendHit, getHit] = this.room.makeAction('hit');
+    const [sendTp, getTp] = this.room.makeAction('tp');
+    const [sendPing, getPing] = this.room.makeAction('ping');
+    const [sendPong, getPong] = this.room.makeAction('pong');
+    const [sendShutdown, getShutdown] = this.room.makeAction('shutdown');
 
     this._sendState = sendState;
     this._sendSkin = sendSkin;
     this._sendBlock = sendBlock;
     this._sendChat = sendChat;
     this._sendHit = sendHit;
+    this._sendTp = sendTp;
+    this._sendPing = sendPing;
+    this._sendPong = sendPong;
+    this._sendShutdown = sendShutdown;
 
     this.room.onPeerJoin((peerId) => {
       if (this.peers.size + 1 >= this.maxPlayers) return;
       this._ensurePeer(peerId, 'Oyuncu', 'textures/entity/steve.png');
       // Yeni gelene hemen kendi skin + adımızı gönder
-      sendSkin({ name: getPlayerName(), skinUrl: getActiveSkinUrl() }, peerId);
+      sendSkin({ name: getPlayerName(), skinUrl: getActiveSkinUrl(), isHost: this.isHost }, peerId);
       const st = this.getLocalState();
-      if (st) sendState(st, peerId);
+      if (st) sendState({ ...st, isHost: this.isHost }, peerId);
+      sendPing({ t: performance.now() }, peerId);
       if (this.isHost) heartbeatServer(this.roomId, this.playerCount);
     });
 
@@ -225,6 +248,7 @@ export class MultiplayerManager {
 
     getSkin((data, peerId) => {
       const p = this._ensurePeer(peerId, data?.name || 'Oyuncu', data?.skinUrl || 'textures/entity/steve.png');
+      if (data?.isHost !== undefined) p.isHost = !!data.isHost;
       if (data?.name && data.name !== p.name) {
         p.name = data.name;
         this._updatePeerTag(p, p.name);
@@ -242,6 +266,7 @@ export class MultiplayerManager {
     getState((data, peerId) => {
       if (!data) return;
       const p = this._ensurePeer(peerId, data.name || 'Oyuncu', 'textures/entity/steve.png');
+      if (data.isHost !== undefined) p.isHost = !!data.isHost;
       if (data.name && data.name !== p.name) {
         p.name = data.name;
         this._updatePeerTag(p, p.name);
@@ -258,6 +283,10 @@ export class MultiplayerManager {
       p.sprinting = !!data.sprinting;
       p.inWater = !!data.inWater;
       p.onGround = data.onGround !== false;
+      p.invisible = !!data.invisible;
+      if (typeof data.pingMs === 'number' && !this.isHost) {
+        // İstemciler arası ping bilgisi paylaşımı
+      }
       if (data.hurt) p.hurtT = 0.28;
       const hKey = data.heldId ? `${data.heldKind || 'block'}:${data.heldId}` : '';
       if (hKey !== p.heldKey) {
@@ -265,6 +294,38 @@ export class MultiplayerManager {
         this._updateHeldMesh(p, data.heldId, data.heldKind);
       }
     });
+
+    getTp((data) => {
+      if (!data || typeof data.x !== 'number') return;
+      this.onRemoteTp(data.x, data.y, data.z, data.by || 'Sunucu');
+    });
+
+    getPing((data, peerId) => {
+      if (this._sendPong && data?.t !== undefined) {
+        this._sendPong({ t: data.t }, peerId);
+      }
+    });
+
+    getPong((data, peerId) => {
+      const p = this.peers.get(peerId);
+      if (p && typeof data?.t === 'number') {
+        const rtt = Math.max(1, Math.round(performance.now() - data.t));
+        p.pingMs = p.pingMs ? Math.round(p.pingMs * 0.6 + rtt * 0.4) : rtt;
+      }
+    });
+
+    getShutdown((data) => {
+      if (this.isHost) return;
+      const reason = data?.reason || 'Host sunucudan ayrıldı. Bağlantı sonlandırıldı.';
+      this.leave().finally(() => {
+        this.onHostShutdown(reason);
+      });
+    });
+
+    this._pingTimer = setInterval(() => {
+      if (!this.room || !this._sendPing || !this.peers.size) return;
+      this._sendPing({ t: performance.now() });
+    }, 2000);
 
     getBlock((data) => {
       if (!data) return;
@@ -325,6 +386,9 @@ export class MultiplayerManager {
       sprinting: false,
       inWater: false,
       onGround: true,
+      invisible: false,
+      isHost: false,
+      pingMs: 0,
       heldKey: '',
       joinedAnnounced: false,
     };
@@ -377,6 +441,47 @@ export class MultiplayerManager {
     if (this._sendChat && text) this._sendChat({ name: getPlayerName(), text });
   }
 
+  getPlayerList() {
+    const selfName = getPlayerName();
+    let selfPing = 0;
+    if (!this.isHost && this.peers.size) {
+      const hostPeer = [...this.peers.values()].find((p) => p.isHost) || [...this.peers.values()][0];
+      selfPing = hostPeer?.pingMs || 0;
+    }
+    const list = [{ id: 'self', name: selfName, isHost: this.isHost, ping: selfPing, self: true }];
+    for (const p of this.peers.values()) {
+      list.push({ id: p.id, name: p.name, isHost: !!p.isHost, ping: p.pingMs || 0, self: false, pos: p.pos });
+    }
+    list.sort((a, b) => (b.isHost ? 1 : 0) - (a.isHost ? 1 : 0) || a.name.localeCompare(b.name));
+    return list;
+  }
+
+  findPeerByName(name) {
+    const q = String(name || '').trim().toLowerCase();
+    if (!q) return null;
+    for (const p of this.peers.values()) {
+      if (p.name.toLowerCase() === q) return p;
+    }
+    for (const p of this.peers.values()) {
+      if (p.name.toLowerCase().startsWith(q)) return p;
+    }
+    return null;
+  }
+
+  sendTeleportToPeer(peerId, x, y, z) {
+    if (!this._sendTp || !peerId) return false;
+    this._sendTp({ x, y, z, by: getPlayerName() }, peerId);
+    return true;
+  }
+
+  async shutdownRoom(reason = 'Host sunucudan ayrıldı. Bağlantı kapatıldı.') {
+    if (this.isHost && this._sendShutdown) {
+      try { this._sendShutdown({ reason }); } catch {}
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    await this.leave();
+  }
+
   // PvP: Bakılan yöndeki uzak oyuncuya vur (dengeli knockback)
   raycastAndHit(origin, dir, maxDist, dmg) {
     if (!this._sendHit || !this.peers.size) return false;
@@ -409,7 +514,7 @@ export class MultiplayerManager {
     if (this._stateAcc >= 0.05) {
       this._stateAcc = 0;
       const st = this.getLocalState();
-      if (st && this._sendState) this._sendState(st);
+      if (st && this._sendState) this._sendState({ ...st, isHost: this.isHost });
     }
 
     // Uzak oyuncuları yumuşak interpolasyon + tam MC animasyonları (yürüme, koşma, eğilme, yüzme, zıplama, kırma, hasar)
@@ -434,6 +539,10 @@ export class MultiplayerManager {
         p.hurtT = Math.max(0, p.hurtT - dt);
         p.model.setHurt(p.hurtT > 0);
       }
+
+      // Görünmezlik (Invisibility) efekti: uzak oyuncunun modeli ve isim etiketi gizlenir!
+      p.model.root.visible = !p.invisible;
+      if (p.invisible) continue;
 
       // Yüzme / Eğilme / Koşma duruşu
       const swimming = p.inWater && (moving || p.sprinting);
@@ -491,6 +600,7 @@ export class MultiplayerManager {
 
   async leave() {
     if (this._hbTimer) { clearInterval(this._hbTimer); this._hbTimer = null; }
+    if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
     if (this.isHost && this.roomId) {
       await unregisterServer(this.roomId);
     }
@@ -506,6 +616,6 @@ export class MultiplayerManager {
     this.peers.clear();
     this.roomId = null;
     this.isHost = false;
-    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = null;
+    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = null;
   }
 }

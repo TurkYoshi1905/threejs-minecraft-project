@@ -10,7 +10,21 @@
 export const HUD_ICON_SIZE = 18; // MC GUI scale 2 -> 9x9 sprite = 18px
 
 let cache = null;
-export function heartIcons() {
+let hardcoreCache = null;
+export function heartIcons(hardcore = false) {
+  if (hardcore) {
+    if (!hardcoreCache) {
+      hardcoreCache = {
+        full: 'textures/hud/heart_hardcore_full.png',
+        half: 'textures/hud/heart_hardcore_half.png',
+        empty: 'textures/hud/heart_container.png',
+        fullBlinking: 'textures/hud/heart_hardcore_full_blinking.png',
+        halfBlinking: 'textures/hud/heart_hardcore_half_blinking.png',
+        emptyBlinking: 'textures/hud/heart_container_blinking.png',
+      };
+    }
+    return hardcoreCache;
+  }
   if (!cache) {
     cache = {
       full: 'textures/hud/heart_full.png',
