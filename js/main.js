@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { MIN_Y, MAX_Y, SEA_LEVEL, REACH, EYE, PW, PH, RENDER_DISTANCE, DEFAULT_SEED, SAVE_AUTOSAVE_MS } from './core/config.js';
-import { BLOCKS, HOTBAR_DEFAULT, BREAK_TIME, defaultKindOf } from './world/blocks.js';
+import { BLOCKS, HOTBAR_DEFAULT, BREAK_TIME, defaultKindOf, faceTextureName } from './world/blocks.js';
 import { ITEMS, breakInfo, armorReduction } from './world/items.js';
 import { buildAtlas } from './core/atlas.js';
 import { ChunkManager } from './world/chunks.js';
 import { WorldBorder } from './world/border.js';
 import { heightAt } from './world/worldgen.js';
 import { hashSeed } from './core/rng.js';
-import { dbWorlds, dbPlayers, dbMeta, openDB } from './core/idb.js';
+import { dbWorlds, dbPlayers, dbChunks, dbMeta, openDB } from './core/idb.js';
 import { InventoryUI } from './ui/inventory.js';
 import { ChatUI, resolveBlock } from './ui/chat.js';
 import { t, applyI18n, getLang, getPlayerName } from './core/i18n.js';
@@ -29,6 +29,7 @@ import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
+import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture } from './core/skins.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
 const BUILD = 'v20';
@@ -1187,6 +1188,9 @@ async function saveAll() {
       furnaces: furnaceMgr ? furnaceMgr.serialize() : null,
       doors: doorMgr ? doorMgr.serialize() : null,
       torches: (() => { try { const o = {}; for (const [k, f] of torchMap) o[k] = f; return o; } catch { return null; } })(),
+      ladders: (() => { try { const o = {}; for (const [k, f] of ladderMap) o[k] = f; return o; } catch { return null; } })(),
+      stairs: (() => { try { const o = {}; for (const [k, f] of stairMap) o[k] = f; return o; } catch { return null; } })(),
+      beds: (() => { try { const o = {}; for (const [k, f] of bedMap) o[k] = f; return o; } catch { return null; } })(),
       chests: chestMgr ? chestMgr.serialize() : null,
       tnt: (() => { try { return tntSim.serialize(); } catch { return null; } })(),
     });
@@ -1841,7 +1845,88 @@ function renderTabPlayerList() {
     }).join('');
   }
 }
+// ============ F5 / V KAMERA MODLARI (1. ŞAHIS / ARKADAN 3. ŞAHIS / ÖNDEN 3. ŞAHIS) ============
+let cameraMode = 0; // 0: 1. Şahıs, 1: Arkadan 3. Şahıs, 2: Önden 3. Şahıs
+let localPlayerModel = null;
+let localPlayerSlim = null;
+let localHeldKey = '';
+let localWalkPhase = 0;
+let localPrevX = 0, localPrevZ = 0;
+let localSwingT = 0;
+
+function ensureLocalPlayerModel() {
+  const url = getActiveSkinUrl();
+  const wantSlim = url.includes('alex.png');
+  if (!localPlayerModel || localPlayerSlim !== wantSlim) {
+    if (localPlayerModel) {
+      scene.remove(localPlayerModel.root);
+      try { localPlayerModel.dispose(); } catch {}
+    }
+    localPlayerModel = buildPlayerModel(url, wantSlim);
+    localPlayerSlim = wantSlim;
+    localHeldKey = '';
+    localPlayerModel.root.visible = false;
+    scene.add(localPlayerModel.root);
+  }
+  return localPlayerModel;
+}
+window.addEventListener('mc-skin-change', (ev) => {
+  if (!localPlayerModel) return;
+  const url = ev.detail?.url || getActiveSkinUrl();
+  const wantSlim = url.includes('alex.png');
+  if (wantSlim !== localPlayerSlim) {
+    ensureLocalPlayerModel();
+  } else {
+    localPlayerModel.setSkin(url);
+  }
+});
+
+function updateLocalHeldMesh(model, id, kind) {
+  const slot = model?.parts?.heldSlot;
+  if (!slot) return;
+  while (slot.children.length) {
+    const ch = slot.children[0];
+    slot.remove(ch);
+    try { ch.geometry?.dispose(); ch.material?.map?.dispose(); ch.material?.dispose(); } catch {}
+  }
+  if (!id) return;
+  if (kind === 'item') {
+    const it = ITEMS[id];
+    const tex = loadPixelTexture(`textures/${it?.tex || 'stick'}.png`);
+    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), mat);
+    mesh.rotation.set(-0.35, Math.PI * 0.5, 0.2);
+    mesh.position.set(0, -0.02, 0.12);
+    slot.add(mesh);
+  } else {
+    const b = BLOCKS[id];
+    const texName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';
+    const tex = loadPixelTexture(`textures/${texName}.png`);
+    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.4 });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mat);
+    mesh.position.set(0, -0.04, 0.08);
+    mesh.rotation.set(0.25, 0.45, 0);
+    slot.add(mesh);
+  }
+}
+
+function cycleCameraMode() {
+  cameraMode = (cameraMode + 1) % 3;
+  const labels = ['Kamera: 1. Şahıs', 'Kamera: 3. Şahıs (Arka)', 'Kamera: 3. Şahıs (Ön)'];
+  toast(labels[cameraMode]);
+}
+
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'F5' && worldReady && !anyOverlay() && !chat?.isOpen) {
+    e.preventDefault();
+    cycleCameraMode();
+    return;
+  }
+  if (e.code === 'KeyV' && worldReady && locked && !anyOverlay() && !chat?.isOpen && !typingTarget(e)) {
+    e.preventDefault();
+    cycleCameraMode();
+    return;
+  }
   if (e.code === 'Tab' && worldReady && mpMgr?.active && !anyOverlay() && !chat?.isOpen) {
     e.preventDefault();
     if (!tabListOpen) {
@@ -2878,10 +2963,101 @@ function animate() {
     // MC 1.21.1 yatağa yatma kamera açısı (yastık üstünden hafif yukarı bakış)
     camera.position.set(sleepState.bx + 0.5, sleepState.by + 0.85, sleepState.bz + 0.5);
     camera.rotation.set(0.32, sleepState.yaw, 0);
-  } else {
+    if (localPlayerModel) localPlayerModel.root.visible = false;
+  } else if (cameraMode === 0) {
     camera.position.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
+    if (localPlayerModel) localPlayerModel.root.visible = false;
+  } else {
+    // MC 1.21.1 3. Şahıs Kamera (1: Arka, 2: Ön) + Duvar/Blok Raycast Çarpışma Kontrolü
+    const headX = player.pos.x, headY = player.pos.y + currentEye, headZ = player.pos.z;
+    const cosP = Math.cos(player.pitch), sinP = Math.sin(player.pitch);
+    const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+    // Oyuncunun baktığı ileri birim vektör
+    const fwdX = -sinY * cosP, fwdY = sinP, fwdZ = -cosY * cosP;
+    const sign = cameraMode === 1 ? -1 : 1; // 1: arkaya (-fwd), 2: öne (+fwd)
+    const camDir = new THREE.Vector3(fwdX * sign, fwdY * sign, fwdZ * sign).normalize();
+    const maxCamDist = 4.0;
+    let camDist = maxCamDist;
+    if (chunkManager) {
+      const origin = new THREE.Vector3(headX, headY, headZ);
+      const hitCam = raycastVoxel(origin, camDir, maxCamDist);
+      if (hitCam) {
+        const hx = hitCam.x + 0.5 - headX, hy = hitCam.y + 0.5 - headY, hz = hitCam.z + 0.5 - headZ;
+        const proj = hx * camDir.x + hy * camDir.y + hz * camDir.z;
+        camDist = Math.max(0.45, Math.min(maxCamDist, proj - 0.65));
+      }
+    }
+    camera.position.set(headX + camDir.x * camDist, headY + camDir.y * camDist, headZ + camDir.z * camDist);
+    if (cameraMode === 1) {
+      camera.rotation.set(player.pitch, player.yaw, 0);
+    } else {
+      camera.lookAt(headX, headY, headZ);
+    }
+
+    // Yerel 3D Oyuncu Modelini Güncelle & Animasyonla
+    const m = ensureLocalPlayerModel();
+    const hiddenByEffect = statusEffects.has('invisibility') || IS_SPECTATOR;
+    m.root.visible = !hiddenByEffect && !player.dead;
+    if (m.root.visible) {
+      const S = 1 / 16;
+      const moveSpd = Math.hypot(player.pos.x - localPrevX, player.pos.z - localPrevZ) / Math.max(0.001, dt);
+      const moving = moveSpd > 0.18;
+      const swimming = !!player.inWater && (moving || player.sprinting);
+      const sneak = !!player.sneaking && !swimming;
+      const sprint = !!player.sprinting && moving && !sneak;
+      const parts = m.parts;
+
+      m.setHurt(playerHurtFlashT > 0);
+      m.root.position.set(player.pos.x, player.pos.y - (sneak ? 0.12 : 0) + (swimming ? 0.45 : 0), player.pos.z);
+      m.root.rotation.y = player.yaw + Math.PI;
+      m.root.rotation.x = THREE.MathUtils.lerp(m.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
+
+      const targetTorsoX = sneak ? 0.48 : (sprint ? 0.12 : 0);
+      if (parts.torso) parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
+      parts.head.position.set(0, (sneak ? 21.2 : 24) * S, (sneak ? 2.5 : 0) * S);
+      parts.head.rotation.x = -(player.pitch || 0) - (swimming ? 0.9 : 0);
+      parts.rightArm.position.set(-(localPlayerSlim ? 5.5 : 6) * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
+      parts.leftArm.position.set((localPlayerSlim ? 5.5 : 6) * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
+      parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
+      parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
+
+      if (fpHand?.swinging || mouseL) localSwingT = 0.25;
+      if (swimming) {
+        localWalkPhase += dt * 9.5;
+        const sw = Math.sin(localWalkPhase) * 0.75;
+        parts.leftLeg.rotation.x = sw;
+        parts.rightLeg.rotation.x = -sw;
+        parts.leftArm.rotation.x = -2.2 + Math.cos(localWalkPhase) * 0.45;
+        parts.rightArm.rotation.x = -2.2 - Math.cos(localWalkPhase) * 0.45;
+      } else {
+        if (moving) localWalkPhase += dt * Math.min(15, moveSpd * (sprint ? 2.6 : 2.1));
+        const amp = !player.onGround ? 0.35 : (sprint ? 1.0 : (sneak ? 0.42 : 0.65));
+        const sw = moving ? Math.sin(localWalkPhase) * amp : (!player.onGround ? 0.32 : 0);
+        parts.leftLeg.rotation.x = sw;
+        parts.rightLeg.rotation.x = -sw;
+        parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.85;
+        if (localSwingT > 0) {
+          localSwingT = Math.max(0, localSwingT - dt);
+          const k = Math.sin((localSwingT / 0.25) * Math.PI);
+          parts.rightArm.rotation.x = -0.35 - k * 1.45;
+          parts.rightArm.rotation.z = -k * 0.25;
+        } else {
+          parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (localHeldKey ? -0.25 : 0) + sw * 0.85;
+          parts.rightArm.rotation.z = 0;
+        }
+      }
+
+      const sel = inventory ? inventory.selectedSlot() : null;
+      const hKey = sel ? `${sel.kind || defaultKindOf(sel.id)}:${sel.id}` : '';
+      if (hKey !== localHeldKey) {
+        localHeldKey = hKey;
+        updateLocalHeldMesh(m, sel ? sel.id : 0, sel ? (sel.kind || defaultKindOf(sel.id)) : '');
+      }
+    }
   }
+  localPrevX = player.pos.x;
+  localPrevZ = player.pos.z;
 
   // FOV yumuşak geçiş (sprint/uçma ile FOV artışı)
   const fovLerp = Math.min(1, dt * 10);
@@ -3286,7 +3462,7 @@ function animate() {
   }
 
   renderer.render(scene, camera);
-  if (fpHand && hasStarted && !player.dead && !sleepState) {
+  if (fpHand && hasStarted && !player.dead && !sleepState && cameraMode === 0) {
     fpHand.render(renderer);
   }
 }
@@ -3785,6 +3961,9 @@ async function enterWorld(id, opts = null) {
       try { furnaceMgr.clear(); if (saved?.furnaces) furnaceMgr.load(saved.furnaces); } catch {}
       try { doorMgr.clear(); if (saved?.doors) doorMgr.load(saved.doors); } catch {}
       try { torchMap.clear(); if (saved?.torches) { for (const [k, f] of Object.entries(saved.torches)) torchMap.set(k, (f | 0) % 5); } } catch {}
+      try { ladderMap.clear(); if (saved?.ladders) { for (const [k, f] of Object.entries(saved.ladders)) ladderMap.set(k, (f | 0) & 3); } } catch {}
+      try { stairMap.clear(); if (saved?.stairs) { for (const [k, f] of Object.entries(saved.stairs)) stairMap.set(k, (f | 0) & 3); } } catch {}
+      try { bedMap.clear(); if (saved?.beds) { for (const [k, f] of Object.entries(saved.beds)) bedMap.set(k, (f | 0) & 3); } } catch {}
       try { chestMgr.clear(); if (saved?.chests) chestMgr.load(saved.chests); } catch {}
       try { tntSim.clear(); if (saved?.tnt) tntSim.load(saved.tnt, scene, fallFaceMaterial); } catch {}
       if (saved?.pos) {
@@ -3831,6 +4010,28 @@ async function enterWorld(id, opts = null) {
       ensureSafeSpawn(player.pos);
       player.fallStart = player.pos.y;
     }
+    // Eski kayıtlardan gelen veya yönü eksik kalmış merdivenleri komşu katı duvara otomatik hizala
+    try {
+      for (const c of chunkManager.chunks.values()) {
+        const blks = c.blocks;
+        const baseWX = c.cx * 16, baseWZ = c.cz * 16;
+        for (let i = 0; i < blks.length; i++) {
+          if (blks[i] !== 197) continue;
+          const y = MIN_Y + Math.floor(i / 256);
+          const lz = Math.floor((i % 256) / 16), lx = i % 16;
+          const wx = baseWX + lx, wz = baseWZ + lz;
+          const k = tkey(wx, y, wz);
+          if (ladderMap.has(k)) continue;
+          const isSolidWall = (id) => id && BLOCKS[id] && !BLOCKS[id].saydam;
+          let f = 0;
+          if (isSolidWall(chunkManager.getBlock(wx, y, wz + 1))) f = 0;
+          else if (isSolidWall(chunkManager.getBlock(wx, y, wz - 1))) f = 1;
+          else if (isSolidWall(chunkManager.getBlock(wx + 1, y, wz))) f = 2;
+          else if (isSolidWall(chunkManager.getBlock(wx - 1, y, wz))) f = 3;
+          ladderMap.set(k, f);
+        }
+      }
+    } catch {}
     for (const c of chunkManager.chunks.values()) chunkManager.remesh(c);
     scanTorches();
     scanLava();

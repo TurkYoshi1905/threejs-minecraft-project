@@ -194,13 +194,18 @@ export class MultiplayerManager {
     let roomCfg;
     if (hasSupabaseConfig()) {
       const sb = getSupabaseConfig();
-      const mod = await import('https://esm.sh/trystero/supabase');
+      let mod;
+      try {
+        mod = await import('../../vendor/trystero-supabase.js');
+      } catch {
+        mod = await import('https://cdn.jsdelivr.net/npm/trystero@0.21.0/supabase/+esm');
+      }
       joinRoom = mod.joinRoom;
       roomCfg = { appId: sb.url, supabaseKey: sb.anonKey };
     } else {
-      const mod = await import('https://esm.sh/trystero/nostr');
+      const mod = await import('https://cdn.jsdelivr.net/npm/trystero@0.21.0/nostr/+esm');
       joinRoom = mod.joinRoom;
-      roomCfg = { appId: 'threejs-minecraft-v20' };
+      roomCfg = { appId: 'threejs-minecraft-v21' };
     }
 
     this.room = joinRoom(roomCfg, this.roomId);
