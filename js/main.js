@@ -506,7 +506,7 @@ function currentPlayerHeight() {
 }
 function collides(px, py, pz, customH = null) {
   const h = customH ?? currentPlayerHeight();
-  const samples = h <= 0.7 ? [0.05, h * 0.5, h - 0.05] : [0.04, 0.45, 0.95, 1.40, h - 0.05];
+  const samples = h <= 0.7 ? [0.005, h * 0.5, h - 0.05] : [0.005, 0.45, 0.95, 1.40, h - 0.05];
   for (const dx of [-PW, PW]) for (const dz of [-PW, PW]) for (const dy of samples) {
     if (solidAt(px + dx, py + dy, pz + dz)) return true;
   }
@@ -587,9 +587,9 @@ function movePlayer(dt, allowInput = true) {
     }
   }
 
-  // Otomatik Basamak Çıkma (MC 1.21.1 STEP_HEIGHT = 0.6: halı/yarım basamak/merdiven yumuşak çıkış)
+  // Otomatik Basamak Çıkma (MC 1.21.1 STEP_HEIGHT = 0.6): YALNIZCA yerdeyken (onGround) çalışır; havada/zıplarken ASLA devreye girmez!
   let hitHorizWall = false;
-  const canStep = (player.onGround || (player.coyoteT > 0)) && !player.flying;
+  const canStep = player.onGround && player.vel.y <= 0 && !player.flying;
   const tryStepAxis = (nx, nz) => {
     if (!collides(nx, player.pos.y, nz)) {
       player.pos.x = nx; player.pos.z = nz;
@@ -767,7 +767,9 @@ function movePlayer(dt, allowInput = true) {
         const targetSwimUp = hitHorizWall ? 5.5 : 4.2;
         player.vel.y = Math.min(targetSwimUp, player.vel.y + 22 * dt);
       } else if (player.onGround) {
-        player.vel.y = 9 + statusEffects.levelOf('jump_boost') * 1.25;
+        // MC 1.21.1 standart zıplama yüksekliği (~1.27 blok: 1.0 blok ve 1.0625 halılı çit geçilir, 1.5 halısız çit ASLA aşılmaz!)
+        player.vel.y = 8.45 + statusEffects.levelOf('jump_boost') * 1.25;
+        player.coyoteT = 0;
         if (GAMEMODE === 'survival') addExhaustion(player.sprinting ? 0.8 : 0.25);
       }
     }
