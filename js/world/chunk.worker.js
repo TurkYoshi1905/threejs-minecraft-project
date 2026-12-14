@@ -52,11 +52,12 @@ self.onmessage = (e) => {
       if (yi >= WORLD_HEIGHT) return 0;
       const lx = wx - baseWX;
       const lz = wz - baseWZ;
-      if (lx === 16 && lz >= 0 && lz < 16) return nPx ? nPx[yi * 16 + lz] : 0;
-      if (lx === -1 && lz >= 0 && lz < 16) return nNx ? nNx[yi * 16 + lz] : 0;
-      if (lz === 16 && lx >= 0 && lx < 16) return nPz ? nPz[yi * 16 + lx] : 0;
-      if (lz === -1 && lx >= 0 && lx < 16) return nNz ? nNz[yi * 16 + lx] : 0;
-      return 0;
+      // Komşu chunk henüz yüklenmediyse -1 döndür (0/hava değil -> ufukta dikey su duvarı çizilmez!)
+      if (lx === 16 && lz >= 0 && lz < 16) return nPx ? nPx[yi * 16 + lz] : -1;
+      if (lx === -1 && lz >= 0 && lz < 16) return nNx ? nNx[yi * 16 + lz] : -1;
+      if (lz === 16 && lx >= 0 && lx < 16) return nPz ? nPz[yi * 16 + lx] : -1;
+      if (lz === -1 && lx >= 0 && lx < 16) return nNz ? nNz[yi * 16 + lx] : -1;
+      return -1;
     };
 
     const getTorch = torches ? (x, y, z) => torches[x + ',' + y + ',' + z] || 0 : null;

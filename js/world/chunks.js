@@ -148,16 +148,29 @@ export class ChunkManager {
   _registerChunk(cx, cz, blocks, fromSave) {
     const k = key(cx, cz);
     if (this.chunks.has(k)) return this.chunks.get(k);
-    const c = { cx, cz, blocks, dirty: false, meshOp: null, meshTr: null, meshEm: null, meshVersion: 1, hasMeshed: false };
+    const c = {
+      cx, cz, blocks, dirty: false,
+      meshOp: null, meshTr: null, meshEm: null,
+      meshVersion: 1, hasMeshed: false,
+      dispatchedNeighborMask: 0, // bit 0:+X, 1:-X, 2:+Z, 3:-Z
+    };
     this.chunks.set(k, c);
     this.meshQueue.add(k);
     try { this.onChunkLoaded?.(c); } catch {}
-    // Sadece daha önce mesh'lenmiş komşuların sınırını yenile (henüz mesh'lenmemiş olanlar zaten güncel komşuyu görecek)
-    for (const [nx, nz] of [[cx - 1, cz], [cx + 1, cz], [cx, cz - 1], [cx, cz + 1]]) {
-      const nc = this.chunks.get(key(nx, nz));
-      if (nc && nc.hasMeshed) {
+    // Yeni chunk geldiğinde ona temas eden (N/S/E/W) komşular bu yeni sınırı görmediyse TEK SEFERLİK yeniden mesh et!
+    // (In-flight veya upload kuyruğunda bekleyen komşular dâhil -> su/lav sınır duvarı asla kalmaz!)
+    const adj = [
+      [cx - 1, cz, 1], // (cx-1,cz)'nin +X komşusu biziz (bit 0)
+      [cx + 1, cz, 2], // (cx+1,cz)'nin -X komşusu biziz (bit 1)
+      [cx, cz - 1, 4], // (cx,cz-1)'nin +Z komşusu biziz (bit 2)
+      [cx, cz + 1, 8], // (cx,cz+1)'nin -Z komşusu biziz (bit 3)
+    ];
+    for (const [nx, nz, bit] of adj) {
+      const nk = key(nx, nz);
+      const nc = this.chunks.get(nk);
+      if (nc && (nc.hasMeshed || this.meshInFlight.has(nk) || !this.meshQueue.has(nk)) && !(nc.dispatchedNeighborMask & bit)) {
         nc.meshVersion++;
-        this.meshQueue.add(key(nx, nz));
+        this.meshQueue.add(nk);
       }
     }
     return c;
@@ -289,10 +302,15 @@ export class ChunkManager {
     }
     this.meshInFlight.add(k);
     const { cx, cz, blocks } = c;
-    const nPx = extractEdgeSlice(this.chunks.get(key(cx + 1, cz))?.blocks, 'nx');
-    const nNx = extractEdgeSlice(this.chunks.get(key(cx - 1, cz))?.blocks, 'px');
-    const nPz = extractEdgeSlice(this.chunks.get(key(cx, cz + 1))?.blocks, 'nz');
-    const nNz = extractEdgeSlice(this.chunks.get(key(cx, cz - 1))?.blocks, 'pz');
+    const cPx = this.chunks.get(key(cx + 1, cz));
+    const cNx = this.chunks.get(key(cx - 1, cz));
+    const cPz = this.chunks.get(key(cx, cz + 1));
+    const cNz = this.chunks.get(key(cx, cz - 1));
+    c.dispatchedNeighborMask = (cPx ? 1 : 0) | (cNx ? 2 : 0) | (cPz ? 4 : 0) | (cNz ? 8 : 0);
+    const nPx = extractEdgeSlice(cPx?.blocks, 'nx');
+    const nNx = extractEdgeSlice(cNx?.blocks, 'px');
+    const nPz = extractEdgeSlice(cPz?.blocks, 'nz');
+    const nNz = extractEdgeSlice(cNz?.blocks, 'pz');
 
     // Bu chunk içindeki özel blokların (meşale, fırın, kapı, sandık, merdiven, yatak, duvar merdiveni, çit kapısı, yönlü kabak) durumunu topla
     let torches = null, furnaces = null, doors = null, chests = null, stairs = null, beds = null, ladders = null, gates = null;
@@ -387,6 +405,12 @@ export class ChunkManager {
         if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); }
         if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); }
         try { this.onChunkUnloaded?.(c); } catch {}
+        // Kaldırılan chunk'ın hayatta kalan komşularındaki komşu bitini temizle (geri gelince yeniden mesh edilebilsin)
+        const uAdj = [[c.cx - 1, c.cz, 1], [c.cx + 1, c.cz, 2], [c.cx, c.cz - 1, 4], [c.cx, c.cz + 1, 8]];
+        for (const [nx, nz, bit] of uAdj) {
+          const nc = this.chunks.get(key(nx, nz));
+          if (nc) nc.dispatchedNeighborMask &= ~bit;
+        }
         this.chunks.delete(k);
         this.meshQueue.delete(k);
         this.urgentMeshQueue.delete(k);
@@ -472,8 +496,17 @@ export class ChunkManager {
   }
 
   remesh(c) {
+    const { cx, cz } = c;
+    c.dispatchedNeighborMask =
+      (this.chunks.has(key(cx + 1, cz)) ? 1 : 0) |
+      (this.chunks.has(key(cx - 1, cz)) ? 2 : 0) |
+      (this.chunks.has(key(cx, cz + 1)) ? 4 : 0) |
+      (this.chunks.has(key(cx, cz - 1)) ? 8 : 0);
     const { op, tr, em } = buildChunkGeometry(
-      c.blocks, c.cx, c.cz, (x, y, z) => this.getBlock(x, y, z),
+      c.blocks, cx, cz, (x, y, z) => {
+        const v = this.getBlockOrUnknown(x, y, z);
+        return v === null ? -1 : v;
+      },
       this.atlas.uvMap, MIN_Y, WORLD_HEIGHT,
       this.torchFacing || null,
       this.furnaceFacing || null,

@@ -435,7 +435,7 @@ function addFluid(bucket, wx, y, wz, id, fType, getAt, rect, tint, light) {
       [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1],
       [0, -1, 0], fullUV, tint[0] * c, tint[1] * c, tint[2] * c);
   }
-  // 4 yan yüz: komşu opak veya aynı sıvı türüyse GİZLE (iç duvar yok!)
+  // 4 yan yüz: komşu opak, aynı sıvı türü veya henüz yüklenmemiş chunk (-1) ise GİZLE (iç dikey duvar yok!)
   const sides = [
     { ox: 1, oz: 0,  n: [1, 0, 0],  shade: 0.8, p: [[x1,y,z1],[x1,y,z0],[x1,y+h10,z0],[x1,y+h11,z1]] },
     { ox: -1, oz: 0, n: [-1, 0, 0], shade: 0.8, p: [[x0,y,z0],[x0,y,z1],[x0,y+h01,z1],[x0,y+h00,z0]] },
@@ -444,7 +444,7 @@ function addFluid(bucket, wx, y, wz, id, fType, getAt, rect, tint, light) {
   ];
   for (const s of sides) {
     const nid = getAt(s.ox, 0, s.oz);
-    if (isOpaqueFast(nid) || fluidTypeFast(nid) === fType) continue;
+    if (nid < 0 || isOpaqueFast(nid) || fluidTypeFast(nid) === fType) continue;
     const c = s.shade * fl;
     pushQuad(bucket, s.p[0], s.p[1], s.p[2], s.p[3], s.n, fullUV, tint[0] * c, tint[1] * c, tint[2] * c);
   }
@@ -839,6 +839,7 @@ export function buildChunkGeometry(
           else if (nx2 >= 0 && nx2 < 16 && nz2 >= 0 && nz2 < 16) nid = blocks[(ny2 - MIN_Y) * 256 + nz2 * 16 + nx2];
           else nid = getBlockGlobal(baseWX + nx2, ny2, baseWZ + nz2);
 
+          if (nid < 0) continue; // Yüklenmemiş komşu chunk sınırında iç/ufuk duvarı çizme
           if (isOpaqueFast(nid)) continue;
           // Cam-cam ve su-su iç yüzü gizlenir; yaprak-yaprak (cutout) MC Fancy gibi çizilir!
           if (nid === id && isSaydam && !isCutout) continue;
