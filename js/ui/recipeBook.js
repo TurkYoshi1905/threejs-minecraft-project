@@ -42,7 +42,7 @@ function buildRecipeGroups(maxGridSize) {
   // Kırmızı yatak için beyaz yün + tüm tahtalar varyantlarını da ekle
   const extraBedVariants = [];
   if (maxGridSize >= 3) {
-    for (const w of [28, 42]) {
+    for (const w of WOOL_IDS) {
       for (const pl of PLANK_IDS) {
         extraBedVariants.push({ out: { id: 190, count: 1 }, p: [[w, w, w], [pl, pl, pl]] });
       }

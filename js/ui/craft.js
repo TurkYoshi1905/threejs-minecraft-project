@@ -3,114 +3,122 @@ import { ITEMS } from '../world/items.js';
 import { nameOf } from '../core/names.js';
 import { t } from '../core/i18n.js';
 
-// Tarifler (şekilli, kırpılarak eşleşir). Çıktı blok veya eşya olabilir.
-// ID <100 blok, >=100 eşya. MC basitleştirmesi.
-// p: satırlar, 0 = boş.
+// Tarifler (MC 1.21.1 standartları — şekilli, kırpılarak eşleşir).
+// KURAL: Sadece gerçek kütükler (5, 65, 68, 178) kendi tahtasına dönüşür; işlenmiş bloklar asla geri tahtaya dönüşmez!
+// ID'ler blok ve eşya arasında çakışmaz. p: satırlar, 0 = boş.
+const ALL_PLANKS = [7, 66, 69, 179];
+const WOOD_SLABS = [182, 162, 163, 164];
+const PLANK_SLAB_PAIRS = [[7, 182], [66, 162], [69, 163], [179, 164]];
+
 export const RECIPES = [
-  { out: { id: 7, count: 4 }, p: [[5]] },                    // meşe kütüğü -> 4 meşe tahtası
-  { out: { id: 66, count: 4 }, p: [[65]] },                  // huş kütüğü -> 4 huş tahtası
-  { out: { id: 69, count: 4 }, p: [[68]] },                  // ladin kütüğü -> 4 ladin tahtası
-  { out: { id: 100, count: 4 }, p: [[7], [7]] },             // 2 meşe tahtası dikey -> 4 çubuk
-  { out: { id: 100, count: 4 }, p: [[66], [66]] },           // 2 huş tahtası dikey -> 4 çubuk
-  { out: { id: 100, count: 4 }, p: [[69], [69]] },           // 2 ladin tahtası dikey -> 4 çubuk
-  { out: { id: 20, count: 1 }, p: [[7, 7], [7, 7]] },        // 4 meşe tahtası -> masa
-  { out: { id: 20, count: 1 }, p: [[66, 66], [66, 66]] },    // 4 huş tahtası -> masa
-  { out: { id: 20, count: 1 }, p: [[69, 69], [69, 69]] },    // 4 ladin tahtası -> masa
-  { out: { id: 20, count: 1 }, p: [[7, 66], [69, 7]] },      // karışık tahta -> masa (MC uyumu)
-  { out: { id: 7, count: 1 }, p: [[20]] },                   // masa geri dönüşüm -> 1 tahta
-  { out: { id: 21, count: 4 }, p: [[101], [100]] },          // kömür üstte + çubuk altta -> 4 meşale (MC)
-  { out: { id: 21, count: 4 }, p: [[138], [100]] },          // odun kömürü üstte + çubuk altta -> 4 meşale (MC)
-  { out: { id: 21, count: 4 }, p: [[11]] },                  // eski kolay tarif korunur (kömür cevheri -> meşale)
-  // --- Göğüs (MC 1.21.1): 8 tahta halka, ortası boş — herhangi tahta türü ---
-  { out: { id: 27, count: 1 }, p: [[7, 7, 7], [7, 0, 7], [7, 7, 7]] },
-  { out: { id: 27, count: 1 }, p: [[66, 66, 66], [66, 0, 66], [66, 66, 66]] },
-  { out: { id: 27, count: 1 }, p: [[69, 69, 69], [69, 0, 69], [69, 69, 69]] },
-  { out: { id: 110, count: 1 }, p: [[7, 7, 7], [0, 100, 0], [0, 100, 0]] },   // meşe kazma
-  { out: { id: 110, count: 1 }, p: [[66, 66, 66], [0, 100, 0], [0, 100, 0]] }, // huş kazma
-  { out: { id: 110, count: 1 }, p: [[69, 69, 69], [0, 100, 0], [0, 100, 0]] }, // ladin kazma
-  { out: { id: 111, count: 1 }, p: [[4, 4, 4], [0, 100, 0], [0, 100, 0]] },   // taş kazma
-  { out: { id: 112, count: 1 }, p: [[102, 102, 102], [0, 100, 0], [0, 100, 0]] }, // demir kazma
-  { out: { id: 113, count: 1 }, p: [[103, 103, 103], [0, 100, 0], [0, 100, 0]] }, // altın kazma
-  { out: { id: 114, count: 1 }, p: [[104, 104, 104], [0, 100, 0], [0, 100, 0]] }, // elmas kazma
-  { out: { id: 115, count: 1 }, p: [[7], [100], [100]] },       // meşe kürek
-  { out: { id: 115, count: 1 }, p: [[66], [100], [100]] },      // huş kürek
-  { out: { id: 115, count: 1 }, p: [[69], [100], [100]] },      // ladin kürek
+  // ============ KÜTÜK -> TAHTA (Yalnızca 4 gerçek kütük, her biri kendi tahtasına: 1 -> 4) ============
+  { out: { id: 7, count: 4 }, p: [[5]] },       // meşe kütüğü -> 4 meşe tahtası
+  { out: { id: 66, count: 4 }, p: [[65]] },     // huş kütüğü -> 4 huş tahtası
+  { out: { id: 69, count: 4 }, p: [[68]] },     // ladin kütüğü -> 4 ladin tahtası
+  { out: { id: 179, count: 4 }, p: [[178]] },   // koyu meşe kütüğü -> 4 koyu meşe tahtası
+
+  // ============ ÇUBUK (2 Tahta dikey -> 4 Çubuk, 4 tahta türünün tamamı) ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 100, count: 4 }, p: [[pl], [pl]] })),
+
+  // ============ ÇALIŞMA MASASI (4 Tahta 2x2 -> 1 Çalışma Masası, 4 tahta türü) ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 20, count: 1 }, p: [[pl, pl], [pl, pl]] })),
+
+  // ============ MEŞALE (Kömür veya Odun Kömürü üstte + Çubuk altta -> 4 Meşale) ============
+  { out: { id: 21, count: 4 }, p: [[101], [100]] },
+  { out: { id: 21, count: 4 }, p: [[138], [100]] },
+
+  // ============ SANDIK (8 Tahta halka -> 1 Sandık, 4 tahta türü) ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 27, count: 1 }, p: [[pl, pl, pl], [pl, 0, pl], [pl, pl, pl]] })),
+
+  // ============ FIÇI (Barrel, MC 1.21.1: 6 Tahta + 2 Ahşap Basamak -> 1 Fıçı) ============
+  ...PLANK_SLAB_PAIRS.map(([pl, sb]) => ({ out: { id: 217, count: 1 }, p: [[pl, sb, pl], [pl, 0, pl], [pl, sb, pl]] })),
+
+  // ============ KAZMALAR (Tahta: 4 ahşap türü + Taş/Demir/Altın/Elmas) ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 110, count: 1 }, p: [[pl, pl, pl], [0, 100, 0], [0, 100, 0]] })),
+  { out: { id: 111, count: 1 }, p: [[4, 4, 4], [0, 100, 0], [0, 100, 0]] },         // taş kazma
+  { out: { id: 112, count: 1 }, p: [[102, 102, 102], [0, 100, 0], [0, 100, 0]] },   // demir kazma
+  { out: { id: 113, count: 1 }, p: [[103, 103, 103], [0, 100, 0], [0, 100, 0]] },   // altın kazma
+  { out: { id: 114, count: 1 }, p: [[104, 104, 104], [0, 100, 0], [0, 100, 0]] },   // elmas kazma
+
+  // ============ KÜREKLER ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 115, count: 1 }, p: [[pl], [100], [100]] })),
   { out: { id: 116, count: 1 }, p: [[4], [100], [100]] },       // taş kürek
   { out: { id: 117, count: 1 }, p: [[102], [100], [100]] },     // demir kürek
   { out: { id: 118, count: 1 }, p: [[103], [100], [100]] },     // altın kürek
   { out: { id: 119, count: 1 }, p: [[104], [100], [100]] },     // elmas kürek
-  { out: { id: 120, count: 1 }, p: [[7, 7], [7, 100], [0, 100]] },       // meşe balta
-  { out: { id: 120, count: 1 }, p: [[66, 66], [66, 100], [0, 100]] },    // huş balta
-  { out: { id: 120, count: 1 }, p: [[69, 69], [69, 100], [0, 100]] },    // ladin balta
-  { out: { id: 121, count: 1 }, p: [[4, 4], [4, 100], [0, 100]] },       // taş balta
-  { out: { id: 122, count: 1 }, p: [[102, 102], [102, 100], [0, 100]] }, // demir balta
-  { out: { id: 123, count: 1 }, p: [[103, 103], [103, 100], [0, 100]] }, // altın balta
-  { out: { id: 124, count: 1 }, p: [[104, 104], [104, 100], [0, 100]] }, // elmas balta
-  { out: { id: 125, count: 1 }, p: [[7], [7], [100]] },         // meşe kılıç
-  { out: { id: 125, count: 1 }, p: [[66], [66], [100]] },       // huş kılıç
-  { out: { id: 125, count: 1 }, p: [[69], [69], [100]] },       // ladin kılıç
+
+  // ============ BALTALAR (Sol & Sağ aynalanmış her iki MC yönü destekli!) ============
+  ...ALL_PLANKS.flatMap((pl) => [
+    { out: { id: 120, count: 1 }, p: [[pl, pl], [pl, 100], [0, 100]] },
+    { out: { id: 120, count: 1 }, p: [[pl, pl], [100, pl], [100, 0]] },
+  ]),
+  ...[[4, 121], [102, 122], [103, 123], [104, 124]].flatMap(([m, outId]) => [
+    { out: { id: outId, count: 1 }, p: [[m, m], [m, 100], [0, 100]] },
+    { out: { id: outId, count: 1 }, p: [[m, m], [100, m], [100, 0]] },
+  ]),
+
+  // ============ KILIÇLAR ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 125, count: 1 }, p: [[pl], [pl], [100]] })),
   { out: { id: 126, count: 1 }, p: [[4], [4], [100]] },         // taş kılıç
   { out: { id: 127, count: 1 }, p: [[102], [102], [100]] },     // demir kılıç
   { out: { id: 128, count: 1 }, p: [[103], [103], [100]] },     // altın kılıç
   { out: { id: 129, count: 1 }, p: [[104], [104], [100]] },     // elmas kılıç
-  { out: { id: 22, count: 1 }, p: [[4, 4, 4], [4, 0, 4], [4, 4, 4]] }, // 8 kırma taş -> fırın
-  { out: { id: 25, count: 3 }, p: [[7, 7], [7, 7], [7, 7]] }, // 6 meşe tahtası -> 3 kapı (MC)
-  { out: { id: 25, count: 3 }, p: [[66, 66], [66, 66], [66, 66]] }, // 6 huş tahtası -> 3 kapı (MC)
-  { out: { id: 25, count: 3 }, p: [[69, 69], [69, 69], [69, 69]] }, // 6 ladin tahtası -> 3 kapı (MC)
-  // ============ DUVAR MERDİVENİ (Ladder, MC 1.21.1): 7 Çubuk H-deseni -> 3 Merdiven ============
+
+  // ============ FIRIN & KAPI & TAŞ TUĞLA & KAR BLOĞU ============
+  { out: { id: 22, count: 1 }, p: [[4, 4, 4], [4, 0, 4], [4, 4, 4]] }, // 8 kırık taş -> fırın
+  { out: { id: 62, count: 4 }, p: [[3, 3], [3, 3]] },                  // 4 taş -> 4 taş tuğla (MC 1.21.1)
+  { out: { id: 19, count: 1 }, p: [[302, 302], [302, 302]] },          // 4 kartopu -> 1 kar bloğu (MC 1.21.1)
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 25, count: 3 }, p: [[pl, pl], [pl, pl], [pl, pl]] })),
+
+  // ============ MERDİVEN (Ladder, MC 1.21.1: 7 Çubuk H-deseni -> 3 Merdiven) ============
   { out: { id: 197, count: 3 }, p: [[100, 0, 100], [100, 100, 100], [100, 0, 100]] },
-  // ============ ÇİTLER (4 Tahta + 2 Çubuk -> 3 Çit) & ÇİT KAPILARI (4 Çubuk + 2 Tahta -> 1 Kapı) ============
+
+  // ============ ÇİTLER (4 Aynı Tahta + 2 Çubuk -> 3 Çit) & ÇİT KAPILARI (4 Çubuk + 2 Aynı Tahta -> 1 Kapı) ============
   ...[[7, 143, 147], [66, 144, 148], [69, 145, 149], [179, 146, 169]].flatMap(([pl, fId, gId]) => [
     { out: { id: fId, count: 3 }, p: [[pl, 100, pl], [pl, 100, pl]] },
     { out: { id: gId, count: 1 }, p: [[100, pl, 100], [100, pl, 100]] },
   ]),
+
   // ============ 16 RENK HALI (2 Aynı Renk Yün -> 3 Halı) ============
   ...[241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 219].map((cId, i) => ({
     out: { id: cId, count: 3 }, p: [[28 + i, 28 + i]],
   })),
+
   // ============ BALKABAĞI FENERİ & FENER & DEMİR PARMAKLIK ============
   { out: { id: 214, count: 1 }, p: [[199], [21]] },
   { out: { id: 215, count: 1 }, p: [[102], [21]] },
   { out: { id: 108, count: 16 }, p: [[102, 102, 102], [102, 102, 102]] },
-  // ============ KOVA (MC 1.21.1) ============
-  { out: { id: 139, count: 1 }, p: [[102, 0, 102], [0, 102, 0]] },  // demir külçesi V -> kova
-  // Kova için 3 ayrı iron ingot da V üstünde M V V — opsiyonel 2. tarif:
-  // Demir azsa da geçim, bu 3 demir recipe'sidir MC'de koyun 3 ingot koyun 3 külçe.
-  // ============ ZIRH (MC 1.21.1) ============
-  // Miğfer: XXX / X.X (XXX üst sıra, iki yan orta)
-  { out: { id: 150, count: 1 }, p: [[102, 102, 102], [102, 0, 102]] },   // demir miğfer
-  { out: { id: 154, count: 1 }, p: [[103, 103, 103], [103, 0, 103]] },   // altın miğfer
-  { out: { id: 158, count: 1 }, p: [[104, 104, 104], [104, 0, 104]] },   // elmas miğfer
-  // Gömlek: X.X / XXX / XXX ("kapşon")
-  { out: { id: 151, count: 1 }, p: [[102, 0, 102], [102, 102, 102], [102, 102, 102]] }, // demir gömlek
-  { out: { id: 155, count: 1 }, p: [[103, 0, 103], [103, 103, 103], [103, 103, 103]] }, // altın gömlek
-  { out: { id: 159, count: 1 }, p: [[104, 0, 104], [104, 104, 104], [104, 104, 104]] }, // elmas gömlek
-  // Bacak: XXX / X.X / X.X (bacak bacak)
-  { out: { id: 152, count: 1 }, p: [[102, 102, 102], [102, 0, 102], [102, 0, 102]] },   // demir bacak
-  { out: { id: 156, count: 1 }, p: [[103, 103, 103], [103, 0, 103], [103, 0, 103]] },   // altın bacak
-  { out: { id: 160, count: 1 }, p: [[104, 104, 104], [104, 0, 104], [104, 0, 104]] },   // elmas bacak
-  // Bot: X.X / X.X
-  { out: { id: 153, count: 1 }, p: [[102, 0, 102], [102, 0, 102]] },      // demir bot
-  { out: { id: 157, count: 1 }, p: [[103, 0, 103], [103, 0, 103]] },      // altın bot
-  { out: { id: 161, count: 1 }, p: [[104, 0, 104], [104, 0, 104]] },      // elmas bot
-  // Çakmak ve Çelik (MC 1.21.1): demir + çakmak, 2x2 diyagonal her yönde
+
+  // ============ KOVA (MC 1.21.1: 3 Demir Külçesi V-deseni) ============
+  { out: { id: 139, count: 1 }, p: [[102, 0, 102], [0, 102, 0]] },
+
+  // ============ ZIRH (MC 1.21.1: Demir, Altın, Elmas) ============
+  { out: { id: 150, count: 1 }, p: [[102, 102, 102], [102, 0, 102]] },
+  { out: { id: 154, count: 1 }, p: [[103, 103, 103], [103, 0, 103]] },
+  { out: { id: 158, count: 1 }, p: [[104, 104, 104], [104, 0, 104]] },
+  { out: { id: 151, count: 1 }, p: [[102, 0, 102], [102, 102, 102], [102, 102, 102]] },
+  { out: { id: 155, count: 1 }, p: [[103, 0, 103], [103, 103, 103], [103, 103, 103]] },
+  { out: { id: 159, count: 1 }, p: [[104, 0, 104], [104, 104, 104], [104, 104, 104]] },
+  { out: { id: 152, count: 1 }, p: [[102, 102, 102], [102, 0, 102], [102, 0, 102]] },
+  { out: { id: 156, count: 1 }, p: [[103, 103, 103], [103, 0, 103], [103, 0, 103]] },
+  { out: { id: 160, count: 1 }, p: [[104, 104, 104], [104, 0, 104], [104, 0, 104]] },
+  { out: { id: 153, count: 1 }, p: [[102, 0, 102], [102, 0, 102]] },
+  { out: { id: 157, count: 1 }, p: [[103, 0, 103], [103, 0, 103]] },
+  { out: { id: 161, count: 1 }, p: [[104, 0, 104], [104, 0, 104]] },
+
+  // ============ ÇAKMAKTAŞI VE ÇELİK & TNT & MAKAS ============
   { out: { id: 131, count: 1 }, p: [[102, 0], [0, 130]] },
   { out: { id: 131, count: 1 }, p: [[0, 102], [130, 0]] },
   { out: { id: 131, count: 1 }, p: [[130, 0], [0, 102]] },
   { out: { id: 131, count: 1 }, p: [[0, 130], [102, 0]] },
-  // TNT (MC 1.21.1): 5 barut + 4 kum (haç deseni)
   { out: { id: 64, count: 1 }, p: [[132, 8, 132], [8, 132, 8], [132, 8, 132]] },
-  // ============ MAKAS (Shears, MC 1.21.1): 2 Demir Külçesi çapraz ============
   { out: { id: 142, count: 1 }, p: [[0, 102], [102, 0]] },
   { out: { id: 142, count: 1 }, p: [[102, 0], [0, 102]] },
-  // ============ KIRMIZI YATAK (Red Bed, MC 1.21.1): 3 Kırmızı Yün + 3 Tahta ============
-  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [7, 7, 7]] },
-  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [66, 66, 66]] },
-  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [69, 69, 69]] },
-  { out: { id: 190, count: 1 }, p: [[42, 42, 42], [179, 179, 179]] },
-  // Koyu Meşe Tahtası (1 kütük -> 4 tahta)
-  { out: { id: 179, count: 4 }, p: [[178]] },
-  // ============ YARIM BASAMAKLAR (Slabs: 3 blok -> 6 basamak) ============
+
+  // ============ KIRMIZI YATAK (3 Yün + 3 Tahta) ============
+  ...ALL_PLANKS.map((pl) => ({ out: { id: 190, count: 1 }, p: [[42, 42, 42], [pl, pl, pl]] })),
+
+  // ============ YARIM BASAMAKLAR (3 aynı blok -> 6 basamak) ============
   { out: { id: 182, count: 6 }, p: [[7, 7, 7]] },
   { out: { id: 162, count: 6 }, p: [[66, 66, 66]] },
   { out: { id: 163, count: 6 }, p: [[69, 69, 69]] },
@@ -121,7 +129,8 @@ export const RECIPES = [
   { out: { id: 185, count: 6 }, p: [[14, 14, 14]] },
   { out: { id: 166, count: 6 }, p: [[175, 175, 175]] },
   { out: { id: 167, count: 6 }, p: [[170, 170, 170]] },
-  // ============ MERDİVENLER (Stairs: 6 blok L-desen -> 4 merdiven) ============
+
+  // ============ BLOK MERDİVENLER (6 aynı blok L-desen -> 4 merdiven) ============
   ...[
     [7, 186], [66, 192], [69, 193], [179, 194],
     [4, 187], [62, 188], [14, 189], [175, 195], [170, 196],
@@ -167,21 +176,49 @@ function normalize(grid, size) {
 }
 
 const WOOL_IDS = new Set([28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]);
-const PLANK_IDS = new Set([7, 66, 69, 179]);
+const PLANK_IDS = new Set(ALL_PLANKS);
+const WOOD_SLAB_IDS = new Set(WOOD_SLABS);
+
+// Karışık #minecraft:planks (yalnızca 4 gerçek tahta ID'si!) kabul eden MC 1.21.1 genel tarifler
+function matchMixedPlankRecipe(n) {
+  const h = n.length, w = n[0].length;
+  const isP = (id) => PLANK_IDS.has(id);
+  // 2 dikey karışık tahta -> 4 Çubuk
+  if (h === 2 && w === 1 && isP(n[0][0]) && isP(n[1][0])) return { id: 100, count: 4 };
+  // 2x2 karışık tahta -> 1 Çalışma Masası
+  if (h === 2 && w === 2 && n.every((row) => row.every(isP))) return { id: 20, count: 1 };
+  // 3x3 halka karışık tahta -> 1 Sandık
+  if (h === 3 && w === 3 && n[1][1] === 0 &&
+      isP(n[0][0]) && isP(n[0][1]) && isP(n[0][2]) &&
+      isP(n[1][0]) && isP(n[1][2]) &&
+      isP(n[2][0]) && isP(n[2][1]) && isP(n[2][2])) return { id: 27, count: 1 };
+  // 3x3 Fıçı: yan sütunlar karışık tahta, üst-orta & alt-orta ahşap basamak, orta boş
+  if (h === 3 && w === 3 && n[1][1] === 0 &&
+      isP(n[0][0]) && WOOD_SLAB_IDS.has(n[0][1]) && isP(n[0][2]) &&
+      isP(n[1][0]) && isP(n[1][2]) &&
+      isP(n[2][0]) && WOOD_SLAB_IDS.has(n[2][1]) && isP(n[2][2])) return { id: 217, count: 1 };
+  // Karışık tahta aletler (Kazma / Kürek / Balta / Kılıç)
+  if (h === 3 && w === 3 && isP(n[0][0]) && isP(n[0][1]) && isP(n[0][2]) &&
+      n[1][0] === 0 && n[1][1] === 100 && n[1][2] === 0 &&
+      n[2][0] === 0 && n[2][1] === 100 && n[2][2] === 0) return { id: 110, count: 1 };
+  if (h === 3 && w === 1 && isP(n[0][0]) && n[1][0] === 100 && n[2][0] === 100) return { id: 115, count: 1 };
+  if (h === 3 && w === 1 && isP(n[0][0]) && isP(n[1][0]) && n[2][0] === 100) return { id: 125, count: 1 };
+  if (h === 3 && w === 2 && isP(n[0][0]) && isP(n[0][1]) &&
+      ((isP(n[1][0]) && n[1][1] === 100 && n[2][0] === 0 && n[2][1] === 100) ||
+       (n[1][0] === 100 && isP(n[1][1]) && n[2][0] === 100 && n[2][1] === 0))) return { id: 120, count: 1 };
+  // Kırmızı Yatak: üst sıra 3 yün + alt sıra 3 karışık tahta
+  if (h === 2 && w === 3 && n[0].every((id) => WOOL_IDS.has(id)) && n[1].every(isP)) return { id: 190, count: 1 };
+  return null;
+}
 
 export function matchRecipe(grid, size) {
   const n = normalize(grid, size);
   if (!n) return null;
-  // Kırmızı Yatak (MC 1.21.1): 3x3'te üst sıra herhangi 3 Yün (beyaz/kırmızı/renkli) + alt sıra herhangi 3 Tahta
-  if (n.length === 2 && n[0].length === 3 && n[1].length === 3 &&
-      n[0].every((id) => WOOL_IDS.has(id)) && n[1].every((id) => PLANK_IDS.has(id))) {
-    return { id: 190, count: 1 };
-  }
   const key = JSON.stringify(n);
   for (const r of RECIPES) {
     if (JSON.stringify(r.p) === key) return r.out;
   }
-  return null;
+  return matchMixedPlankRecipe(n);
 }
 
 // Izgara paneli (2x2 envanter içi veya 3x3 masa).

@@ -182,13 +182,59 @@ const tntSim = new TNTSim();
 const BUCKET_BLOCK_ID = 99; // kova bloğu (boş kova yere yerleştirilebilir, MC)
 const flashLights = []; // patlama flaş ışıkları (kısa ömürlü, fade-out)
 
-// Yaprak çürüme (leaf decay): odun kırıldığında yakındaki yapraklar işaretlenir,
-// oyuncu uzaklaştığında zamanla kendi kendine kırılır (MC mantığı).
-const decayingLeaves = new Map(); // "x,y,z" -> timestamp (ms)
-const LEAF_DECAY_RADIUS = 4;
-const LEAF_DECAY_DELAY_MS = 3000; // odun kırıldıktan sonra bekleme
-const LEAF_DECAY_CHANCE = 0.15; // her saniyede %15 şans
+// ===== MC 1.21.1 OTOMATİK YAPRAK ÇÜRÜMESİ (BFS Mesafe <= 6 + Persistent Oyuncu Yaprakları) =====
+const LOG_IDS = new Set([5, 65, 68, 178]);    // Meşe, Huş, Ladin, Koyu Meşe Kütükleri
+const LEAF_IDS = new Set([6, 67, 70]);        // Meşe, Huş, Ladin Yaprakları
+const persistentLeaves = new Set();           // Oyuncunun kendi koyduğu yapraklar ("x,y,z") -> asla çürümez!
+const decayingLeaves = new Map();             // "x,y,z" -> çürüme zaman damgası (ms)
+const LEAF_DECAY_MAX_DIST = 6;                // MC 1.21.1: kütüğe bağlılık BFS mesafesi (<= 6 blok)
 let lastLeafDecayCheck = 0;
+
+// Sınırlı 3D BFS: bir yapraktan komşu yapraklar üzerinden <= 6 blok içinde herhangi bir kütük (Log) var mı?
+function hasNearbyLog(sx, sy, sz, maxDist = LEAF_DECAY_MAX_DIST) {
+  if (!chunkManager) return true;
+  const visited = new Set([tkey(sx, sy, sz)]);
+  const q = [[sx, sy, sz, 0]];
+  let head = 0;
+  const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  while (head < q.length && visited.size < 256) {
+    const [x, y, z, d] = q[head++];
+    for (let i = 0; i < 6; i++) {
+      const nx = x + DIRS6[i][0], ny = y + DIRS6[i][1], nz = z + DIRS6[i][2];
+      const bid = chunkManager.getBlock(nx, ny, nz);
+      if (LOG_IDS.has(bid)) return true; // Doğal odun bağlantısı bulundu -> çürümez!
+      if (d + 1 < maxDist && LEAF_IDS.has(bid)) {
+        const nk = tkey(nx, ny, nz);
+        if (!visited.has(nk)) {
+          visited.add(nk);
+          q.push([nx, ny, nz, d + 1]);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// Odun veya yaprak kırıldığında çevredeki doğal yaprakları hafif rastgele gecikmelerle çürüme kuyruğuna ekle
+function scheduleLeafDecayAround(cx, cy, cz, radius = 5) {
+  if (!chunkManager) return;
+  if (mpMgr?.active && !mpMgr.isHost) return; // Çok oyunculuda sadece Host simüle eder ve tüm oyunculara yayınlar
+  const now = Date.now();
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > radius + 2) continue;
+        const bx = cx + dx, by = cy + dy, bz = cz + dz;
+        const bid = chunkManager.getBlock(bx, by, bz);
+        if (!LEAF_IDS.has(bid)) continue;
+        const k = tkey(bx, by, bz);
+        if (persistentLeaves.has(k) || decayingLeaves.has(k)) continue;
+        // Doğal, yavaş rastgele gecikme (1.0 - 5.5 sn) — yapraklar tek tek organik çürür!
+        decayingLeaves.set(k, now + 1000 + Math.random() * 4500);
+      }
+    }
+  }
+}
 
 // Meşale ışık takibi: koyulan/kırılan meşaleler + sarı ışık havuzu
 const torchMap = new Map(); // "x,y,z" -> facing (0 yerde, 1..4 duvarda)
@@ -1402,6 +1448,7 @@ async function saveAll() {
       dirBlocks: (() => { try { const o = {}; for (const [k, f] of dirBlockMap) o[k] = f; return o; } catch { return null; } })(),
       stairs: (() => { try { const o = {}; for (const [k, f] of stairMap) o[k] = f; return o; } catch { return null; } })(),
       beds: (() => { try { const o = {}; for (const [k, f] of bedMap) o[k] = f; return o; } catch { return null; } })(),
+      persistentLeaves: (() => { try { return [...persistentLeaves].slice(0, 4000); } catch { return []; } })(),
       chests: chestMgr ? chestMgr.serialize() : null,
       tnt: (() => { try { return tntSim.serialize(); } catch { return null; } })(),
     });
@@ -2694,20 +2741,14 @@ function breakInstant(hit) {
   if (GAMEMODE === 'survival') addExhaustion(0.05);
   // Sandık yıkımı (içerik saçılımı + partneri tek'e döndürme + kayıt temizleme) artık
   // handleBlockEdit -> syncChest -> destroyChestBlock hattında, her yıkım yolunda çalışır.
-  // Odun kırıldığında yakındaki yaprakları çürüme listesine al (leaf decay)
-  if (realId === 5 || realId === 65 || realId === 68) {
-    const now = Date.now();
-    for (let dx = -LEAF_DECAY_RADIUS; dx <= LEAF_DECAY_RADIUS; dx++) {
-      for (let dy = -LEAF_DECAY_RADIUS; dy <= LEAF_DECAY_RADIUS; dy++) {
-        for (let dz = -LEAF_DECAY_RADIUS; dz <= LEAF_DECAY_RADIUS; dz++) {
-          const bx = hit.x + dx, by = hit.y + dy, bz = hit.z + dz;
-          const bid = chunkManager.getBlock(bx, by, bz);
-          if (bid === 6 || bid === 67 || bid === 70) { // yaprak (meşe/huş/ladin)
-            decayingLeaves.set(bx + ',' + by + ',' + bz, now + LEAF_DECAY_DELAY_MS);
-          }
-        }
-      }
-    }
+  // Odun (Log) veya Yaprak (Leaf) kırıldığında yakındaki doğal yaprakları BFS çürüme kuyruğuna al (MC 1.21.1)
+  if (LEAF_IDS.has(realId)) {
+    const lk = tkey(hit.x, hit.y, hit.z);
+    persistentLeaves.delete(lk);
+    decayingLeaves.delete(lk);
+    scheduleLeafDecayAround(hit.x, hit.y, hit.z, 2);
+  } else if (LOG_IDS.has(realId)) {
+    scheduleLeafDecayAround(hit.x, hit.y, hit.z, 5);
   }
   effects?.burst(hit.x, hit.y, hit.z, realId);
   if (GAMEMODE === 'survival' && realId !== 16 && BLOCKS[realId] && !BLOCKS[realId].secilemez) {
@@ -3013,6 +3054,12 @@ function tryPlaceFromCross() {
   // Merdiven yönünü bloğu koymadan önce kaydet
   if (BLOCKS[id]?.stair) {
     stairMap.set(tkey(px, py, pz), faceFromYaw());
+  }
+  // Oyuncunun kendi koyduğu yapraklar 'persistent' işaretlenir -> asla otomatik çürümez!
+  if (LEAF_IDS.has(id)) {
+    const lk = tkey(px, py, pz);
+    persistentLeaves.add(lk);
+    decayingLeaves.delete(lk);
   }
   chunkManager.setBlock(px, py, pz, id);
   // Golem Spawn Yapısı Kontrolü (MC 1.21.1 — Survival & Yaratıcı):
@@ -3825,27 +3872,37 @@ function animate() {
     perfAcc.ms = 0; perfAcc.max = 0; perfAcc.n = 0;
   }
 
-  // Yaprak çürüme: her saniyede bir işaretli yaprakları kontrol et
-  if (chunkManager && !paused) {
+  // MC 1.21.1 Otomatik Yaprak Çürümesi: 4 Hz kuyruk işleme (kare başına max 8 yaprak -> sıfır FPS düşüşü!)
+  if (chunkManager && !paused && decayingLeaves.size > 0 && !(mpMgr?.active && !mpMgr.isHost)) {
     lastLeafDecayCheck += dt;
-    if (lastLeafDecayCheck >= 1.0) {
+    if (lastLeafDecayCheck >= 0.25) {
       lastLeafDecayCheck = 0;
       const now = Date.now();
-      const px = player.pos.x, py = player.pos.y, pz = player.pos.z;
+      let budget = 8;
       for (const [k, decayTime] of decayingLeaves.entries()) {
         if (now < decayTime) continue;
+        decayingLeaves.delete(k);
+        if (persistentLeaves.has(k)) continue;
         const [bx, by, bz] = k.split(',').map(Number);
-        const dist2 = (bx + 0.5 - px) ** 2 + (by + 0.5 - py) ** 2 + (bz + 0.5 - pz) ** 2;
-        // Oyuncu 6 blok içindeyse çürütme (MC mantığı)
-        if (dist2 < 36) continue;
-        if (Math.random() < LEAF_DECAY_CHANCE) {
-          const bid = chunkManager.getBlock(bx, by, bz);
-          if (bid === 6 || bid === 67 || bid === 70) {
-            chunkManager.setBlock(bx, by, bz, 0);
-            effects?.burst(bx, by, bz, bid, 4);
+        const bid = chunkManager.getBlock(bx, by, bz);
+        if (!LEAF_IDS.has(bid)) continue;
+        // 6 blok BFS içinde hâlâ bir kütük (Log) varsa çürütme!
+        if (hasNearbyLog(bx, by, bz, LEAF_DECAY_MAX_DIST)) continue;
+        // Doğal çürüme: bloğu kaldır (MP'de otomatik tüm istemcilere yayınlanır) + partikül + MC drop oranları
+        chunkManager.setBlock(bx, by, bz, 0);
+        effects?.burst(bx, by, bz, bid, 5);
+        if (GAMEMODE === 'survival') {
+          if (Math.random() < 0.025) {
+            const cnt = Math.random() < 0.5 ? 1 : 2;
+            for (let c = 0; c < cnt; c++) effects?.spawnDrop(100, bx, by, bz, null, 'item'); // Çubuk (%2.5)
+          }
+          if (bid === 6 && Math.random() < 0.015) {
+            effects?.spawnDrop(200, bx, by, bz, null, 'item'); // Meşe yaprağından Elma (%1.5)
           }
         }
-        decayingLeaves.delete(k);
+        // Komşu dış yapraklara dalga hâlinde yayıl
+        scheduleLeafDecayAround(bx, by, bz, 1);
+        if (--budget <= 0) break;
       }
     }
   }
@@ -4133,6 +4190,8 @@ function resetWorldSessionState() {
   dirBlockMap.clear();
   stairMap.clear();
   bedMap.clear();
+  persistentLeaves.clear();
+  decayingLeaves.clear();
   cmdBlockMap.clear();
   mpSessionEdits.clear();
   for (const L of torchLights) L.intensity = 0;
@@ -4571,6 +4630,7 @@ async function enterWorld(id, opts = null) {
       try { dirBlockMap.clear(); if (saved?.dirBlocks) { for (const [k, f] of Object.entries(saved.dirBlocks)) dirBlockMap.set(k, (f | 0) & 3); } } catch {}
       try { stairMap.clear(); if (saved?.stairs) { for (const [k, f] of Object.entries(saved.stairs)) stairMap.set(k, (f | 0) & 3); } } catch {}
       try { bedMap.clear(); if (saved?.beds) { for (const [k, f] of Object.entries(saved.beds)) bedMap.set(k, (f | 0) & 3); } } catch {}
+      try { persistentLeaves.clear(); if (Array.isArray(saved?.persistentLeaves)) { for (const k of saved.persistentLeaves) persistentLeaves.add(String(k)); } } catch {}
       try { chestMgr.clear(); if (saved?.chests) chestMgr.load(saved.chests); } catch {}
       try { tntSim.clear(); if (saved?.tnt) tntSim.load(saved.tnt, scene, fallFaceMaterial); } catch {}
       if (saved?.pos) {
@@ -4671,10 +4731,18 @@ async function enterWorld(id, opts = null) {
         onChat: (text, cls) => { try { chat?.msg(text, cls); } catch {} },
         onRemoteBlock: (x, y, z, id) => {
           if (!chunkManager) return;
+          const prevId = chunkManager.getBlock(x, y, z);
           mpApplyingRemote = true;
           try {
             chunkManager.setBlock(x, y, z, id);
             trackTorch(x, y, z, id);
+            if (mpMgr?.isHost) {
+              if (LEAF_IDS.has(id)) persistentLeaves.add(tkey(x, y, z));
+              else if (id === 0 && (LOG_IDS.has(prevId) || LEAF_IDS.has(prevId))) {
+                persistentLeaves.delete(tkey(x, y, z));
+                scheduleLeafDecayAround(x, y, z, LOG_IDS.has(prevId) ? 5 : 2);
+              }
+            }
           } finally {
             mpApplyingRemote = false;
           }
