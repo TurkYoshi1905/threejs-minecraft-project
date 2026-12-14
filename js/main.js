@@ -622,10 +622,62 @@ function movePlayer(dt, allowInput = true) {
 
   const water = inWater(player.pos.x, player.pos.y, player.pos.z);
   const lava = inLava(player.pos.x, player.pos.y, player.pos.z);
+  const feetFluid = fluidTypeOf(getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.12), Math.floor(player.pos.z)));
+  const touchingWater = water || feetFluid === FLUID_WATER;
+  const touchingLava = lava || feetFluid === FLUID_LAVA;
   player.inWater = water;
   player.inLava = lava;
   if (player.onGround) player.coyoteT = 0.08;
   else player.coyoteT = Math.max(0, (player.coyoteT || 0) - dt);
+
+  // ===== MC 1.21.1 SU VE LAVDAN KENAR BLOĞA ÇIKMA (SHORE / LEDGE EXIT) =====
+  // Oyuncu su/lav yüzeyinde kenardaki katı bloğa doğru iterken (Space veya yüzme) temiz çıkış boost + adım uygular.
+  // Halısız çit / kapalı çit kapısı (topHeight > 1.07) KESİNLİKLE engellenir!
+  const tryFluidShoreExit = () => {
+    if (!hitHorizWall || (!touchingWater && !touchingLava)) return false;
+    if (!allowInput || (dx === 0 && dz === 0)) return false;
+    const jumpHeld = !!keys[getBind('jump')];
+    if (!jumpHeld && !player.swimming) return false;
+    const hLen = Math.hypot(dx, dz) || 1;
+    const ux = dx / hLen, uz = dz / hLen;
+    // Hedef kıyı bloğunu ileri yönde 0.45 blok ötede ara
+    const probeX = player.pos.x + ux * (PW + 0.22);
+    const probeZ = player.pos.z + uz * (PW + 0.22);
+    const tx = Math.floor(probeX), tz = Math.floor(probeZ);
+    const baseY = Math.floor(player.pos.y + 0.25);
+    // Kıyı bloğu ayak seviyesinde (baseY) veya bir üstte (baseY+1) olabilir
+    for (const ty of [baseY, baseY + 1]) {
+      const bid = getBlock(tx, ty, tz);
+      if (!bid || isFluid(bid)) continue;
+      const th = blockTopHeight(tx, ty, tz, probeX, probeZ);
+      // 1.5 blokluk halısız çit / kapalı çit kapısını ASLA geçirme!
+      if (th <= 0 || th > 1.07) continue;
+      const shoreTop = ty + th;
+      const gap = shoreTop - player.pos.y;
+      if (gap < -0.05 || gap > 1.15) continue;
+      // Hedef üst yüzeyde 2 blokluk açık alan (oyuncu sığıyor mu?) kontrolü
+      const landX = player.pos.x + ux * 0.22;
+      const landZ = player.pos.z + uz * 0.22;
+      if (collides(landX, shoreTop + 0.01, landZ, PH)) continue;
+      // 1) Yüzeye yakınsa (<= 0.55 blok kaldıysa) doğrudan kıyı bloğunun üstüne yumuşakça çıkar!
+      if (gap <= 0.55) {
+        const oldY = player.pos.y;
+        player.pos.x = landX;
+        player.pos.z = landZ;
+        player.pos.y = shoreTop + 0.005;
+        player.vel.y = 0;
+        player.onGround = true;
+        player.swimming = false;
+        player.fallStart = player.pos.y;
+        cameraStepOffset = Math.max(-0.6, cameraStepOffset - (player.pos.y - oldY));
+        return true;
+      }
+      // 2) Henüz biraz aşağıdaysa MC 1.21.1 çıkış ivmesi ver (vel.y = 7.2) -> bir sonraki karede kıyıya çıkar!
+      player.vel.y = Math.max(player.vel.y, 7.2);
+      return false;
+    }
+    return false;
+  };
 
   if (player.flying) {
     player.vel.y = 0;
@@ -679,32 +731,12 @@ function movePlayer(dt, allowInput = true) {
 
   // MC 1.21.1: lavda ağır yüzme + kenar kuru bloğa güvenilir tırmanma/çıkış (Bank Climb-Out)
   if (lava) {
+    if (tryFluidShoreExit()) return;
     player.vel.y -= 4.5 * dt;
     if (player.vel.y < -1.8) player.vel.y = -1.8;
     const jumpHeld = allowInput && keys[getBind('jump')];
     if (jumpHeld) {
-      // Lav kenarında üstü açık kuru blok varsa güçlü çıkış impulsu ver
-      let nearBank = hitHorizWall;
-      if (!nearBank) {
-        const bx0 = Math.floor(player.pos.x), bz0 = Math.floor(player.pos.z), by0 = Math.floor(player.pos.y + 0.4);
-        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const nb = getBlock(bx0 + ox, by0, bz0 + oz);
-          if (nb && !isFluid(nb) && BLOCKS[nb] && !BLOCKS[nb].saydam && !solidAt(bx0 + ox + 0.5, by0 + 1.2, bz0 + oz + 0.5)) {
-            nearBank = true; break;
-          }
-        }
-      }
-      const targetUp = nearBank ? 6.4 : 3.4;
-      player.vel.y = Math.min(targetUp, player.vel.y + 24 * dt);
-      // Kıyı bloğunun kenarına yükselince otomatik adım attır
-      if (nearBank && (dx !== 0 || dz !== 0)) {
-        const stepX = player.pos.x + dx * 1.4, stepZ = player.pos.z + dz * 1.4;
-        if (!collides(stepX, player.pos.y + 0.45, stepZ)) {
-          player.pos.y += 0.32;
-          player.pos.x = stepX;
-          player.pos.z = stepZ;
-        }
-      }
+      player.vel.y = Math.min(4.2, player.vel.y + 22 * dt);
     }
     player.fallStart = player.pos.y;
     const nyL = player.pos.y + player.vel.y * dt;
@@ -749,6 +781,11 @@ function movePlayer(dt, allowInput = true) {
     return;
   }
 
+  // Su/lav yüzeyinden kuru kenar bloğa çıkış (ayaklar hâlâ sıvıdayken de çalışır!)
+  if (touchingWater || touchingLava) {
+    if (tryFluidShoreExit()) return;
+  }
+
   // MC 1.21.1 Aktif Yatay Yüzme (Ctrl+W / çift W): kamera bakış yönüne doğru 3D hızlı yüzme (0.6 hitbox!)
   const curPH = currentPlayerHeight();
   if (player.swimming && water) {
@@ -756,7 +793,7 @@ function movePlayer(dt, allowInput = true) {
     const jumpHeld = allowInput && keys[getBind('jump')];
     const sneakHeld = allowInput && keys[getBind('sneak')];
     let targetVy = f > 0 ? pitchSin * 5.2 : 0;
-    if (jumpHeld) targetVy = Math.max(targetVy, 3.8);
+    if (jumpHeld) targetVy = Math.max(targetVy, 4.4);
     if (sneakHeld) targetVy = Math.min(targetVy, -3.4);
     player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 10);
   } else {
@@ -764,8 +801,8 @@ function movePlayer(dt, allowInput = true) {
     if (player.vel.y < (water ? -3.0 : -40)) player.vel.y = (water ? -3.0 : -40);
     if (allowInput && keys[getBind('jump')]) {
       if (water) {
-        const targetSwimUp = hitHorizWall ? 5.5 : 4.2;
-        player.vel.y = Math.min(targetSwimUp, player.vel.y + 22 * dt);
+        const targetSwimUp = hitHorizWall ? 7.2 : 4.5;
+        player.vel.y = Math.min(targetSwimUp, player.vel.y + 26 * dt);
       } else if (player.onGround) {
         // MC 1.21.1 standart zıplama yüksekliği (~1.27 blok: 1.0 blok ve 1.0625 halılı çit geçilir, 1.5 halısız çit ASLA aşılmaz!)
         player.vel.y = 8.45 + statusEffects.levelOf('jump_boost') * 1.25;
