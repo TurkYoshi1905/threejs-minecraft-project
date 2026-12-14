@@ -33,6 +33,10 @@ function collectTextureNames() {
   names.add('bed_end_head');
   names.add('bed_end_foot');
   names.add('bed_icon');
+  names.add('barrel_top_open');
+  names.add('lantern_iron');
+  names.add('lantern_glow');
+  names.add('iron_bar_metal');
   return [...names];
 }
 
@@ -61,10 +65,31 @@ function plankBase(g) {
   g.fillRect(5, 0, 1, 16); g.fillRect(11, 0, 1, 16);
 }
 function proceduralTile(name) {
-  if (!['crafting_table_top', 'crafting_table_side', 'torch', 'chest_front', 'chest_front_l', 'chest_front_r', 'chest_side', 'chest_top'].includes(name)) return null;
+  if (!['crafting_table_top', 'crafting_table_side', 'torch', 'chest_front', 'chest_front_l', 'chest_front_r', 'chest_side', 'chest_top', 'lantern_iron', 'lantern_glow', 'iron_bar_metal'].includes(name)) return null;
   const c = document.createElement('canvas');
   c.width = c.height = TILE;
   const g = c.getContext('2d');
+  if (name === 'lantern_iron') {
+    g.fillStyle = '#333842'; g.fillRect(0, 0, 16, 16);
+    g.fillStyle = '#474e5c'; g.fillRect(1, 1, 14, 14);
+    g.fillStyle = '#252930'; g.fillRect(0, 0, 16, 2); g.fillRect(0, 14, 16, 2);
+    g.fillStyle = '#5a6375'; g.fillRect(3, 3, 4, 2); g.fillRect(9, 10, 4, 2);
+    return c;
+  }
+  if (name === 'lantern_glow') {
+    g.fillStyle = '#ff9824'; g.fillRect(0, 0, 16, 16);
+    g.fillStyle = '#ffca42'; g.fillRect(2, 2, 12, 12);
+    g.fillStyle = '#fff1a8'; g.fillRect(4, 4, 8, 8);
+    g.fillStyle = '#ffffff'; g.fillRect(6, 6, 4, 4);
+    return c;
+  }
+  if (name === 'iron_bar_metal') {
+    g.fillStyle = '#585e68'; g.fillRect(0, 0, 16, 16);
+    g.fillStyle = '#7b8391'; g.fillRect(2, 0, 4, 16); g.fillRect(10, 0, 3, 16);
+    g.fillStyle = '#3b4048'; g.fillRect(0, 0, 2, 16); g.fillRect(14, 0, 2, 16);
+    g.fillStyle = '#9aa3b2'; g.fillRect(3, 2, 2, 4); g.fillRect(3, 10, 2, 4);
+    return c;
+  }
   if (name === 'torch') {
     // MC düzeni: alev üstte (0-5), sap altta (6-15), 2px genişlikte ortalı.
     // NOT: repodaki block/torch.png alevsiz bozuk geldiği için dosya değil bu çizim kullanılır.

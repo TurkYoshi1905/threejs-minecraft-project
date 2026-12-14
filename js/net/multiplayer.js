@@ -689,13 +689,13 @@ export class MultiplayerManager {
       if (parts.torso) {
         parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
       }
-      // Kafa ve omuzlar eğilmede aşağı-öne kayar
-      parts.head.position.set(0, (sneak ? 21.2 : 24) * S, (sneak ? 2.5 : 0) * S);
+      // Kafa ve omuzlar eğilmede gövde eğimine (0.48 rad) uyumlu hizalanır (kafa asla gövde içine girmez!)
+      parts.head.position.set(0, (sneak ? 22.6 : 24) * S, (sneak ? 5.2 : 0) * S);
       parts.head.rotation.x = -(p.pitch || 0) - (swimming ? 0.9 : 0);
-      parts.rightArm.position.set(-6 * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
-      parts.leftArm.position.set(6 * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
-      parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
-      parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
+      parts.rightArm.position.set(-6 * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
+      parts.leftArm.position.set(6 * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
+      parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -0.6 : 0) * S);
+      parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -0.6 : 0) * S);
 
       // Eğilmede nametag yarı saydam (MC 1.21.1)
       if (p.tag?.mat) p.tag.mat.opacity = sneak ? 0.45 : 1.0;

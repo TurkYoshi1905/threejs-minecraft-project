@@ -35,8 +35,10 @@ export class ChestUI {
     return this.el.panel && !this.el.panel.classList.contains('hidden');
   }
 
-  open(x, y, z) {
+  open(x, y, z, opts = {}) {
     this.pos = { x, y, z };
+    this.customTitle = opts?.title || null;
+    this.noPair = !!opts?.noPair;
     this.mgr.get(x, y, z);
     this.el.panel?.classList.remove('hidden');
     this.renderAll();
@@ -44,6 +46,8 @@ export class ChestUI {
 
   close() {
     this.pos = null;
+    this.customTitle = null;
+    this.noPair = false;
     this.el.panel?.classList.add('hidden');
     // Elde kalan stack'i oyuncu çantasına iade et
     if (this.inventory && this.inventory.cursor) {
@@ -102,7 +106,7 @@ export class ChestUI {
     const { x, y, z } = this.pos;
     const a = this.mgr.get(x, y, z);
     const out = [{ key: this.mgr.key(x, y, z), st: a }];
-    if (a.paired) {
+    if (!this.noPair && a.paired) {
       const [px, py, pz] = a.paired.split(',').map(Number);
       const b = this.mgr.peek(px, py, pz);
       if (b && b.paired === out[0].key) out.push({ key: a.paired, st: b });
@@ -243,7 +247,7 @@ export class ChestUI {
   renderAll() {
     if (!this.el.grid) return;
     const hs = this.halves();
-    if (this.el.title) this.el.title.textContent = hs.length > 1 ? t('chest.double') : t('chest.single');
+    if (this.el.title) this.el.title.textContent = this.customTitle || (hs.length > 1 ? t('chest.double') : t('chest.single'));
     this.el.grid.innerHTML = '';
     // CSS id seçicisi #chestGrid kullandığı için className değil classList ile double ekle/kaldır
     if (hs.length > 1) {

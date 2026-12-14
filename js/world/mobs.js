@@ -335,19 +335,40 @@ function buildSnowGolemModel(mat) {
 
 function buildHorseModel(mat) {
   const root = new THREE.Group();
+  // MC 1.21.1 Horse (64x64): gövde (10,10,22) @ (0,32)
   const body = makePart(10, 10, 22, 0, 32, 64, 64, mat, 0, 16, 0);
-  const neck = makePart(4, 12, 7, 0, 35, 64, 64, mat, 0, 20, 10, 0, 5, 2);
-  neck.pivot.rotation.x = 0.45;
-  const head = makePart(6, 5, 11, 0, 13, 64, 64, mat, 0, 10, 2, 0, 0, 3);
-  neck.pivot.add(head.pivot);
-  const fl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.5, 11, 8, 0, -5.5, 0);
-  const fr = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.5, 11, 8, 0, -5.5, 0);
-  const bl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.5, 11, -8, 0, -5.5, 0);
-  const br = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.5, 11, -8, 0, -5.5, 0);
-  const tail = makePart(3, 12, 3, 42, 36, 64, 64, mat, 0, 19, -11, 0, -5, -1);
-  tail.pivot.rotation.x = 0.35;
+
+  // Boyun (4,12,7) @ (0,35) — yukarı-ileri açılı, kafa pivotu boyun tepesinde
+  const neck = makePart(4, 12, 7, 0, 35, 64, 64, mat, 0, 20, 9.5, 0, 5.5, 0);
+  neck.pivot.rotation.x = 0.38;
+
+  // Yele (2,16,2) @ (56,36) — boynun arkasında
+  const mane = makePart(2, 14, 2, 56, 36, 64, 64, mat, 0, 6.0, -4.2);
+  neck.pivot.add(mane.pivot);
+
+  // Baş grubu: kafa (6,5,7) @ (0,13) + burun/muzzle (4,5,5) @ (0,25) + 2 dik kulak (2,3,1) @ (19,16)
+  const headGrp = new THREE.Group();
+  headGrp.position.set(0, 11.2 * PX, 0.5 * PX);
+  headGrp.rotation.x = -0.22; // Baş ileri baksın
+  const skull = makePart(6, 5, 7, 0, 13, 64, 64, mat, 0, 1.5, 2.0);
+  const muzzle = makePart(4, 5, 5, 0, 25, 64, 64, mat, 0, 1.0, 7.5);
+  const earL = makePart(2, 3, 1, 19, 16, 64, 64, mat, 2.0, 5.2, -0.4);
+  const earR = makePart(2, 3, 1, 19, 16, 64, 64, mat, -2.0, 5.2, -0.4);
+  headGrp.add(skull.pivot, muzzle.pivot, earL.pivot, earR.pivot);
+  neck.pivot.add(headGrp);
+
+  // 4 Bacak (4,11,4) @ (48,21) — toynaklar altta hizalı
+  const fl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.2, 11, 8.2, 0, -5.5, 0);
+  const fr = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.2, 11, 8.2, 0, -5.5, 0);
+  const bl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.2, 11, -8.2, 0, -5.5, 0);
+  const br = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.2, 11, -8.2, 0, -5.5, 0);
+
+  // Kuyruk (3,14,4) @ (42,36) — arkada hafif açılı sallanır
+  const tail = makePart(3, 14, 4, 42, 36, 64, 64, mat, 0, 20.5, -11, 0, -6.5, -0.5);
+  tail.pivot.rotation.x = 0.42;
+
   root.add(body.pivot, neck.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot, tail.pivot);
-  return { root, head: neck.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+  return { root, head: neck.pivot, tail: tail.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
 }
 
 function buildBeeModel(mat) {
@@ -366,14 +387,25 @@ function buildBeeModel(mat) {
 
 function buildVillagerModel(mat) {
   const root = new THREE.Group();
+  // MC 1.21.1 Villager (64x64): iç gövde + bacaklara inen uzun cübbe (8,18,6) @ (0,38) + önde birleşik kollar
   const body = makePart(8, 12, 6, 16, 20, 64, 64, mat, 0, 18, 0);
+  const robeGeo = mcBoxGeometry(8.6, 18.2, 6.6, 0, 38, 64, 64);
+  const robe = new THREE.Mesh(robeGeo, mat);
+  robe.position.set(0, 14.9 * PX, 0);
   const head = makePart(8, 10, 8, 0, 0, 64, 64, mat, 0, 24, 0, 0, 5, 0);
-  const nose = makePart(2, 4, 2, 24, 0, 64, 64, mat, 0, 1, 4.5);
+  const nose = makePart(2, 4, 2, 24, 0, 64, 64, mat, 0, 1.5, 4.5);
   head.pivot.add(nose.pivot);
-  const arms = makePart(8, 4, 4, 40, 38, 64, 64, mat, 0, 19, 3);
+  // Önde kavuşturulmuş kollar
+  const armsGrp = new THREE.Group();
+  armsGrp.position.set(0, 22 * PX, 0);
+  armsGrp.rotation.x = -0.75;
+  const armL = makePart(4, 8, 4, 44, 22, 64, 64, mat, 6, -2.5, 0);
+  const armR = makePart(4, 8, 4, 44, 22, 64, 64, mat, -6, -2.5, 0);
+  const armMid = makePart(8, 4, 4, 40, 38, 64, 64, mat, 0, -4.5, 0);
+  armsGrp.add(armL.pivot, armR.pivot, armMid.pivot);
   const legL = makePart(4, 12, 4, 0, 22, 64, 64, mat, 2, 12, 0, 0, -6, 0);
   const legR = makePart(4, 12, 4, 0, 22, 64, 64, mat, -2, 12, 0, 0, -6, 0);
-  root.add(body.pivot, head.pivot, arms.pivot, legL.pivot, legR.pivot);
+  root.add(body.pivot, robe, head.pivot, armsGrp, legL.pivot, legR.pivot);
   return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], fire: null };
 }
 
@@ -396,11 +428,32 @@ function buildEndermanModel(mat, eyesMat) {
 
 function buildSlimeModel(mat) {
   const root = new THREE.Group();
-  const outerMat = new THREE.MeshLambertMaterial({ map: mat.map, transparent: true, opacity: 0.72 });
-  const outer = makePart(12, 12, 12, 0, 0, 64, 32, outerMat, 0, 6, 0);
-  const inner = makePart(8, 8, 8, 0, 16, 64, 32, mat, 0, 6, 0);
-  root.add(outer.pivot, inner.pivot);
-  return { root, head: null, limbs: [], fire: null };
+  // MC 1.21.1 Slime (64x32):
+  // İç çekirdek (6x6x6) @ (0,16), Gözler (2x2x2) @ (32,0) & (32,4), Ağız (1x1x1) @ (32,8)
+  // Dış yarı saydam jel küpü (8x8x8) @ (0,0) — tam eşmerkezli!
+  const body = new THREE.Group();
+  body.scale.setScalar(1.55); // Orta boy MC Slime (~0.78 blok)
+
+  const inner = makePart(6, 6, 6, 0, 16, 64, 32, mat, 0, 4, 0);
+  inner.mesh.renderOrder = 1;
+  const eyeR = makePart(2, 2, 2, 32, 0, 64, 32, mat, -1.7, 4.9, 2.3);
+  const eyeL = makePart(2, 2, 2, 32, 4, 64, 32, mat, 1.7, 4.9, 2.3);
+  const mouth = makePart(1, 1, 1, 32, 8, 64, 32, mat, 0, 2.8, 2.8);
+  eyeR.mesh.renderOrder = 1; eyeL.mesh.renderOrder = 1; mouth.mesh.renderOrder = 1;
+
+  const outerMat = new THREE.MeshLambertMaterial({
+    map: mat.map,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+    alphaTest: 0.01,
+  });
+  const outer = makePart(8, 8, 8, 0, 0, 64, 32, outerMat, 0, 4, 0);
+  outer.mesh.renderOrder = 2;
+
+  body.add(inner.pivot, eyeR.pivot, eyeL.pivot, mouth.pivot, outer.pivot);
+  root.add(body);
+  return { root, body, outerMat, head: null, limbs: [], fire: null };
 }
 
 function buildDrownedModel(mat) {
@@ -614,6 +667,12 @@ export class MobManager {
       for (let bz = minZ; bz <= maxZ; bz++) {
         for (let bx = minX; bx <= maxX; bx++) {
           if (this._isSolid(getBlock, bx, by, bz)) return true;
+          // MC 1.21.1 Çit 1.5 blok çarpışma kuralı (üstünde halı yoksa moblar da çitin üstünden atlayamaz!)
+          const below = getBlock(bx, by - 1, bz);
+          if (below && BLOCKS[below]?.fence) {
+            const above = getBlock(bx, by, bz);
+            if (!(above && BLOCKS[above]?.carpet) && (y - (by - 1)) < 1.5) return true;
+          }
         }
       }
     }
@@ -1240,6 +1299,21 @@ export class MobManager {
         const sw = Math.sin((m.golemSwingT / 0.35) * Math.PI) * -2.1;
         m.model.arms[0].rotation.x = sw;
         m.model.arms[1].rotation.x = sw;
+      }
+      // At kuyruk sallanması
+      if (m.model.tail) {
+        m.model.tail.rotation.z = Math.sin(performance.now() * 0.005 + m.walkPhase) * (spd > 0.2 ? 0.25 : 0.08);
+      }
+      // Slime zıplama ezilme/esneme (squash & stretch) animasyonu
+      if (m.type === 'slime' && m.model.body) {
+        const base = 1.55;
+        const targetSy = !m.onGround ? (m.vel.y > 0 ? 1.18 : 1.06) : (spd > 0.2 ? 0.88 : 1.0);
+        const targetSxz = 1 / Math.sqrt(targetSy);
+        const curSy = m.model.body.scale.y / base;
+        const nextSy = curSy + (targetSy - curSy) * Math.min(1, dt * 12);
+        const nextSxz = 1 / Math.sqrt(nextSy);
+        m.model.body.scale.set(base * nextSxz, base * nextSy, base * nextSxz);
+        if (m.model.outerMat) m.model.outerMat.color.copy(m.mat.color);
       }
     }
 

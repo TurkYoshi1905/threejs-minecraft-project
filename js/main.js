@@ -21,7 +21,7 @@ import { ChestManager } from './world/chests.js';
 import { ChestUI } from './ui/chest.js';
 import { FallSim, FluidSim, isFluidBlock, fluidInfo, fluidTypeOf, FLUID_WATER, FLUID_LAVA, WATER_SOURCE_ID, LAVA_SOURCE_ID, OBSIDIAN_ID } from './world/sim.js';
 import { TNTSim } from './world/tnt.js';
-import { playIgnite, playExplode, playEat } from './core/audio.js';
+import { playIgnite, playExplode, playEat, playBowShoot, playHit } from './core/audio.js';
 import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
 import { MobManager } from './world/mobs.js';
@@ -200,7 +200,8 @@ let activeCmdKey = null;
 let bedSpawnPos = null;     // uyunan yatağın respawn koordinatı
 let sleepState = null;      // { remaining: 10, bedX, bedY, bedZ } | null
 const lavaSet = new Set();  // "x,y,z" lav blokları (meşale gibi statik ışık kaynağı; dünya gen + kova + sim)
-const lightBlockSet = new Set(); // "x,y,z" ışık yayan bloklar (176 Işıktaşı, 181 Deniz Feneri)
+const lightBlockMap = new Map(); // "x,y,z" -> id ışık yayan bloklar (176 Işıktaşı, 181 Deniz Feneri, 214 Balkabağı Feneri, 215 Fener, 229 Ağlayan Obsidyen)
+const isLightBlock = (id) => id === 176 || id === 181 || id === 214 || id === 215 || id === 229;
 const TORCH_DIR = [[0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]; // mesaleden destega yon
 const torchLights = [];
 let torchScanT = 0;
@@ -211,8 +212,8 @@ function trackTorch(x, y, z, id, facing = 0) {
   const k = tkey(x, y, z);
   if (id === 21) torchMap.set(k, facing);
   else torchMap.delete(k);
-  if (id === 176 || id === 181) lightBlockSet.add(k);
-  else lightBlockSet.delete(k);
+  if (isLightBlock(id)) lightBlockMap.set(k, id);
+  else lightBlockMap.delete(k);
 }
 function trackLava(x, y, z, id) {
   const k = tkey(x, y, z);
@@ -240,31 +241,36 @@ function popUnsupportedTorches(bx, by, bz) {
   return n;
 }
 function updateTorchLights() {
-  // oyuncuya en yakın max 5 ışık kaynağına (meşale + ateş) sarı ışık ata
+  // oyuncuya en yakın max 5 ışık kaynağına (meşale + fener + deniz feneri + lav + ateş) renkli ışık ata
   const px = player.pos.x, py = player.pos.y + 1, pz = player.pos.z;
-  const near = [];
+  const near = []; // [d2, x, y, z, intensity, colorHex]
   for (const k of torchMap.keys()) {
     if (near.length > 400 && torchMap.size > 2000) break; // güvenlik
     const [x, y, z] = k.split(',').map(Number);
     const d2 = (x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2 + (z + 0.5 - pz) ** 2;
-    if (d2 < 30 * 30) near.push([d2, x, y, z, 24]); // meşale: seviye 14
+    if (d2 < 30 * 30) near.push([d2, x, y, z, 24, 0xffb648]); // meşale: seviye 14
   }
   let lavaChecked = 0;
   for (const k of lavaSet) {
     if (++lavaChecked > 4000) break; // güvenlik tavanı (eski kayıtlar)
     const [x, y, z] = k.split(',').map(Number);
     const d2 = (x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2 + (z + 0.5 - pz) ** 2;
-    if (d2 < 30 * 30) near.push([d2, x, y, z, 44]); // lav: seviye 15 (ateşten biraz daha kırmızı, daha parlak)
+    if (d2 < 30 * 30) near.push([d2, x, y, z, 36, 0xff6a1f]); // lav: seviye 15 sıcak kırmızı-turuncu
   }
-  for (const k of lightBlockSet) {
+  for (const [k, bid] of lightBlockMap.entries()) {
     const [x, y, z] = k.split(',').map(Number);
     const d2 = (x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2 + (z + 0.5 - pz) ** 2;
-    if (d2 < 32 * 32) near.push([d2, x, y, z, 42]); // Işıktaşı / Deniz Feneri: seviye 15 parlak ışık
+    if (d2 >= 32 * 32) continue;
+    if (bid === 181) near.push([d2, x, y, z, 44, 0x5ee4ff]);      // Deniz Feneri: soğuk mavi / camgöbeği ışık (seviye 15)
+    else if (bid === 215) near.push([d2, x, y, z, 42, 0xffb44c]); // Fener: sıcak sarı/turuncu ışık (seviye 15)
+    else if (bid === 214) near.push([d2, x, y, z, 42, 0xffa838]); // Balkabağı Feneri: sıcak turuncu (seviye 15)
+    else if (bid === 229) near.push([d2, x, y, z, 22, 0xa855f7]); // Ağlayan Obsidyen: mor parıltı (seviye 10)
+    else near.push([d2, x, y, z, 42, 0xffd27a]);                  // Işıktaşı: sıcak altın ışık (seviye 15)
   }
   if (effects) {
     for (const f of effects.fires) {
       const d2 = (f.x + 0.5 - px) ** 2 + (f.y + 0.5 - py) ** 2 + (f.z + 0.5 - pz) ** 2;
-      if (d2 < 30 * 30) near.push([d2, f.x, f.y, f.z, 33]); // ateş: seviye 15
+      if (d2 < 30 * 30) near.push([d2, f.x, f.y, f.z, 33, 0xff9d3c]); // ateş: seviye 15
     }
   }
   near.sort((a, b) => a[0] - b[0]);
@@ -272,9 +278,8 @@ function updateTorchLights() {
     const L = torchLights[i];
     if (i < near.length) {
       L.position.set(near[i][1] + 0.5, near[i][2] + 0.7, near[i][3] + 0.5);
-      // Sabit parlama (MC meşale/ateş seviyesi sabittir) — sin-titremesi kaldırıldı (ışık seviyesi geçişi yok)
-      L.color.setHex(near[i][4] === 33 ? 0xff9d3c : near[i][4] === 44 ? 0xff6a1f : 0xffb648);
-      L.intensity = near[i][4] === 44 ? 36 : near[i][4];
+      L.color.setHex(near[i][5]);
+      L.intensity = near[i][4];
     } else L.intensity = 0;
   }
 }
@@ -395,6 +400,13 @@ function blockTopHeight(bx, by, bz, wx, wz) {
 }
 function solidAt(x, y, z) {
   const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+  // ÖNCE alt blok 1.5 yüksekliğinde çit / kapalı çit kapısı mı kontrol et!
+  // (Üstteki hücre hava olsa bile y - (by - 1) < 1.5 ise engel oluşturur; üstünde halı varsa blockTopHeight 1.0 döner.)
+  const belowId = getBlock(bx, by - 1, bz);
+  if (belowId && (BLOCKS[belowId]?.fence || BLOCKS[belowId]?.gate)) {
+    const bh = blockTopHeight(bx, by - 1, bz, x, z);
+    if (bh > 1.0 && (y - (by - 1)) < bh) return true;
+  }
   const id = getBlock(bx, by, bz);
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
@@ -427,12 +439,6 @@ function solidAt(x, y, z) {
   const h = blockTopHeight(bx, by, bz, x, z);
   if (h <= 0) return false;
   if ((y - by) < h) return true;
-  // Alt blok 1.5 yüksekliğinde çit/kapalı çit kapısıysa üst bloğun alt yarısını da (0..0.5) engelle!
-  const belowId = getBlock(bx, by - 1, bz);
-  if (belowId && (BLOCKS[belowId]?.fence || BLOCKS[belowId]?.gate)) {
-    const bh = blockTopHeight(bx, by - 1, bz, x, z);
-    if (bh > 1.0 && (y - (by - 1)) < bh) return true;
-  }
   return false;
 }
 function inWater(px, py, pz) { return fluidTypeOf(getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz))) === FLUID_WATER; }
@@ -1149,11 +1155,83 @@ let selected = 0;
 const hotbarEl = document.getElementById('hotbar');
 const selNameEl = document.getElementById('selected-name');
 const iconCache = {};
+const SPAWN_EGG_COLORS = {
+  230: ['#00AFAF', '#799C65'], // Zombi
+  231: ['#C1C1C1', '#494949'], // İskelet
+  232: ['#0DA70B', '#000000'], // Creeper
+  233: ['#342D27', '#A80E0E'], // Örümcek
+  234: ['#E7E7E7', '#FFB5B5'], // Koyun
+  235: ['#443626', '#A1A1A1'], // İnek
+  236: ['#F0A5A2', '#DB635F'], // Domuz
+  237: ['#A1A1A1', '#FF0000'], // Tavuk
+  238: ['#D7D3D3', '#CEAF96'], // Kurt
+  239: ['#995F40', '#734831'], // Tavşan
+  240: ['#D5B69F', '#CC6920'], // Tilki
+  304: ['#DBCDC2', '#74A332'], // Demir Golem
+  305: ['#D9F2F2', '#81A4A4'], // Kar Golemi
+  306: ['#C09E7D', '#EEE500'], // At
+  307: ['#EDC343', '#43241B'], // Arı
+  308: ['#563C33', '#BD8B72'], // Köylü
+  309: ['#161616', '#CC00FA'], // Enderman
+  310: ['#51A03E', '#7EBF6E'], // Slime
+  311: ['#8FF1D7', '#799C65'], // Boğulmuş
+};
+function spawnEggIcon(id) {
+  const ck = 'egg:' + id;
+  if (iconCache[ck]) return iconCache[ck];
+  const pair = SPAWN_EGG_COLORS[id];
+  if (!pair) return null;
+  const [base, spot] = pair;
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  // 16x16 MC 1.21.1 yumurta piksel şablonu (2x ölçekli)
+  const rows = [
+    '......OOOO......',
+    '....OOBBBBOO....',
+    '...OBBHBBBBBO...',
+    '..OBBHHBBBBBSO..',
+    '..OBBHBSSBBBBO..',
+    '.OBBBBBSSBBBBBO.',
+    '.OBBSSBBBBBSBBO.',
+    '.OBBSSBBBBSSBBO.',
+    '.OBBBBBBBBSSBBO.',
+    '.OBBBSSBSSBBBBO.',
+    '.OBBBSSBBBBBBBO.',
+    '..OBBBBBBBSSBO..',
+    '..OBBSSBSSSSBO..',
+    '...OBBBBBBBBO...',
+    '....OOBBBBOO....',
+    '......OOOO......',
+  ];
+  // Koyu kenarlık ve parlak vurgu hesapla
+  const shade = (hex, f) => {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.max(0, Math.min(255, Math.round(((n >> 16) & 255) * f)));
+    const gr = Math.max(0, Math.min(255, Math.round(((n >> 8) & 255) * f)));
+    const bl = Math.max(0, Math.min(255, Math.round((n & 255) * f)));
+    return `rgb(${r},${gr},${bl})`;
+  };
+  const outline = shade(base, 0.35);
+  const hi = shade(base, 1.25);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const ch = rows[y][x];
+      if (ch === '.') continue;
+      g.fillStyle = ch === 'O' ? outline : ch === 'S' ? spot : ch === 'H' ? hi : base;
+      g.fillRect(x * 2, y * 2, 2, 2);
+    }
+  }
+  const url = c.toDataURL();
+  iconCache[ck] = url;
+  return url;
+}
 function iconFor(id, kind = null) {
   if (id === 25) return 'textures/oak_door_item.png'; // kapı ikonu = eşya dokusu (MC)
   if (id === 22 || id === 24) return 'textures/furnace_front_on.png'; // fırın ikonu = yanan fırın önü (MC)
   const k = kind || defaultKindOf(id);
   if (k === 'item') {
+    if (SPAWN_EGG_COLORS[id]) return spawnEggIcon(id);
     const t = ITEMS[id]?.tex || 'stick';
     return `textures/${t}.png`;
   }
@@ -1163,9 +1241,11 @@ function sideIcon(id) {
   if (!id || !BLOCKS[id]) return '';
   if (iconCache[id]) return iconCache[id];
   try {
-    // atlas hazırsa tint'li kare üret (yaprak gri -> yeşil, su mavi) — sandıkta ÖN doku kullan (MC)
+    // atlas hazırsa tint'li kare üret (yaprak gri -> yeşil, su mavi) — sandık & bal kabaklarında ÖN yüz kullan (MC 1.21.1)
     const b = BLOCKS[id];
-    const texName = id === 27 ? 'chest_icon' : (b.all ?? b.side);
+    const texName = id === 27 ? 'chest_icon'
+      : (id === 199 || id === 214) ? b.front
+      : (b.all ?? b.side);
     const rect = atlas?.uvMap?.[texName];
     if (atlas && rect) {
       const TINTS2 = { grass_block_top: '#91BD59', oak_leaves: '#77AB2F', birch_leaves: '#80A755', spruce_leaves: '#619961', water_still: '#3F76E4' };
@@ -1186,6 +1266,45 @@ function sideIcon(id) {
         g.drawImage(src, sx + sw * 0.5, sy, sw * 0.5, sh * 0.5, 16, 0, 16, 16);
         g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(16, 0, 16, 2); g.fillRect(0, 16, 16, 2);
         g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(15, 0, 2, 17);
+      } else if (b.fence) {
+        // MC 1.21.1 Çit ikonu: 2 dikey direk + 2 yatay çıta
+        g.drawImage(src, sx, sy, sw, sh, 4, 2, 6, 28);
+        g.drawImage(src, sx, sy, sw, sh, 22, 2, 6, 28);
+        g.drawImage(src, sx, sy, sw, sh, 10, 7, 12, 5);
+        g.drawImage(src, sx, sy, sw, sh, 10, 19, 12, 5);
+        g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1;
+        g.strokeRect(4.5, 2.5, 5, 27); g.strokeRect(22.5, 2.5, 5, 27);
+        g.strokeRect(10.5, 7.5, 11, 4); g.strokeRect(10.5, 19.5, 11, 4);
+      } else if (b.gate) {
+        // MC 1.21.1 Çit Kapısı ikonu: 2 kenar direk + ortada kapı kanatları
+        g.drawImage(src, sx, sy, sw, sh, 2, 6, 5, 22);
+        g.drawImage(src, sx, sy, sw, sh, 25, 6, 5, 22);
+        g.drawImage(src, sx, sy, sw, sh, 7, 9, 18, 13);
+        g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(15, 9, 2, 13);
+        g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1;
+        g.strokeRect(2.5, 6.5, 4, 21); g.strokeRect(25.5, 6.5, 4, 21);
+        g.strokeRect(7.5, 9.5, 17, 12);
+      } else if (b.carpet) {
+        // MC 1.21.1 Halı ikonu: perspektif ince halı şeridi
+        g.drawImage(src, sx, sy, sw, sh, 2, 18, 28, 10);
+        g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(2, 18, 28, 2);
+        g.fillStyle = 'rgba(0,0,0,0.32)'; g.fillRect(2, 25, 28, 3);
+        g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1; g.strokeRect(2.5, 18.5, 27, 9);
+      } else if (id === 215) {
+        // MC 1.21.1 Fener ikonu: üst halka + demir kapak + parlayan çekirdek + alt taban
+        g.fillStyle = '#4a5562'; g.fillRect(13, 3, 6, 3); g.fillRect(15, 6, 2, 2);
+        g.fillStyle = '#333b44'; g.fillRect(10, 8, 12, 3); g.fillRect(8, 11, 16, 2);
+        g.fillStyle = '#ff9d2e'; g.fillRect(9, 13, 14, 12);
+        g.fillStyle = '#ffe580'; g.fillRect(12, 15, 8, 8);
+        g.fillStyle = '#333b44'; g.fillRect(8, 13, 2, 12); g.fillRect(22, 13, 2, 12);
+        g.fillStyle = '#2c333b'; g.fillRect(8, 25, 16, 4);
+      } else if (id === 108) {
+        // MC 1.21.1 Demir Parmaklık ikonu: 3 dikey demir çubuk + yatay bağlantılar
+        g.fillStyle = '#5c646d';
+        g.fillRect(5, 2, 4, 28); g.fillRect(14, 2, 4, 28); g.fillRect(23, 2, 4, 28);
+        g.fillRect(5, 8, 22, 3); g.fillRect(5, 21, 22, 3);
+        g.fillStyle = '#8d96a0';
+        g.fillRect(6, 2, 1, 28); g.fillRect(15, 2, 1, 28); g.fillRect(24, 2, 1, 28);
       } else {
         g.drawImage(src, sx, sy, sw, sh, 0, 0, 32, 32);
       }
@@ -1718,17 +1837,29 @@ function scanChestPairs() {
     }
   } catch {}
 }
-function openChest(x, y, z) {
+let openBarrelKey = null;
+function openChest(x, y, z, isBarrel = false) {
   if (!chestUI || player.dead) return;
   try { craftTable?.close(true); } catch {}
   try { inventory?.close(); } catch {}
   document.exitPointerLock?.();
-  chestUI.open(x, y, z);
+  if (isBarrel) {
+    openBarrelKey = tkey(x, y, z);
+    try { chunkManager?.enqueueMesh(Math.floor(x / 16), Math.floor(z / 16)); } catch {}
+    chestUI.open(x, y, z, { title: 'Fıçı (27)', noPair: true });
+  } else {
+    chestUI.open(x, y, z);
+  }
   refreshMenus();
 }
 function closeChest() {
   if (!chestUI || !chestUI.isOpen) return;
   chestUI.close();
+  if (openBarrelKey) {
+    const [bx, , bz] = openBarrelKey.split(',').map(Number);
+    openBarrelKey = null;
+    try { chunkManager?.enqueueMesh(Math.floor(bx / 16), Math.floor(bz / 16)); } catch {}
+  }
   renderHotbar();
   if (!player.dead) tryLock(); else refreshMenus();
 }
@@ -2281,10 +2412,10 @@ function handleBlockEdit(x, y, z) {
   try {
     const id = chunkManager.getBlock(x, y, z);
     const k = tkey(x, y, z);
-    const wasLight = lightBlockSet.has(k);
-    const isLight = id === 176 || id === 181;
-    if (isLight) lightBlockSet.add(k);
-    else lightBlockSet.delete(k);
+    const wasLight = lightBlockMap.has(k);
+    const isLight = isLightBlock(id);
+    if (isLight) lightBlockMap.set(k, id);
+    else lightBlockMap.delete(k);
     if (wasLight !== isLight) {
       updateTorchLights();
       const ccx = Math.floor(x / 16), ccz = Math.floor(z / 16);
@@ -2700,7 +2831,8 @@ function tryPlaceFromCross() {
       chunkManager.enqueueMesh(Math.floor(hit.x / 16), Math.floor(hit.z / 16));
       return 'door';
     }
-    if (hit.id === 27) { openChest(hit.x, hit.y, hit.z); return 'chest'; } // sandık
+    if (hit.id === 27) { openChest(hit.x, hit.y, hit.z, false); return 'chest'; } // sandık
+    if (hit.id === 217) { openChest(hit.x, hit.y, hit.z, true); return 'chest'; } // fıçı (27 slot)
     if (hit.id === 168) { openCommandBlock(hit.x, hit.y, hit.z); return 'cmdblock'; } // komut bloğu
     if (hit.id === 190 || hit.id === 191) { trySleepInBed(hit.x, hit.y, hit.z); return 'bed'; } // kırmızı yatak
   }
@@ -3035,6 +3167,10 @@ document.addEventListener('mousedown', (e) => {
   } else if (e.button === 2) {
     // MC 1.21.1: eldeki yemek -> sağ tık BASILI tutarak 1.6sn ye; erken bırakılırsa iptal olur!
     if (startEating()) { mouseR = true; return; }
+    // MC 1.21.1: Ender İncisi (tek tık) & Kartopu (tık + basılı tutarak seri atış)
+    const thr = tryRightClickThrowable();
+    if (thr === 'pearl' || thr === 'pearl_cd') { mouseR = false; return; }
+    if (thr === 'snowball' || thr === 'snowball_cd') { mouseR = true; placeCd = 0.18; return; }
     // MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
     if (r) fpHand?.triggerSwing();
@@ -3047,6 +3183,129 @@ document.addEventListener('mousedown', (e) => {
     pickBlockFromCross();
   }
 });
+// ===== FIRLATILABİLİR EŞYALAR: ENDER İNCİSİ (300) & KARTOPU (302) =====
+const playerProjectiles = [];
+let pearlCooldown = 0;
+let snowballCooldown = 0;
+function clearPlayerProjectiles() {
+  for (const p of playerProjectiles) {
+    try { scene.remove(p.mesh); p.mesh.geometry?.dispose?.(); p.mesh.material?.dispose?.(); } catch {}
+  }
+  playerProjectiles.length = 0;
+}
+function throwProjectile(type) {
+  if (!chunkManager || player.dead) return false;
+  if (type === 'ender_pearl') {
+    if (pearlCooldown > 0) return false;
+    pearlCooldown = 0.85;
+  } else if (type === 'snowball') {
+    if (snowballCooldown > 0) return false;
+    snowballCooldown = 0.18;
+  } else return false;
+
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const start = new THREE.Vector3(player.pos.x, player.pos.y + EYE - 0.1, player.pos.z).addScaledVector(dir, 0.55);
+  const geo = type === 'ender_pearl' ? new THREE.SphereGeometry(0.14, 10, 8) : new THREE.BoxGeometry(0.18, 0.18, 0.18);
+  const mat = type === 'ender_pearl'
+    ? new THREE.MeshBasicMaterial({ color: 0x18b8a8 })
+    : new THREE.MeshLambertMaterial({ color: 0xf4fbff });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(start);
+  scene.add(mesh);
+
+  const speed = type === 'ender_pearl' ? 24 : 25;
+  const vel = dir.clone().multiplyScalar(speed);
+  vel.y += 1.6;
+  playerProjectiles.push({ type, mesh, pos: start, vel, life: 6.0 });
+
+  if (GAMEMODE === 'survival') {
+    inventory?.consumeSelected();
+    renderHotbar();
+  }
+  fpHand?.triggerSwing();
+  try { playBowShoot(); } catch {}
+  return true;
+}
+function updatePlayerProjectiles(dt) {
+  if (pearlCooldown > 0) pearlCooldown = Math.max(0, pearlCooldown - dt);
+  if (snowballCooldown > 0) snowballCooldown = Math.max(0, snowballCooldown - dt);
+  if (!playerProjectiles.length || !chunkManager) return;
+
+  for (let i = playerProjectiles.length - 1; i >= 0; i--) {
+    const p = playerProjectiles[i];
+    p.life -= dt;
+    p.vel.y -= 18 * dt;
+
+    // Alt adımlarla tünel geçişini engelle
+    const steps = 3;
+    const subDt = dt / steps;
+    let hitPos = null;
+    let hitMob = null;
+    for (let s = 0; s < steps; s++) {
+      const prev = p.pos.clone();
+      p.pos.addScaledVector(p.vel, subDt);
+      if (solidAt(p.pos.x, p.pos.y, p.pos.z)) {
+        hitPos = prev;
+        break;
+      }
+      if (mobMgr) {
+        for (const m of mobMgr.mobs) {
+          if (m.dead) continue;
+          const dx = p.pos.x - m.pos.x, dz = p.pos.z - m.pos.z;
+          const r = m.spec.radius + 0.25;
+          if (dx * dx + dz * dz <= r * r && p.pos.y >= m.pos.y && p.pos.y <= m.pos.y + m.spec.height) {
+            hitMob = m;
+            hitPos = prev;
+            break;
+          }
+        }
+        if (hitMob) break;
+      }
+    }
+    p.mesh.position.copy(p.pos);
+    p.mesh.rotation.x += dt * 10;
+    p.mesh.rotation.y += dt * 8;
+
+    if (hitPos || p.life <= 0) {
+      if (hitPos) {
+        if (p.type === 'ender_pearl') {
+          let tx = hitPos.x, ty = Math.max(MIN_Y + 2, hitPos.y), tz = hitPos.z;
+          // Güvenli yüzeye hizala (blok içine sıkışmasın)
+          let guard = 0;
+          while (collides(tx, ty, tz) && guard < 4) { ty += 0.55; guard++; }
+          player.pos.set(tx, ty, tz);
+          player.vel.set(0, 0, 0);
+          player.fallStartY = ty;
+          effects?.spawnEnderParticles(tx, ty + 0.4, tz, 28);
+          try { playHit(); } catch {}
+          if (GAMEMODE === 'survival' && !player.dead && !IS_SPECTATOR) {
+            damagePlayer(5, 'Ender İncisi');
+          }
+        } else if (p.type === 'snowball') {
+          effects?.spawnSnowParticles(p.pos.x, p.pos.y, p.pos.z, 12);
+          if (hitMob && mobMgr) {
+            mobMgr.hitMob(hitMob, 0.01, { x: p.vel.x, z: p.vel.z }, {
+              spawnDrop: (id, x, y, z, kind) => effects?.spawnDrop(id, x, y, z, null, kind),
+            });
+          }
+        }
+      }
+      try { scene.remove(p.mesh); p.mesh.geometry?.dispose?.(); p.mesh.material?.dispose?.(); } catch {}
+      playerProjectiles.splice(i, 1);
+    }
+  }
+}
+
+// İlk sağ tık basışında (mousedown) fırlatma/yeme/yerleştirme
+function tryRightClickThrowable() {
+  const sel = inventory?.selectedSlot();
+  if (!sel || (sel.kind || defaultKindOf(sel.id)) !== 'item') return null;
+  if (sel.id === 300) return throwProjectile('ender_pearl') ? 'pearl' : 'pearl_cd';
+  if (sel.id === 302) return throwProjectile('snowball') ? 'snowball' : 'snowball_cd';
+  return null;
+}
+
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0) { mouseL = false; hideBreakBar(); }
   if (e.button === 2) { mouseR = false; placeCd = 0; cancelEating(); }
@@ -3180,38 +3439,43 @@ function animate() {
       const parts = m.parts;
 
       m.setHurt(playerHurtFlashT > 0);
-      // MC Java 3. şahıs gövde yönelimi: hareket ederken gövde hareket yönüne yumuşakça hizalanır, kafa bağımsız bakar!
+      // MC 1.21.1 Otantik 3. Şahıs Gövde Yönelimi:
+      // - Kafa kamerayı anlık takip eder, gövde kafadan en fazla ±45° (0.785 rad) ayrılabilir.
+      // - İleri/çapraz yürürken gövde yumuşakça hizalanır; geri veya yana (strafe) yürürken 90°/180° dönmez!
       const moveDX = player.pos.x - localPrevX, moveDZ = player.pos.z - localPrevZ;
       if (moving) {
         const moveYaw = Math.atan2(-moveDX, -moveDZ);
-        // Geri yürürken gövde ters dönmez, bakış yönünde kalır
         let diffMove = ((moveYaw - player.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
         if (diffMove < -Math.PI) diffMove += Math.PI * 2;
-        const desiredBody = Math.abs(diffMove) > Math.PI * 0.65 ? player.yaw : moveYaw;
-        localBodyYaw = lerpAngleShort(localBodyYaw, desiredBody, dt * 11);
-      } else {
-        // Dururken kafa gövdeden ±50° (0.87 rad) fazla dönerse gövde yumuşakça kafayı takip eder
-        let headDiff = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-        if (headDiff < -Math.PI) headDiff += Math.PI * 2;
-        if (Math.abs(headDiff) > 0.87) {
-          localBodyYaw = lerpAngleShort(localBodyYaw, player.yaw - Math.sign(headDiff) * 0.87, dt * 10);
-        }
+        // Sadece ileri/hafif çapraz harekette (±60° içinde) gövde hafifçe hareket yönüne eğilir;
+        // geri yürüyüş veya saf yan adım (strafe) sırasında gövde bakış yönünde (player.yaw) kalır.
+        const desiredBody = Math.abs(diffMove) < 1.05
+          ? player.yaw + THREE.MathUtils.clamp(diffMove * 0.45, -0.45, 0.45)
+          : player.yaw;
+        localBodyYaw = lerpAngleShort(localBodyYaw, desiredBody, dt * 8.5);
+      }
+      // Kafa ile gövde arasındaki yatay açı farkı max ±45° (0.785 rad)
+      let headDiff = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (headDiff < -Math.PI) headDiff += Math.PI * 2;
+      if (Math.abs(headDiff) > 0.785) {
+        localBodyYaw = lerpAngleShort(localBodyYaw, player.yaw - Math.sign(headDiff) * 0.785, dt * 14);
       }
       let relHeadYaw = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
       if (relHeadYaw < -Math.PI) relHeadYaw += Math.PI * 2;
-      relHeadYaw = THREE.MathUtils.clamp(relHeadYaw, -1.1, 1.1);
+      relHeadYaw = THREE.MathUtils.clamp(relHeadYaw, -0.87, 0.87);
 
-      m.root.position.set(player.pos.x, player.pos.y - (sneak ? 0.12 : 0) + (swimming ? 0.45 : 0), player.pos.z);
+      m.root.position.set(player.pos.x, player.pos.y - (sneak ? 0.10 : 0) + (swimming ? 0.45 : 0), player.pos.z);
       m.root.rotation.y = localBodyYaw + Math.PI;
       m.root.rotation.x = THREE.MathUtils.lerp(m.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
 
-      const targetTorsoX = sneak ? 0.48 : (sprint ? 0.12 : 0);
+      const targetTorsoX = sneak ? 0.48 : (sprint ? 0.10 : 0);
       if (parts.torso) parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
-      parts.head.position.set(0, (sneak ? 21.2 : 24) * S, (sneak ? 2.5 : 0) * S);
+      // MC 1.21.1 Eğilme (Sneak) kafa ve kol ofsetleri: gövde pivotu y=12'den 0.48 rad eğildiğinde boyun (22.6, +5.2) noktasındadır -> kafa asla gövde içine girmez!
+      parts.head.position.set(0, (sneak ? 22.6 : 24) * S, (sneak ? 5.2 : 0) * S);
       parts.head.rotation.y = relHeadYaw;
       parts.head.rotation.x = -(player.pitch || 0) - (swimming ? 0.9 : 0);
-      parts.rightArm.position.set(-(localPlayerSlim ? 5.5 : 6) * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
-      parts.leftArm.position.set((localPlayerSlim ? 5.5 : 6) * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
+      parts.rightArm.position.set(-(localPlayerSlim ? 5.5 : 6) * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
+      parts.leftArm.position.set((localPlayerSlim ? 5.5 : 6) * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
       parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
       parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
 
@@ -3224,19 +3488,23 @@ function animate() {
         parts.leftArm.rotation.x = -2.2 + Math.cos(localWalkPhase) * 0.45;
         parts.rightArm.rotation.x = -2.2 - Math.cos(localWalkPhase) * 0.45;
       } else {
-        if (moving) localWalkPhase += dt * Math.min(15, moveSpd * (sprint ? 2.6 : 2.1));
-        const amp = !player.onGround ? 0.35 : (sprint ? 1.0 : (sneak ? 0.42 : 0.65));
-        const sw = moving ? Math.sin(localWalkPhase) * amp : (!player.onGround ? 0.32 : 0);
+        // Yumuşak limbSwing sönümlemesi (durunca aniden sıfırlanmaz)
+        if (moving) localWalkPhase += dt * Math.min(14, moveSpd * (sprint ? 2.4 : 2.0));
+        const targetAmp = moving
+          ? (!player.onGround ? 0.35 : (sprint ? 0.92 : (sneak ? 0.40 : 0.62)))
+          : (!player.onGround ? 0.22 : 0);
+        m._limbAmp = THREE.MathUtils.lerp(m._limbAmp || 0, targetAmp, Math.min(1, dt * 11));
+        const sw = Math.sin(localWalkPhase) * m._limbAmp;
         parts.leftLeg.rotation.x = sw;
         parts.rightLeg.rotation.x = -sw;
-        parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.85;
+        parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.82;
         if (localSwingT > 0) {
           localSwingT = Math.max(0, localSwingT - dt);
           const k = Math.sin((localSwingT / 0.25) * Math.PI);
           parts.rightArm.rotation.x = -0.35 - k * 1.45;
           parts.rightArm.rotation.z = -k * 0.25;
         } else {
-          parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (localHeldKey ? -0.25 : 0) + sw * 0.85;
+          parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (localHeldKey ? -0.25 : 0) + sw * 0.82;
           parts.rightArm.rotation.z = 0;
         }
       }
@@ -3398,15 +3666,20 @@ function animate() {
       }
     }
     else highlight.visible = false;
-    // MC: sağ basılı sürekli koyma (yaratıcı + hayatta kalma). Masa/fırın açılırsa tutmayı bırak.
-    if (mouseR && !anyOverlay()) {
-      placeCd -= dt;
-      if (placeCd <= 0) {
-        const r = tryPlaceFromCross();
-        if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest') mouseR = false;
-        else placeCd = PLACE_INTERVAL;
-        // survival'da blok bittiyse spam yapma: bir süre bekle
-        if (r === 'none' && GAMEMODE === 'survival' && !selectedId()) placeCd = 0.5;
+    // MC: sağ basılı sürekli koyma veya Kartopu seri fırlatma (yaratıcı + hayatta kalma). Masa/fırın açılırsa tutmayı bırak.
+    if (mouseR && !anyOverlay() && !player.eating) {
+      const selR = inventory?.selectedSlot();
+      if (selR && (selR.kind || defaultKindOf(selR.id)) === 'item' && selR.id === 302) {
+        if (snowballCooldown <= 0) throwProjectile('snowball');
+      } else {
+        placeCd -= dt;
+        if (placeCd <= 0) {
+          const r = tryPlaceFromCross();
+          if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest') mouseR = false;
+          else placeCd = PLACE_INTERVAL;
+          // survival'da blok bittiyse spam yapma: bir süre bekle
+          if (r === 'none' && GAMEMODE === 'survival' && !selectedId()) placeCd = 0.5;
+        }
       }
     }
     // MC: creative sol basılı sürekli kırma (neredeyse anında)
@@ -3568,6 +3841,11 @@ function animate() {
         decayingLeaves.delete(k);
       }
     }
+  }
+
+  // Fırlatılan Ender İncisi & Kartopu güncellemesi
+  if (chunkManager && !paused) {
+    try { updatePlayerProjectiles(simDt); } catch {}
   }
 
   // Gece Mob Sistemi: Zombi, İskelet, Creeper, Örümcek güncellemesi
@@ -3802,7 +4080,7 @@ async function enterWorld(id, opts = null) {
     disposeWorld();
     try { effects?.clearAll?.(); } catch {}
     torchMap.clear();
-    lightBlockSet.clear();
+    lightBlockMap.clear();
     lavaSet.clear();
     for (const L of torchLights) L.intensity = 0;
     mouseL = false; mouseR = false; placeCd = 0; hideBreakBar(); try { effects?.hideCrack(); } catch {}
@@ -3896,10 +4174,10 @@ async function enterWorld(id, opts = null) {
         const { blocks, cx, cz } = c;
         for (let i = 0; i < blocks.length; i++) {
           const bid = blocks[i];
-          if (bid === 176 || bid === 181) {
+          if (isLightBlock(bid)) {
             const y = MIN_Y + Math.floor(i / 256);
             const lz = Math.floor((i % 256) / 16), lx = i % 16;
-            lightBlockSet.add(tkey(cx * 16 + lx, y, cz * 16 + lz));
+            lightBlockMap.set(tkey(cx * 16 + lx, y, cz * 16 + lz), bid);
             continue;
           }
           if (fluidTypeOf(bid) !== FLUID_LAVA) continue;
@@ -3939,10 +4217,10 @@ async function enterWorld(id, opts = null) {
         if (++lavaIn > 600) break; // tavan: yoğun lav cepleri mesh maliyetini şişirmesin
         out.push([x, y, z, 15]);
       }
-      for (const k of lightBlockSet) {
+      for (const [k, bid] of lightBlockMap.entries()) {
         const [x, y, z] = k.split(',').map(Number);
         if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
-        out.push([x, y, z, 15]);
+        out.push([x, y, z, bid === 229 ? 10 : 15]);
       }
       return out;
     };
@@ -3950,6 +4228,7 @@ async function enterWorld(id, opts = null) {
     chunkManager.chestState = (x, y, z) => { try { return chestMgr.info(x, y, z); } catch { return null; } };
     chunkManager.furnaceFacing = (x, y, z) => {
       try {
+        if (openBarrelKey && openBarrelKey === tkey(x, y, z) && chunkManager.getBlock(x, y, z) === 217) return 1;
         const dk = dirBlockMap.get(tkey(x, y, z));
         if (dk !== undefined) return dk;
         const st = furnaceMgr.map.get(x + ',' + y + ',' + z);
@@ -4389,6 +4668,8 @@ async function exitToMenu(save = true) {
   try { craftTable?.close(false); } catch {}
   try { furnaceUI?.close(); } catch {}
   try { chestUI?.close(); } catch {}
+  openBarrelKey = null;
+  clearPlayerProjectiles();
   try { inventory?.close(); } catch {}
   try { mobMgr?.clear(); } catch {}
   try { fallSim?.clear(); } catch {}

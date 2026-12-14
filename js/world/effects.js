@@ -253,6 +253,46 @@ export class Effects {
     }
   }
 
+  // Ender İncisi ışınlanma mor/eflatun portal partikülleri
+  spawnEnderParticles(x, y, z, count = 26) {
+    const budget = particleBudget();
+    if (budget <= 0) return;
+    const n = Math.max(6, Math.round(count * budget));
+    const palette = [0x9b30ff, 0xc855ff, 0x6a0dad, 0xe08cff];
+    for (let i = 0; i < n; i++) {
+      if (this.parts.length > 240) { const p = this.parts.shift(); this.scene.remove(p.m); p.m.material.dispose(); }
+      const col = palette[i % palette.length];
+      const m = new THREE.Mesh(this.partGeo, new THREE.MeshBasicMaterial({ color: col }));
+      m.position.set(x + (Math.random() - 0.5) * 1.1, y + Math.random() * 1.7, z + (Math.random() - 0.5) * 1.1);
+      this.scene.add(m);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.2 + Math.random() * 2.6;
+      this.parts.push({
+        m,
+        life: 0.45 + Math.random() * 0.45,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 1.2 + Math.random() * 2.5, Math.sin(ang) * spd),
+      });
+    }
+  }
+
+  // Kartopu çarpma kar partikülleri
+  spawnSnowParticles(x, y, z, count = 12) {
+    const budget = particleBudget();
+    if (budget <= 0) return;
+    const n = Math.max(4, Math.round(count * budget));
+    for (let i = 0; i < n; i++) {
+      if (this.parts.length > 240) { const p = this.parts.shift(); this.scene.remove(p.m); p.m.material.dispose(); }
+      const m = new THREE.Mesh(this.partGeo, new THREE.MeshLambertMaterial({ color: i % 2 === 0 ? 0xf4fbff : 0xdbefff }));
+      m.position.set(x + (Math.random() - 0.5) * 0.35, y + (Math.random() - 0.5) * 0.35, z + (Math.random() - 0.5) * 0.35);
+      this.scene.add(m);
+      this.parts.push({
+        m,
+        life: 0.35 + Math.random() * 0.25,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 4.5, 1.5 + Math.random() * 2.8, (Math.random() - 0.5) * 4.5),
+      });
+    }
+  }
+
   // MC gibi 6 yüzlü mini blok: [sağ, sol, üst, alt, ön, arka]
   // Eşyalar (id>=100) için düz item ikonlu küçük kutu.
   dropMats(id, kind = null) {

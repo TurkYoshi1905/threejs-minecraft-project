@@ -299,7 +299,7 @@ export class ChunkManager {
     const baseWX = cx * 16, baseWZ = cz * 16;
     for (let i = 0; i < blocks.length; i++) {
       const id = blocks[i];
-      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && id !== 147 && id !== 148 && id !== 149 && id !== 169 && id !== 199 && id !== 214 && (id < 186 || id > 197)) continue;
+      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && id !== 147 && id !== 148 && id !== 149 && id !== 169 && id !== 199 && id !== 214 && id !== 217 && (id < 186 || id > 197)) continue;
       const y = MIN_Y + Math.floor(i / 256);
       const lz = Math.floor((i % 256) / 16), lx = i % 16;
       const wx = baseWX + lx, wz = baseWZ + lz;
@@ -307,7 +307,7 @@ export class ChunkManager {
       if (id === 21 && this.torchFacing) {
         if (!torches) torches = {};
         torches[ck] = this.torchFacing(wx, y, wz) || 0;
-      } else if ((id === 22 || id === 24 || id === 199 || id === 214) && this.furnaceFacing) {
+      } else if ((id === 22 || id === 24 || id === 199 || id === 214 || id === 217) && this.furnaceFacing) {
         if (!furnaces) furnaces = {};
         furnaces[ck] = this.furnaceFacing(wx, y, wz) || 0;
       } else if ((id === 25 || id === 26) && this.doorState) {

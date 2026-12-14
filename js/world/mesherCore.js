@@ -542,25 +542,58 @@ function addCarpet(bucket, wx, y, wz, rect, light) {
   addSubBox(bucket, wx, y, wz, wx + 1, y + 1 / 16, wz + 1, rect, light, true);
 }
 
-// MC 1.21.1 3D Fener (Lantern)
-function addLantern(bucket, wx, y, wz, rect, light) {
-  addSubBox(bucket, wx + 5 / 16, y, wz + 5 / 16, wx + 11 / 16, y + 7 / 16, wz + 11 / 16, rect, 1.0, true);
-  addSubBox(bucket, wx + 6 / 16, y + 7 / 16, wz + 6 / 16, wx + 10 / 16, y + 9 / 16, wz + 10 / 16, rect, 0.92, true);
+// MC 1.21.1 3D Fener Prizması: koyu demir taban + sıcak parlayan cam çekirdek + 4 demir köşe direği + üst kapak + asma halkası/zincir
+function addLantern(bucket, wx, y, wz, uvMap, ceilingAbove) {
+  const iron = uvMap['lantern_iron'] || uvMap['iron_block'] || uvMap['stone'];
+  const glow = uvMap['lantern_glow'] || uvMap['glowstone'] || uvMap['stone'];
+  const yOff = ceilingAbove ? 1 / 16 : 0;
+  // Alt demir taban (6x1.5x6)
+  addSubBox(bucket, wx + 5 / 16, y + yOff, wz + 5 / 16, wx + 11 / 16, y + yOff + 1.5 / 16, wz + 11 / 16, iron, 0.9, true);
+  // Parlayan turuncu/sarı cam çekirdek (5x5x5)
+  addSubBox(bucket, wx + 5.5 / 16, y + yOff + 1.5 / 16, wz + 5.5 / 16, wx + 10.5 / 16, y + yOff + 6.5 / 16, wz + 10.5 / 16, glow, 1.0, true);
+  // 4 köşede ince demir çerçeve çubukları
+  const cs = 1 / 16;
+  for (const [cx, cz] of [[5 / 16, 5 / 16], [10 / 16, 5 / 16], [5 / 16, 10 / 16], [10 / 16, 10 / 16]]) {
+    addSubBox(bucket, wx + cx, y + yOff + 1.5 / 16, wz + cz, wx + cx + cs, y + yOff + 6.5 / 16, wz + cz + cs, iron, 0.88, true);
+  }
+  // Üst demir çerçeve (6x1.5x6) + tepe kapağı (4x1.5x4)
+  addSubBox(bucket, wx + 5 / 16, y + yOff + 6.5 / 16, wz + 5 / 16, wx + 11 / 16, y + yOff + 8 / 16, wz + 11 / 16, iron, 0.92, true);
+  addSubBox(bucket, wx + 6 / 16, y + yOff + 8 / 16, wz + 6 / 16, wx + 10 / 16, y + yOff + 9.5 / 16, wz + 10 / 16, iron, 0.92, true);
+  // Asma halkası (tavanda blok varsa tavana kadar zincir uzatır)
+  const topY = ceilingAbove ? (y + 1) : (y + yOff + 11.5 / 16);
+  addSubBox(bucket, wx + 7.2 / 16, y + yOff + 9.5 / 16, wz + 7.2 / 16, wx + 8.8 / 16, topY, wz + 8.8 / 16, iron, 0.85, true);
 }
 
-// MC 1.21.1 Demir Parmaklık (Iron Bars): dinamik komşu bağlantılı ince parmaklık
-function addIronBars(bucket, wx, y, wz, rect, getAt, light) {
+// MC 1.21.1 Demir Parmaklık (Iron Bars): kapalı 3D hacimli demir çubuklar (çift levha boşluğu yok!)
+function addIronBars(bucket, wx, y, wz, uvMap, getAt, light) {
+  const metal = uvMap['iron_bar_metal'] || uvMap['iron_block'] || uvMap['stone'];
   const c0 = 7 / 16, c1 = 9 / 16;
-  addSubBox(bucket, wx + c0, y, wz + c0, wx + c1, y + 1, wz + c1, rect, light, true);
+  // Merkez 2x16x2 dikey demir direk
+  addSubBox(bucket, wx + c0, y, wz + c0, wx + c1, y + 1, wz + c1, metal, light, true);
   const connects = (nid) => {
     if (!nid) return false;
     const nb = BLOCKS[nid];
     return !!(nb && (nb.bars || !nb.saydam));
   };
-  if (connects(getAt(1, 0, 0))) addSubBox(bucket, wx + c1, y, wz + c0, wx + 1, y + 1, wz + c1, rect, light, true);
-  if (connects(getAt(-1, 0, 0))) addSubBox(bucket, wx, y, wz + c0, wx + c0, y + 1, wz + c1, rect, light, true);
-  if (connects(getAt(0, 0, 1))) addSubBox(bucket, wx + c0, y, wz + c1, wx + c1, y + 1, wz + 1, rect, light, true);
-  if (connects(getAt(0, 0, -1))) addSubBox(bucket, wx + c0, y, wz, wx + c1, y + 1, wz + c0, rect, light, true);
+  const px = connects(getAt(1, 0, 0)), nx = connects(getAt(-1, 0, 0));
+  const pz = connects(getAt(0, 0, 1)), nz = connects(getAt(0, 0, -1));
+  // Bağlı yönlere kapalı 2px kalınlığında dikey parmaklık çubukları + üst/orta/alt yatay bağlantı çubukları
+  if (px) {
+    addSubBox(bucket, wx + 13 / 16, y, wz + c0, wx + 15 / 16, y + 1, wz + c1, metal, light, true);
+    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx + c1, y + ry, wz + 7.3 / 16, wx + 1, y + ry + 1.5 / 16, wz + 8.7 / 16, metal, light, true);
+  }
+  if (nx) {
+    addSubBox(bucket, wx + 1 / 16, y, wz + c0, wx + 3 / 16, y + 1, wz + c1, metal, light, true);
+    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx, y + ry, wz + 7.3 / 16, wx + c0, y + ry + 1.5 / 16, wz + 8.7 / 16, metal, light, true);
+  }
+  if (pz) {
+    addSubBox(bucket, wx + c0, y, wz + 13 / 16, wx + c1, y + 1, wz + 15 / 16, metal, light, true);
+    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx + 7.3 / 16, y + ry, wz + c1, wx + 8.7 / 16, y + ry + 1.5 / 16, wz + 1, metal, light, true);
+  }
+  if (nz) {
+    addSubBox(bucket, wx + c0, y, wz + 1 / 16, wx + c1, y + 1, wz + 3 / 16, metal, light, true);
+    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx + 7.3 / 16, y + ry, wz, wx + 8.7 / 16, y + ry + 1.5 / 16, wz + c0, metal, light, true);
+  }
 }
 
 export function buildChunkGeometry(
@@ -711,7 +744,7 @@ export function buildChunkGeometry(
             return getBlockGlobal(baseWX + nx2, ny2, baseWZ + nz2);
           };
           if (b.fence) addFence(op, wx, y, wz, rect, getAt, faceLight);
-          else addIronBars(op, wx, y, wz, rect, getAt, faceLight);
+          else addIronBars(op, wx, y, wz, uvMap, getAt, faceLight);
           continue;
         }
 
@@ -739,8 +772,8 @@ export function buildChunkGeometry(
         // Fener (Lantern)
         if (b.lantern) {
           const wx = baseWX + lx;
-          const rect = uvMap['lantern'] || uvMap['glowstone'] || uvMap['stone'];
-          addLantern(em, wx, y, wz, rect, 1.0);
+          const aboveId = (y + 1 <= maxY) ? blocks[(yi + 1) * 256 + lz * 16 + lx] : 0;
+          addLantern(em, wx, y, wz, uvMap, isOpaqueFast(aboveId));
           continue;
         }
 
@@ -796,8 +829,8 @@ export function buildChunkGeometry(
             }
           }
 
-          const ff = (id === 22 || id === 24 || id === 199 || id === 214) && getFurnace ? (getFurnace(wx, y, wz) || 0) : 0;
-          const tex = faceTextureName(id, f.dir, ff, 0);
+          const ff = (id === 22 || id === 24 || id === 199 || id === 214 || id === 217) && getFurnace ? (getFurnace(wx, y, wz) || 0) : 0;
+          const tex = (id === 217 && f.dir === 'py' && ff === 1) ? 'barrel_top_open' : faceTextureName(id, f.dir, ff, 0);
           const rect = uvMap[tex] || uvMap['stone'];
           const tint = TINTS[tex] || WHITE;
           const baseR = tint[0] * f.shade * faceLight;
