@@ -160,3 +160,55 @@ export function playShear() {
     o.start(t); o.stop(t + 0.055);
   }
 }
+
+// Çit kapısı (Fence Gate) açılma / kapanma ahşap sesi
+export function playFenceGate(open = true) {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const vol = masterGain(window.gameSettings?.volume);
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(open ? 190 : 250, t0);
+  o.frequency.exponentialRampToValueAtTime(open ? 290 : 140, t0 + 0.085);
+  g.gain.setValueAtTime(0.18 * vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.10);
+  o.connect(g).connect(a.destination);
+  o.start(t0); o.stop(t0 + 0.11);
+}
+
+// MC 1.21.1 XP küresi toplama tiz çınlaması
+export function playXpPickup() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const vol = masterGain(window.gameSettings?.volume);
+  const baseF = 780 + Math.random() * 440;
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(baseF, t0);
+  o.frequency.exponentialRampToValueAtTime(baseF * 1.18, t0 + 0.075);
+  g.gain.setValueAtTime(0.13 * vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+  o.connect(g).connect(a.destination);
+  o.start(t0); o.stop(t0 + 0.1);
+}
+
+// MC 1.21.1 Seviye Atlama (Level Up) melodik akoru
+export function playLevelUp() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const vol = masterGain(window.gameSettings?.volume);
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 - E5 - G5 - C6
+  notes.forEach((freq, idx) => {
+    const t = t0 + idx * 0.065;
+    const o = a.createOscillator();
+    const g = a.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.16 * vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    o.connect(g).connect(a.destination);
+    o.start(t); o.stop(t + 0.30);
+  });
+}

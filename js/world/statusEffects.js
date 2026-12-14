@@ -159,6 +159,39 @@ export class StatusEffectManager {
     return this.active.has(id);
   }
 
+  // Dünya kaydı için aktif durum efektlerini kalan süreleriyle dışa aktar
+  serialize() {
+    const out = [];
+    for (const e of this.active.values()) {
+      if (Number.isFinite(e.remaining) && e.remaining <= 0) continue;
+      out.push({
+        id: e.id,
+        level: e.level,
+        remaining: Number.isFinite(e.remaining) ? Math.round(e.remaining * 100) / 100 : -1,
+      });
+    }
+    return out;
+  }
+
+  // Kayıtlı dünyadan aktif durum efektlerini tam kalan süreleriyle geri yükle
+  deserialize(list) {
+    this.active.clear();
+    if (Array.isArray(list)) {
+      for (const it of list) {
+        if (!it || !EFFECT_DEFS[it.id]) continue;
+        const rem = it.remaining === -1 ? Infinity : Number(it.remaining);
+        if (Number.isFinite(rem) && rem <= 0) continue;
+        this.active.set(it.id, {
+          id: it.id,
+          level: Math.max(1, Math.min(10, Math.floor(+it.level) || 1)),
+          remaining: rem,
+          regenAcc: 0,
+        });
+      }
+    }
+    this.renderHUD();
+  }
+
   // MC 1.21.1 Gece Görüşü faktörü (0..1): son 10 saniyede yanıp söner
   nightVisionFactor() {
     const e = this.active.get('night_vision');

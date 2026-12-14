@@ -143,6 +143,11 @@ export class MultiplayerManager {
     this.onRemoteTp = opts.onRemoteTp || (() => {});
     this.onHostShutdown = opts.onHostShutdown || (() => {});
     this.getLocalState = opts.getLocalState || (() => null);
+    this.getFullWorldSnapshot = opts.getFullWorldSnapshot || (() => null);
+    this.onFullWorldSync = opts.onFullWorldSync || (() => {});
+    this.onWorldTime = opts.onWorldTime || (() => {});
+    this.onMobEvent = opts.onMobEvent || (() => {});
+    this.onXpEvent = opts.onXpEvent || (() => {});
 
     this.room = null;
     this.roomId = null;
@@ -151,7 +156,12 @@ export class MultiplayerManager {
     this.allowCheats = true;
     this.maxPlayers = 10;
     this.serverName = '';
-    this.peers = new Map(); // peerId -> { name, skinUrl, model, tag, pos, targetPos, yaw, targetYaw, pitch, swingT, walkPhase, joinedAnnounced, invisible, pingMs, isHost, viaP2P, lastSeen }
+    this.peers = new Map();
+    this._syncBufs = new Map(); // tid -> { total, parts, count }
+    this._syncSeq = 1;
+    this._mobDeltaAcc = 0;
+    this._mobTickNo = 0;
+    this._timeSyncAcc = 0;
     this._rtWs = null;
     this._rtHb = null;
     this._rtRef = 1;
@@ -168,6 +178,10 @@ export class MultiplayerManager {
     this._sendPing = null;
     this._sendPong = null;
     this._sendShutdown = null;
+    this._sendSync = null;
+    this._sendWTime = null;
+    this._sendMob = null;
+    this._sendXp = null;
     this._stateAcc = 0;
     this._pingTimer = null;
     this._hbTimer = null;
@@ -259,7 +273,13 @@ export class MultiplayerManager {
           const st = this.getLocalState();
           if (st) this._rtBroadcast?.('state', { ...st, isHost: this.isHost });
         }
-        if (this.isHost) heartbeatServer(this.roomId, this.playerCount);
+        if (this.isHost) {
+          heartbeatServer(this.roomId, this.playerCount);
+          if (!p._synced) {
+            p._synced = true;
+            this._sendFullSnapshotTo(peerKey, isP2P);
+          }
+        }
       }
       return;
     }
@@ -272,7 +292,13 @@ export class MultiplayerManager {
       if (!p.joinedAnnounced && data.name) {
         p.joinedAnnounced = true;
         this.onChat(`${p.name} oyuna katıldı`, 'ok');
-        if (this.isHost) heartbeatServer(this.roomId, this.playerCount);
+        if (this.isHost) {
+          heartbeatServer(this.roomId, this.playerCount);
+          if (!p._synced) {
+            p._synced = true;
+            this._sendFullSnapshotTo(peerKey, isP2P);
+          }
+        }
       }
       p.targetPos.set(data.x, data.y, data.z);
       p.targetYaw = data.yaw || 0;
@@ -281,6 +307,7 @@ export class MultiplayerManager {
       p.sneaking = !!data.sneaking;
       p.sprinting = !!data.sprinting;
       p.inWater = !!data.inWater;
+      p.swimming = !!data.swimming;
       p.onGround = data.onGround !== false;
       p.invisible = !!data.invisible;
       if (data.gamemode) p.gamemode = data.gamemode;
@@ -288,6 +315,22 @@ export class MultiplayerManager {
       if (Array.isArray(data.armor)) p.model.setArmor(data.armor);
       const hKey = data.heldId ? `${data.heldKind || 'block'}:${data.heldId}` : '';
       if (hKey !== p.heldKey) { p.heldKey = hKey; p.model.setHeldItem(data.heldId, data.heldKind); }
+      return;
+    }
+    if (ev === 'sync' && !this.isHost) {
+      this._receiveSyncChunk(data);
+      return;
+    }
+    if (ev === 'wtime' && !this.isHost) {
+      this.onWorldTime(data);
+      return;
+    }
+    if (ev === 'mob') {
+      this.onMobEvent(data, peerKey);
+      return;
+    }
+    if (ev === 'xp') {
+      this.onXpEvent(data, peerKey);
       return;
     }
     if (ev === 'block') { this.onRemoteBlock(data.x, data.y, data.z, data.id); return; }
@@ -377,6 +420,10 @@ export class MultiplayerManager {
     const [sendPing, getPing] = this.room.makeAction('ping');
     const [sendPong, getPong] = this.room.makeAction('pong');
     const [sendShutdown, getShutdown] = this.room.makeAction('shutdown');
+    const [sendSync, getSync] = this.room.makeAction('sync');
+    const [sendWTime, getWTime] = this.room.makeAction('wtime');
+    const [sendMob, getMob] = this.room.makeAction('mob');
+    const [sendXp, getXp] = this.room.makeAction('xp');
 
     this._sendState = sendState;
     this._sendSkin = sendSkin;
@@ -388,16 +435,26 @@ export class MultiplayerManager {
     this._sendPing = sendPing;
     this._sendPong = sendPong;
     this._sendShutdown = sendShutdown;
+    this._sendSync = sendSync;
+    this._sendWTime = sendWTime;
+    this._sendMob = sendMob;
+    this._sendXp = sendXp;
 
     this.room.onPeerJoin((peerId) => {
       if (this.peers.size + 1 >= this.maxPlayers) return;
-      this._ensurePeer(peerId, 'Oyuncu', 'textures/entity/steve.png');
+      const peer = this._ensurePeer(peerId, 'Oyuncu', 'textures/entity/steve.png');
       // Yeni gelene hemen kendi skin + adımızı gönder
       sendSkin({ name: getPlayerName(), skinUrl: getActiveSkinUrl(), isHost: this.isHost }, peerId);
       const st = this.getLocalState();
       if (st) sendState({ ...st, isHost: this.isHost }, peerId);
       sendPing({ t: performance.now() }, peerId);
-      if (this.isHost) heartbeatServer(this.roomId, this.playerCount);
+      if (this.isHost) {
+        heartbeatServer(this.roomId, this.playerCount);
+        if (!peer._synced) {
+          peer._synced = true;
+          this._sendFullSnapshotTo(peerId, true);
+        }
+      }
     });
 
     this.room.onPeerLeave((peerId) => {
@@ -418,6 +475,10 @@ export class MultiplayerManager {
     getPing((data, peerId) => this._handleIncomingEvent('ping', data, peerId, true));
     getPong((data, peerId) => this._handleIncomingEvent('pong', data, peerId, true));
     getShutdown((data, peerId) => this._handleIncomingEvent('shutdown', data, peerId, true));
+    getSync((data, peerId) => this._handleIncomingEvent('sync', data, peerId, true));
+    getWTime((data, peerId) => this._handleIncomingEvent('wtime', data, peerId, true));
+    getMob((data, peerId) => this._handleIncomingEvent('mob', data, peerId, true));
+    getXp((data, peerId) => this._handleIncomingEvent('xp', data, peerId, true));
 
     this._pingTimer = setInterval(() => {
       const now = performance.now();
@@ -494,6 +555,7 @@ export class MultiplayerManager {
       sneaking: false,
       sprinting: false,
       inWater: false,
+      swimming: false,
       onGround: true,
       invisible: false,
       gamemode: 'survival',
@@ -599,6 +661,115 @@ export class MultiplayerManager {
       await new Promise((r) => setTimeout(r, 120));
     }
     await this.leave();
+  }
+
+  // ===== PARÇALI TAM DÜNYA SENKRONİZASYONU (<=14 KB CHUNKED TRANSFER) =====
+  _sendFullSnapshotTo(peerKey, isP2P) {
+    if (!this.isHost) return;
+    const snap = this.getFullWorldSnapshot?.();
+    if (!snap) return;
+    try {
+      const json = JSON.stringify(snap);
+      const CHUNK = 13500; // WebRTC 16 KB SCTP paket limitinin güvenle altında
+      const total = Math.max(1, Math.ceil(json.length / CHUNK));
+      const tid = `${this.selfId}-${this._syncSeq++}`;
+      const sendOne = (idx) => {
+        const part = json.slice(idx * CHUNK, (idx + 1) * CHUNK);
+        const pkt = { tid, idx, total, chunk: part };
+        if (isP2P && this._sendSync && !peerKey.startsWith('rt:')) {
+          this._sendSync(pkt, peerKey);
+        } else if (this._rtReady) {
+          this._rtBroadcast?.('sync', pkt, peerKey.replace(/^rt:/, ''));
+        }
+      };
+      for (let i = 0; i < total; i++) {
+        setTimeout(() => sendOne(i), i * 16);
+      }
+    } catch {}
+  }
+
+  _receiveSyncChunk(data) {
+    if (!data || !data.tid || typeof data.chunk !== 'string') return;
+    let buf = this._syncBufs.get(data.tid);
+    if (!buf) {
+      buf = { total: data.total || 1, parts: new Array(data.total || 1), count: 0 };
+      this._syncBufs.set(data.tid, buf);
+    }
+    if (buf.parts[data.idx] === undefined) {
+      buf.parts[data.idx] = data.chunk;
+      buf.count++;
+    }
+    if (buf.count >= buf.total) {
+      this._syncBufs.delete(data.tid);
+      try {
+        const snap = JSON.parse(buf.parts.join(''));
+        this.onFullWorldSync(snap);
+      } catch {}
+    }
+  }
+
+  // Otoriter Mob & XP Ağ Olayları
+  sendMobEvent(payload, p2pOnly = false) {
+    if (this._sendMob) this._sendMob(payload);
+    if (!p2pOnly && this._rtReady) this._rtBroadcast?.('mob', payload);
+  }
+
+  sendXpEvent(payload) {
+    if (this._sendXp) this._sendXp(payload);
+    if (this._rtReady) this._rtBroadcast?.('xp', payload);
+  }
+
+  sendWorldTime(timeOfDay, weather = 'clear') {
+    if (!this.isHost) return;
+    const pkt = { timeOfDay, weather };
+    if (this._sendWTime) this._sendWTime(pkt);
+    if (this._rtReady) this._rtBroadcast?.('wtime', pkt);
+  }
+
+  // Host: 12 Hz Delta Sıkıştırma + Mesafe Bazlı Öncelik (Interest Management: <=48 blk 12Hz, 48-72 blk 3Hz, >72 blk durdur)
+  broadcastMobDeltas(mobs) {
+    if (!this.isHost || !this.peers.size || !Array.isArray(mobs) || !mobs.length) return;
+    this._mobTickNo++;
+    const slowTick = (this._mobTickNo % 4) === 0;
+    const peerList = [...this.peers.values()];
+    const hasRealtimeOnlyPeer = peerList.some((pp) => !pp.viaP2P);
+    const deltas = [];
+    for (const m of mobs) {
+      if (m.dead) continue;
+      let minD2 = Infinity;
+      for (const pp of peerList) {
+        const dx = m.pos.x - pp.pos.x, dz = m.pos.z - pp.pos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD2) minD2 = d2;
+      }
+      if (minD2 > 72 * 72) continue;
+      if (minD2 > 48 * 48 && !slowTick) continue;
+      const moved = Math.hypot(m.pos.x - (m._lastNetX || 0), m.pos.y - (m._lastNetY || 0), m.pos.z - (m._lastNetZ || 0));
+      const turned = Math.abs(wrapAngle(m.yaw - (m._lastNetYaw || 0)));
+      const hurtFlag = m.hurtTimer > 0.18 ? 8 : 0;
+      if (moved < 0.04 && turned < 0.06 && !hurtFlag) continue;
+      m._lastNetX = m.pos.x;
+      m._lastNetY = m.pos.y;
+      m._lastNetZ = m.pos.z;
+      m._lastNetYaw = m.yaw;
+      const flags = (m.angry ? 1 : 0) | (m.onFireTimer > 0 ? 2 : 0) | (m.sheared ? 4 : 0) | hurtFlag;
+      deltas.push([
+        m.netId,
+        Math.round(m.pos.x * 10),
+        Math.round(m.pos.y * 10),
+        Math.round(m.pos.z * 10),
+        Math.round(m.yaw * 100),
+        flags,
+      ]);
+      if (deltas.length >= 60) break;
+    }
+    if (!deltas.length) return;
+    const payload = { op: 'delta', d: deltas };
+    if (this._sendMob) this._sendMob(payload);
+    // Supabase Free Plan koruması: Realtime WSS yedeğine sadece P2P olmayan peer varsa ve 6 Hz'de yolla!
+    if (hasRealtimeOnlyPeer && this._rtReady && (this._mobTickNo % 2 === 0)) {
+      this._rtBroadcast?.('mob', payload);
+    }
   }
 
   sendCrit(x, y, z) {
@@ -716,6 +887,7 @@ export class MultiplayerManager {
         sneaking: p.sneaking,
         sprinting: p.sprinting,
         inWater: p.inWater,
+        swimming: p.swimming,
         onGround: p.onGround,
         swinging: p.swingT > 0,
         swingT: p.swingT,
@@ -759,6 +931,7 @@ export class MultiplayerManager {
     this.peers.clear();
     this.roomId = null;
     this.isHost = false;
-    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = null;
+    this._syncBufs.clear();
+    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = this._sendSync = this._sendWTime = this._sendMob = this._sendXp = null;
   }
 }

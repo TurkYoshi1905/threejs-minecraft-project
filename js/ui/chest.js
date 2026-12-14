@@ -190,10 +190,12 @@ export class ChestUI {
     d.dataset.index = vi;
     if (content) {
       const kind = content.kind || kindOf(content.id);
+      d.dataset.tipId = String(content.id);
+      d.dataset.tipKind = kind;
+      if (typeof content.dur === 'number') d.dataset.tipDur = String(content.dur);
       const img = document.createElement('img');
       img.src = this.getIcon(content.id, kind);
       img.alt = nameOf(kind, content.id);
-      img.title = img.alt;
       img.draggable = false;
       d.appendChild(img);
       if (content.count > 1) {

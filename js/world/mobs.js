@@ -335,37 +335,39 @@ function buildSnowGolemModel(mat) {
 
 function buildHorseModel(mat) {
   const root = new THREE.Group();
-  // MC 1.21.1 Horse (64x64): gövde (10,10,22) @ (0,32)
-  const body = makePart(10, 10, 22, 0, 32, 64, 64, mat, 0, 16, 0);
+  // MC 1.21.1 Dengeli At Oranları (64x64): gövde (10,10,22) @ (0,32)
+  const body = makePart(10, 10, 22, 0, 32, 64, 64, mat, 0, 15.5, 0);
 
-  // Boyun (4,12,7) @ (0,35) — yukarı-ileri açılı, kafa pivotu boyun tepesinde
-  const neck = makePart(4, 12, 7, 0, 35, 64, 64, mat, 0, 20, 9.5, 0, 5.5, 0);
-  neck.pivot.rotation.x = 0.38;
+  // Boyun: göğüs içine doğal oturan dengeli uzunluk (zürafa gibi uzamaz!)
+  const neck = makePart(4, 10, 7, 0, 35, 64, 64, mat, 0, 16.5, 8.5, 0, 3.8, 0);
+  neck.pivot.rotation.x = 0.50;
 
-  // Yele (2,16,2) @ (56,36) — boynun arkasında
-  const mane = makePart(2, 14, 2, 56, 36, 64, 64, mat, 0, 6.0, -4.2);
+  // Yele: boyun arkasında orantılı
+  const mane = makePart(2, 11, 2, 56, 36, 64, 64, mat, 0, 4.2, -3.9);
   neck.pivot.add(mane.pivot);
 
-  // Baş grubu: kafa (6,5,7) @ (0,13) + burun/muzzle (4,5,5) @ (0,25) + 2 dik kulak (2,3,1) @ (19,16)
+  // Baş grubu: boynun tepesinde sıkı oturan kafatası + burun + 2 küçük dik kulak
   const headGrp = new THREE.Group();
-  headGrp.position.set(0, 11.2 * PX, 0.5 * PX);
-  headGrp.rotation.x = -0.22; // Baş ileri baksın
-  const skull = makePart(6, 5, 7, 0, 13, 64, 64, mat, 0, 1.5, 2.0);
-  const muzzle = makePart(4, 5, 5, 0, 25, 64, 64, mat, 0, 1.0, 7.5);
-  const earL = makePart(2, 3, 1, 19, 16, 64, 64, mat, 2.0, 5.2, -0.4);
-  const earR = makePart(2, 3, 1, 19, 16, 64, 64, mat, -2.0, 5.2, -0.4);
+  headGrp.position.set(0, 8.2 * PX, 0.6 * PX);
+  headGrp.rotation.x = -0.32;
+  const skull = makePart(6, 5, 7, 0, 13, 64, 64, mat, 0, 1.2, 1.6);
+  const muzzle = makePart(4, 4.5, 5, 0, 25, 64, 64, mat, 0, 0.6, 6.8);
+  const earL = makePart(2, 3, 1, 19, 16, 64, 64, mat, 2.0, 4.4, -1.4);
+  const earR = makePart(2, 3, 1, 19, 16, 64, 64, mat, -2.0, 4.4, -1.4);
+  earL.pivot.rotation.x = -0.12;
+  earR.pivot.rotation.x = -0.12;
   headGrp.add(skull.pivot, muzzle.pivot, earL.pivot, earR.pivot);
   neck.pivot.add(headGrp);
 
-  // 4 Bacak (4,11,4) @ (48,21) — toynaklar altta hizalı
-  const fl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.2, 11, 8.2, 0, -5.5, 0);
-  const fr = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.2, 11, 8.2, 0, -5.5, 0);
-  const bl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.2, 11, -8.2, 0, -5.5, 0);
-  const br = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.2, 11, -8.2, 0, -5.5, 0);
+  // 4 Bacak (4,11,4) @ (48,21) — toynaklar zemine tam oturur
+  const fl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.1, 11, 8.0, 0, -5.5, 0);
+  const fr = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.1, 11, 8.0, 0, -5.5, 0);
+  const bl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.1, 11, -8.0, 0, -5.5, 0);
+  const br = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.1, 11, -8.0, 0, -5.5, 0);
 
-  // Kuyruk (3,14,4) @ (42,36) — arkada hafif açılı sallanır
-  const tail = makePart(3, 14, 4, 42, 36, 64, 64, mat, 0, 20.5, -11, 0, -6.5, -0.5);
-  tail.pivot.rotation.x = 0.42;
+  // İnce ve doğal kuyruk (2.2x12x2.2)
+  const tail = makePart(2.2, 12, 2.2, 42, 36, 64, 64, mat, 0, 19.5, -10.8, 0, -5.8, -0.3);
+  tail.pivot.rotation.x = 0.30;
 
   root.add(body.pivot, neck.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot, tail.pivot);
   return { root, head: neck.pivot, tail: tail.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
@@ -493,6 +495,10 @@ export class MobManager {
     this.scene = scene;
     this.mobs = [];
     this.arrows = [];
+    this._nextNetId = 1;
+    this.remoteDriven = false; // Çok oyunculu Client modunda Host'tan gelen mobları yumuşak enterpolasyonla sürer
+    this.onSpawn = null;
+    this.onDie = null;
     this.hostileTimer = 0;
     this.nextHostileIn = 4.5 + Math.random() * 2.5;
     this.passiveTimer = 0;
@@ -544,9 +550,18 @@ export class MobManager {
     });
   }
 
-  summon(type, x, y, z) {
+  summon(type, x, y, z, forcedNetId = null) {
     const spec = MOB_SPECS[type];
     if (!spec) return null;
+    if (forcedNetId !== null) {
+      const existing = this.findByNetId(forcedNetId);
+      if (existing && !existing.dead) {
+        existing.targetPos.set(x, y, z);
+        return existing;
+      }
+    }
+    const netId = forcedNetId !== null ? forcedNetId : this._nextNetId++;
+    if (forcedNetId !== null && forcedNetId >= this._nextNetId) this._nextNetId = forcedNetId + 1;
     const mat = this._makeMaterial(type);
     let furMat = null;
     let model;
@@ -591,10 +606,13 @@ export class MobManager {
     this.scene.add(model.root);
 
     const mob = {
+      netId,
       type, spec, mat, furMat, model,
       pos: new THREE.Vector3(x, y, z),
+      targetPos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
       yaw: Math.random() * Math.PI * 2,
+      targetYaw: 0,
       headYaw: 0,
       targetHeadYaw: 0,
       hp: spec.hp,
@@ -622,9 +640,93 @@ export class MobManager {
       dead: false,
       deathTimer: 0,
       farTimer: 0,
+      _lastNetX: x,
+      _lastNetY: y,
+      _lastNetZ: z,
+      _lastNetYaw: 0,
     };
+    mob.targetYaw = mob.yaw;
     this.mobs.push(mob);
+    if (forcedNetId === null && this.onSpawn) {
+      try { this.onSpawn(mob); } catch {}
+    }
     return mob;
+  }
+
+  findByNetId(netId) {
+    for (const m of this.mobs) if (m.netId === netId) return m;
+    return null;
+  }
+
+  killByNetId(netId) {
+    const m = this.findByNetId(netId);
+    if (!m || m.dead) return;
+    m.dead = true;
+    m.deathTimer = 0.45;
+  }
+
+  exportMobs() {
+    const out = [];
+    for (const m of this.mobs) {
+      if (m.dead) continue;
+      out.push([
+        m.netId,
+        m.type,
+        Math.round(m.pos.x * 100) / 100,
+        Math.round(m.pos.y * 100) / 100,
+        Math.round(m.pos.z * 100) / 100,
+        Math.round(m.yaw * 100) / 100,
+        Math.round(m.hp * 10) / 10,
+        (m.angry ? 1 : 0) | (m.onFireTimer > 0 ? 2 : 0) | (m.sheared ? 4 : 0),
+      ]);
+    }
+    return out;
+  }
+
+  applyRemoteSnapshot(list) {
+    if (!Array.isArray(list)) return;
+    const seen = new Set();
+    for (const row of list) {
+      if (!Array.isArray(row) || row.length < 6) continue;
+      const [netId, type, x, y, z, yaw, hp, flags = 0] = row;
+      seen.add(netId);
+      let m = this.findByNetId(netId);
+      if (!m) {
+        m = this.summon(type, x, y, z, netId);
+        if (!m) continue;
+        m.yaw = yaw || 0;
+        m.targetYaw = yaw || 0;
+      } else {
+        m.targetPos.set(x, y, z);
+        m.targetYaw = yaw || 0;
+      }
+      if (typeof hp === 'number') m.hp = hp;
+      if ((flags & 1) && m.type === 'wolf' && !m.angry) {
+        m.angry = true;
+        m.mat.map = this._textures.wolfAngry;
+        m.mat.needsUpdate = true;
+      }
+      if (m.model.fire) m.model.fire.visible = !!(flags & 2);
+      if ((flags & 4) && m.type === 'sheep' && m.model.woolParts) {
+        m.sheared = true;
+        for (const wp of m.model.woolParts) wp.visible = false;
+      }
+    }
+  }
+
+  // Kompakt 12 Hz delta paketi: [[netId, x*10|0, y*10|0, z*10|0, yaw*100|0, flags], ...]
+  applyRemoteDeltas(deltas) {
+    if (!Array.isArray(deltas)) return;
+    for (const row of deltas) {
+      if (!Array.isArray(row) || row.length < 5) continue;
+      const [netId, qx, qy, qz, qyaw, flags = 0] = row;
+      const m = this.findByNetId(netId);
+      if (!m || m.dead) continue;
+      m.targetPos.set(qx / 10, qy / 10, qz / 10);
+      m.targetYaw = qyaw / 100;
+      if (flags & 8) m.hurtTimer = 0.28;
+      if (m.model.fire) m.model.fire.visible = !!(flags & 2);
+    }
   }
 
   // Çakmaktaşı ve Çelik ile Creeper ateşleme (MC 1.21.1)
@@ -907,12 +1009,67 @@ export class MobManager {
           hooks.spawnDrop(28, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, 'block');
         }
       }
+      if (hooks?.onMobKill) {
+        try { hooks.onMobKill(mob); } catch {}
+      }
+      if (this.onDie) {
+        try { this.onDie(mob); } catch {}
+      }
     }
     return true;
   }
 
   update(dt, hooks) {
     if (!dt || dt <= 0) return;
+    // Çok oyunculu Client modu: yerel yapay zekâ kapalı, Host'tan gelen mobları yumuşak enterpolasyonla sür!
+    if (this.remoteDriven) {
+      const k = Math.min(1, dt * 12);
+      for (let i = this.mobs.length - 1; i >= 0; i--) {
+        const m = this.mobs[i];
+        if (m.dead) {
+          m.deathTimer -= dt;
+          m.mat.color.setHex(0xff6666);
+          m.model.root.rotation.z = Math.min(Math.PI * 0.5, (0.45 - m.deathTimer) * 4.5);
+          if (m.deathTimer <= 0) {
+            this.scene.remove(m.model.root);
+            m.mat.dispose();
+            if (m.furMat) m.furMat.dispose();
+            this.mobs.splice(i, 1);
+          }
+          continue;
+        }
+        const prevX = m.pos.x, prevZ = m.pos.z;
+        m.pos.lerp(m.targetPos, k);
+        m.yaw = lerpAngle(m.yaw, m.targetYaw, dt * 12);
+        m.model.root.position.copy(m.pos);
+        m.model.root.rotation.y = m.yaw;
+        if (m.hurtTimer > 0) {
+          m.hurtTimer -= dt;
+          m.mat.color.setHex(0xff6666);
+        } else {
+          m.mat.color.setHex(0xffffff);
+        }
+        const spd = Math.hypot(m.pos.x - prevX, m.pos.z - prevZ) / Math.max(0.001, dt);
+        if (spd > 0.15) {
+          m.walkPhase += dt * Math.min(14, spd * 3.0);
+          const sw = Math.sin(m.walkPhase) * 0.55;
+          for (let li = 0; li < m.model.limbs.length; li++) {
+            m.model.limbs[li].rotation.x = (li % 2 === 0 ? sw : -sw);
+          }
+        } else {
+          for (const limb of m.model.limbs) limb.rotation.x *= Math.max(0, 1 - dt * 10);
+        }
+        if (m.model.wings) {
+          const flap = Math.sin(performance.now() * 0.055) * 0.8 + 0.4;
+          m.model.wings[0].rotation.z = flap;
+          m.model.wings[1].rotation.z = -flap;
+        }
+        if (m.model.tail) {
+          m.model.tail.rotation.z = Math.sin(performance.now() * 0.005 + m.walkPhase) * 0.14;
+        }
+      }
+      return;
+    }
     const { playerPos, timeOfDay, gamemode, playerDead, hardcore, getBlock, damagePlayer, onCreeperExplode } = hooks;
     const hardMul = hardcore ? 1.5 : 1.0; // MC 1.21.1 Hard zorluk (Hardcore): 1.5x düşman hasarı
     const isNight = timeOfDay >= 13188 && timeOfDay <= 22812;

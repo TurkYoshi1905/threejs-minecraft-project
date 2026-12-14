@@ -320,10 +320,12 @@ export class InventoryUI {
     if (area === 'hot' && index === this.sel) d.classList.add('sel');
     if (slot) {
       const kind = slot.kind || kindOf(slot.id);
+      d.dataset.tipId = String(slot.id);
+      d.dataset.tipKind = kind;
+      if (typeof slot.dur === 'number') d.dataset.tipDur = String(slot.dur);
       const img = document.createElement('img');
       img.src = this.getIcon(slot.id, kind);
       img.alt = nameOf(kind, slot.id) || '';
-      img.title = nameOf(kind, slot.id) || '';
       img.draggable = false;
       d.appendChild(img);
       // Sayı rozeti: 1'den fazlaysa (aletlerde 1 olduğu için görünmez)
@@ -456,10 +458,12 @@ export class InventoryUI {
       const item = this.armor[slotName];
       if (item) {
         const kind = item.kind || kindOf(item.id);
+        d.dataset.tipId = String(item.id);
+        d.dataset.tipKind = kind;
+        if (typeof item.dur === 'number') d.dataset.tipDur = String(item.dur);
         const img = document.createElement('img');
         img.src = this.getIcon(item.id, kind);
         img.alt = nameOf(kind, item.id) || '';
-        img.title = img.alt;
         img.draggable = false;
         d.appendChild(img);
         if (item.count > 1) {
@@ -1134,8 +1138,10 @@ export class InventoryUI {
       const d = document.createElement('div');
       d.className = 'inv-slot';
       d.dataset.area = 'grid'; d.dataset.index = gi;
+      d.dataset.tipId = String(id);
+      d.dataset.tipKind = kind;
       const img = document.createElement('img');
-      img.src = this.getIcon(id, kind); img.alt = nameOf(kind, id); img.title = nameOf(kind, id);
+      img.src = this.getIcon(id, kind); img.alt = nameOf(kind, id);
       img.draggable = false;
       d.appendChild(img);
       d.onpointerdown = (e) => { e.preventDefault(); this.dragStart('grid', gi, e); };
@@ -1158,4 +1164,16 @@ export class InventoryUI {
     this.hotbar.forEach((s, i) => this.el.hot.appendChild(this.slotEl(s, 'hot', i)));
   }
   renderAll() { this.renderGrid(); this.renderMain(); this.renderHot(); this.renderArmorSlots(); }
+
+  // Çanta, hotbar, 4 zırh slotu ve faredeki eşyayı eksiksiz temizle (/clear & dünya sıfırlama)
+  clearAll() {
+    this.main.fill(null);
+    this.hotbar.fill(null);
+    for (const slot of ARMOR_SLOTS) this.armor[slot] = null;
+    this.cursor = null;
+    this.drag = null;
+    try { this.hideGhost?.(); } catch {}
+    this.renderAll();
+    this.onChange();
+  }
 }

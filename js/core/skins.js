@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getCachedTexture } from './textureCache.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
+import { createExtrudedItemMesh, createLanternMesh } from './itemMeshCache.js';
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
@@ -262,29 +263,35 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       const ch = heldSlot.children[0];
       heldSlot.remove(ch);
       try {
-        ch.geometry?.dispose();
-        if (Array.isArray(ch.material)) ch.material.forEach((mm) => mm.dispose());
-        else ch.material?.dispose();
+        if (!ch.userData?.sharedGeo) ch.geometry?.dispose?.();
+        if (!ch.userData?.sharedMat) {
+          if (Array.isArray(ch.material)) ch.material.forEach((mm) => mm.dispose());
+          else ch.material?.dispose?.();
+        }
       } catch {}
     }
     if (!id) return;
     if (kind === 'item') {
       const it = ITEMS[id];
       const texName = it?.tex || 'stick';
-      const itTex = loadPixelTexture(`textures/${texName}.png`);
-      const mat = new THREE.MeshLambertMaterial({ map: itTex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide });
       const isTool = !!it?.tool;
-      const sz = isTool ? 0.56 : 0.36;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat);
+      // Tek draw-call önbellekli 3D ekstrüzyonlu alet/eşya modeli!
+      // Kabza (-0.5,-0.5) avuç içinde, keskin uç (+0.5,+0.5) -PI/2 Y dönüşüyle +Z (ileri) ve +Y (yukarı) bakar!
+      const sz = isTool ? 0.62 : 0.36;
+      const mesh = createExtrudedItemMesh(`textures/${texName}.png`, sz);
       if (isTool) {
-        // Kılıç/Kazma/Balta/Kürek/Makas: MC 3. şahıs el tutuş açısı (sap elde, uç ileri-yukarı!)
-        mesh.rotation.set(-0.55, Math.PI * 0.5, 0.18);
-        mesh.position.set(0, 0.04, 0.22);
+        mesh.rotation.set(0.18, -Math.PI * 0.5, 0.0);
+        mesh.position.set(0, 0.14, 0.24);
       } else {
-        mesh.rotation.set(-0.25, Math.PI * 0.5, 0.12);
-        mesh.position.set(0, -0.02, 0.14);
+        mesh.rotation.set(0.08, -Math.PI * 0.5, 0.0);
+        mesh.position.set(0, 0.02, 0.14);
       }
       heldSlot.add(mesh);
+    } else if (id === 215) {
+      // Kapalı 3D prizma Fener modeli (3. şahıs / MP)
+      const lantern = createLanternMesh(0.75);
+      lantern.position.set(0, -0.02, 0.12);
+      heldSlot.add(lantern);
     } else {
       const b = BLOCKS[id];
       const sideName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';
@@ -337,36 +344,33 @@ export function updatePlayerRig(model, st, dt) {
   const armX = model.slim ? 5.5 : 6;
   const moveSpd = st.moveSpd || 0;
   const moving = moveSpd > 0.15;
-  const swimming = !!st.inWater && (moving || !!st.sprinting);
-  const sneak = !!st.sneaking && !swimming;
+  // Gerçek MC 1.21.1 Yüzme: yalnızca yatay yüzme modunda (swimming=true) yüzüstü yatar; normal suda dik kalır!
+  const swimming = !!st.swimming;
+  const inWaterTread = !!st.inWater && !swimming;
+  const sneak = !!st.sneaking && !swimming && !inWaterTread;
   const sprint = !!st.sprinting && moving && !sneak;
   const lookYaw = st.lookYaw || 0;
 
   // 1) Doğal MC 1.21.1 Gövde Yönelimi:
-  // - Dururken sabit; |lookYaw - bodyYaw| > 45° (0.7854 rad) olunca yumuşakça takip eder
-  // - Vuruş / blok koyma sırasında bakış yönüne hizalanır
-  // - İleri / çapraz yürürken hareket yönüne hizalanır; GERİ yürürken (|diff| > 100°) yüz ileri kalır!
   let bodyYaw = st.bodyYaw;
-  if (st.swinging) {
+  if (swimming) {
+    bodyYaw = lerpAngleShort(bodyYaw, lookYaw, dt * 12);
+  } else if (st.swinging) {
     bodyYaw = lerpAngleShort(bodyYaw, lookYaw, dt * 14);
   } else if (moving && (Math.abs(st.moveDX) > 1e-4 || Math.abs(st.moveDZ) > 1e-4)) {
     const moveYaw = Math.atan2(-st.moveDX, -st.moveDZ);
     const diffMove = wrapAngle(moveYaw - lookYaw);
     let desiredBody;
     if (Math.abs(diffMove) <= 1.25) {
-      // İleri / çapraz yürüyüş: hareket yönüne yumuşak hizalama
       desiredBody = moveYaw;
     } else if (Math.abs(diffMove) > 1.75) {
-      // Geri geri yürüyüş (S): yüz ileri bakmaya devam eder!
-      desiredBody = lookYaw;
+      desiredBody = lookYaw; // Geri yürüyüş (S): yüz ileri bakmaya devam eder!
     } else {
-      // Saf yan adım (strafe A/D): hafif doğal gövde eğimi
       desiredBody = lookYaw + Math.sign(diffMove) * 0.42;
     }
     bodyYaw = lerpAngleShort(bodyYaw, desiredBody, dt * 10);
   }
 
-  // Kafa-gövde açı farkı 45° (0.7854 rad) eşiğini aşarsa gövde kafayı yumuşakça takip eder
   const headDiff = wrapAngle(lookYaw - bodyYaw);
   if (Math.abs(headDiff) > 0.7854) {
     bodyYaw = lerpAngleShort(bodyYaw, lookYaw - Math.sign(headDiff) * 0.7854, dt * 13);
@@ -377,50 +381,65 @@ export function updatePlayerRig(model, st, dt) {
   const relHeadYaw = THREE.MathUtils.clamp(wrapAngle(lookYaw - bodyYaw), -1.309, 1.309);
   const headPitch = THREE.MathUtils.clamp(st.pitch || 0, -1.48, 1.48);
 
-  model.root.position.set(st.x, st.y - (sneak ? 0.10 : 0) + (swimming ? 0.45 : 0), st.z);
+  // Yatay yüzmede gövde suya paralel (+PI/2 - pitch*0.7), normal suda dik (0)!
+  const targetRootX = swimming ? (Math.PI * 0.5 - THREE.MathUtils.clamp(headPitch, -1.0, 1.0) * 0.72) : 0;
+  const rootYOffset = swimming ? 0.32 : (sneak ? -0.08 : 0);
+  model.root.position.set(st.x, st.y + rootYOffset, st.z);
+  model.root.rotation.order = 'YXZ';
   model.root.rotation.y = bodyYaw + Math.PI;
-  model.root.rotation.x = THREE.MathUtils.lerp(model.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
+  model.root.rotation.x = THREE.MathUtils.lerp(model.root.rotation.x, targetRootX, Math.min(1, dt * 11));
+  model.root.rotation.z = 0;
 
-  const targetTorsoX = sneak ? 0.48 : (sprint ? 0.10 : 0);
-  if (parts.torso) parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
+  // Dengeli MC 1.21.1 Eğilme (Sneak): gövde 0.34 rad hafif öne eğilir, bel pivotu bacaklarla kesintisiz birleşir!
+  const targetTorsoX = sneak ? 0.34 : (sprint && !swimming ? 0.08 : 0);
+  if (parts.torso) {
+    parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
+    parts.torso.position.set(0, (sneak ? 11.0 : 12.0) * S, (sneak ? -1.2 : 0) * S);
+  }
 
   parts.head.rotation.order = 'YXZ';
-  parts.head.position.set(0, (sneak ? 22.6 : 24) * S, (sneak ? 5.2 : 0) * S);
-  parts.head.rotation.y = relHeadYaw;
-  parts.head.rotation.x = -headPitch - (swimming ? 0.9 : 0);
+  parts.head.position.set(0, (sneak ? 22.0 : 24) * S, (sneak ? 2.8 : 0) * S);
+  parts.head.rotation.y = swimming ? 0 : relHeadYaw;
+  parts.head.rotation.x = swimming ? -0.95 : -headPitch;
   parts.head.rotation.z = 0;
 
-  parts.rightArm.position.set(-armX * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
-  parts.leftArm.position.set(armX * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
-  parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
-  parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
+  parts.rightArm.position.set(-armX * S, (sneak ? 20.4 : 22) * S, (sneak ? 2.4 : 0) * S);
+  parts.leftArm.position.set(armX * S, (sneak ? 20.4 : 22) * S, (sneak ? 2.4 : 0) * S);
+  parts.rightLeg.position.set(-2 * S, (sneak ? 11.4 : 12) * S, (sneak ? -1.6 : 0) * S);
+  parts.leftLeg.position.set(2 * S, (sneak ? 11.4 : 12) * S, (sneak ? -1.6 : 0) * S);
 
-  // 3) Uzuv Animasyonu (çapraz salınım, yumuşak duruş sönümlemesi, sağ kol savurma)
+  // 3) Uzuv Animasyonu (Yatay Yüzme kulaç + çırpma / Suda dik durma / Yürüme-Koşma)
   if (swimming) {
-    st.walkPhase = (st.walkPhase || 0) + dt * 9.5;
-    const sw = Math.sin(st.walkPhase) * 0.75;
-    parts.leftLeg.rotation.x = sw;
-    parts.rightLeg.rotation.x = -sw;
-    parts.leftArm.rotation.x = -2.2 + Math.cos(st.walkPhase) * 0.45;
-    parts.rightArm.rotation.x = -2.2 - Math.cos(st.walkPhase) * 0.45;
-    parts.rightArm.rotation.z = 0;
+    st.walkPhase = (st.walkPhase || 0) + dt * 8.5;
+    const kick = Math.sin(st.walkPhase * 2.0) * 0.42;
+    const strokeL = Math.sin(st.walkPhase);
+    const strokeR = Math.sin(st.walkPhase + Math.PI);
+    parts.leftLeg.rotation.x = kick;
+    parts.rightLeg.rotation.x = -kick;
+    parts.leftArm.rotation.x = -2.45 + strokeL * 0.55;
+    parts.rightArm.rotation.x = -2.45 + strokeR * 0.55;
+    parts.leftArm.rotation.z = 0.25 + Math.max(0, Math.cos(st.walkPhase)) * 0.35;
+    parts.rightArm.rotation.z = -0.25 - Math.max(0, Math.cos(st.walkPhase + Math.PI)) * 0.35;
   } else {
-    if (moving) st.walkPhase = (st.walkPhase || 0) + dt * Math.min(14, moveSpd * (sprint ? 2.4 : 2.0));
-    const targetAmp = moving
-      ? (!st.onGround ? 0.32 : (sprint ? 0.92 : (sneak ? 0.40 : 0.65)))
-      : (!st.onGround ? 0.20 : 0);
+    parts.leftArm.rotation.z = 0;
+    if (moving || inWaterTread) {
+      st.walkPhase = (st.walkPhase || 0) + dt * (inWaterTread ? 5.5 : Math.min(14, moveSpd * (sprint ? 2.4 : 2.0)));
+    }
+    const targetAmp = inWaterTread
+      ? (moving ? 0.48 : 0.22)
+      : (moving ? (!st.onGround ? 0.32 : (sprint ? 0.92 : (sneak ? 0.38 : 0.65))) : (!st.onGround ? 0.20 : 0));
     st.limbAmp = THREE.MathUtils.lerp(st.limbAmp || 0, targetAmp, Math.min(1, dt * 11));
     const sw = Math.sin(st.walkPhase || 0) * st.limbAmp;
     parts.leftLeg.rotation.x = sw;
     parts.rightLeg.rotation.x = -sw;
-    parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.82;
+    parts.leftArm.rotation.x = (sneak ? 0.18 : 0) - sw * 0.82;
     if ((st.swingT || 0) > 0) {
       st.swingT = Math.max(0, st.swingT - dt);
       const k = Math.sin((st.swingT / 0.25) * Math.PI);
       parts.rightArm.rotation.x = -0.40 - k * 1.45;
       parts.rightArm.rotation.z = -k * 0.28;
     } else {
-      parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (st.hasHeld ? -0.28 : 0) + sw * 0.82;
+      parts.rightArm.rotation.x = (sneak ? 0.18 : 0) + (st.hasHeld ? -0.28 : 0) + sw * 0.82;
       parts.rightArm.rotation.z = 0;
     }
   }

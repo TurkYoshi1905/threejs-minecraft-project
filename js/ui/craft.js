@@ -331,11 +331,13 @@ export class CraftUI {
     d.dataset.craftPanel = this.el.panel.id;
     if (content) {
       const kind = content.kind || defaultKindOf(content.id);
+      d.dataset.tipId = String(content.id);
+      d.dataset.tipKind = kind;
+      if (typeof content.dur === 'number') d.dataset.tipDur = String(content.dur);
       const img = document.createElement('img');
       img.src = this.getIcon(content.id, kind);
       const nm = nameOf(kind, content.id);
       img.alt = nm;
-      img.title = nm;
       img.draggable = false;
       d.appendChild(img);
       if (content.count > 1) {

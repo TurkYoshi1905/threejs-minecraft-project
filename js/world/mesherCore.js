@@ -504,34 +504,59 @@ function addFence(bucket, wx, y, wz, rect, getAt, light) {
   }
 }
 
-// MC 1.21.1 Çit Kapısı (Fence Gate): 2 yan direk + açılıp kapanabilen çift kanat
+// MC 1.21.1 Çit Kapısı (Fence Gate): 2 sabit yan direk + pencereli üst/alt raylı çift kapı kanadı (açıkta 90° dışa açılır)
 function addFenceGate(bucket, wx, y, wz, rect, st, light) {
-  const face = st ? (st.face & 3) : 0; // 0/1: Z-bakış (X ekseni boyunca uzanır), 2/3: X-bakış (Z ekseni boyunca)
+  const face = st ? (st.face & 3) : 0; // 0/1: X ekseni boyunca, 2/3: Z ekseni boyunca
   const open = !!(st && st.open);
   const axisX = face === 0 || face === 1;
+  const p = 1 / 16;
   if (axisX) {
-    addSubBox(bucket, wx, y + 5 / 16, wz + 7 / 16, wx + 2 / 16, y + 16 / 16, wz + 9 / 16, rect, light, true);
-    addSubBox(bucket, wx + 14 / 16, y + 5 / 16, wz + 7 / 16, wx + 1, y + 16 / 16, wz + 9 / 16, rect, light, true);
+    // Sabit sol & sağ yan direkler (komşu çitlerle tam hizalı)
+    addSubBox(bucket, wx, y + 5 * p, wz + 7 * p, wx + 2 * p, y + 16 * p, wz + 9 * p, rect, light, true);
+    addSubBox(bucket, wx + 14 * p, y + 5 * p, wz + 7 * p, wx + 1, y + 16 * p, wz + 9 * p, rect, light, true);
     if (!open) {
-      addSubBox(bucket, wx + 2 / 16, y + 6 / 16, wz + 7 / 16, wx + 14 / 16, y + 15 / 16, wz + 9 / 16, rect, light, true);
+      // Kapalı: üst ve alt yatay çıta + ortada iki kanat birleşim dikmesi (klasik MC pencereli görünüm)
+      addSubBox(bucket, wx + 2 * p, y + 12 * p, wz + 7 * p, wx + 14 * p, y + 15 * p, wz + 9 * p, rect, light, true);
+      addSubBox(bucket, wx + 2 * p, y + 6 * p, wz + 7 * p, wx + 14 * p, y + 9 * p, wz + 9 * p, rect, light, true);
+      addSubBox(bucket, wx + 6 * p, y + 6 * p, wz + 7 * p, wx + 10 * p, y + 15 * p, wz + 9 * p, rect, light, true);
     } else {
+      // Açık: iki kanat 90° dışa paralel açılır (her kanatta üst/alt çıta + uç dikmesi)
       const dz = face === 0 ? 1 : -1;
-      const za = dz > 0 ? wz + 7 / 16 : wz + 1 / 16;
-      const zb = dz > 0 ? wz + 15 / 16 : wz + 9 / 16;
-      addSubBox(bucket, wx, y + 6 / 16, za, wx + 2 / 16, y + 15 / 16, zb, rect, light, true);
-      addSubBox(bucket, wx + 14 / 16, y + 6 / 16, za, wx + 1, y + 15 / 16, zb, rect, light, true);
+      const za = dz > 0 ? wz + 9 * p : wz + 1 * p;
+      const zb = dz > 0 ? wz + 15 * p : wz + 7 * p;
+      const tipA = dz > 0 ? wz + 13 * p : wz + 1 * p;
+      const tipB = dz > 0 ? wz + 15 * p : wz + 3 * p;
+      // Sol kanat
+      addSubBox(bucket, wx, y + 12 * p, za, wx + 2 * p, y + 15 * p, zb, rect, light, true);
+      addSubBox(bucket, wx, y + 6 * p, za, wx + 2 * p, y + 9 * p, zb, rect, light, true);
+      addSubBox(bucket, wx, y + 6 * p, tipA, wx + 2 * p, y + 15 * p, tipB, rect, light, true);
+      // Sağ kanat
+      addSubBox(bucket, wx + 14 * p, y + 12 * p, za, wx + 1, y + 15 * p, zb, rect, light, true);
+      addSubBox(bucket, wx + 14 * p, y + 6 * p, za, wx + 1, y + 9 * p, zb, rect, light, true);
+      addSubBox(bucket, wx + 14 * p, y + 6 * p, tipA, wx + 1, y + 15 * p, tipB, rect, light, true);
     }
   } else {
-    addSubBox(bucket, wx + 7 / 16, y + 5 / 16, wz, wx + 9 / 16, y + 16 / 16, wz + 2 / 16, rect, light, true);
-    addSubBox(bucket, wx + 7 / 16, y + 5 / 16, wz + 14 / 16, wx + 9 / 16, y + 16 / 16, wz + 1, rect, light, true);
+    // Sabit kuzey & güney yan direkler
+    addSubBox(bucket, wx + 7 * p, y + 5 * p, wz, wx + 9 * p, y + 16 * p, wz + 2 * p, rect, light, true);
+    addSubBox(bucket, wx + 7 * p, y + 5 * p, wz + 14 * p, wx + 9 * p, y + 16 * p, wz + 1, rect, light, true);
     if (!open) {
-      addSubBox(bucket, wx + 7 / 16, y + 6 / 16, wz + 2 / 16, wx + 9 / 16, y + 15 / 16, wz + 14 / 16, rect, light, true);
+      addSubBox(bucket, wx + 7 * p, y + 12 * p, wz + 2 * p, wx + 9 * p, y + 15 * p, wz + 14 * p, rect, light, true);
+      addSubBox(bucket, wx + 7 * p, y + 6 * p, wz + 2 * p, wx + 9 * p, y + 9 * p, wz + 14 * p, rect, light, true);
+      addSubBox(bucket, wx + 7 * p, y + 6 * p, wz + 6 * p, wx + 9 * p, y + 15 * p, wz + 10 * p, rect, light, true);
     } else {
       const dx = face === 2 ? 1 : -1;
-      const xa = dx > 0 ? wx + 7 / 16 : wx + 1 / 16;
-      const xb = dx > 0 ? wx + 15 / 16 : wx + 9 / 16;
-      addSubBox(bucket, xa, y + 6 / 16, wz, xb, y + 15 / 16, wz + 2 / 16, rect, light, true);
-      addSubBox(bucket, xa, y + 6 / 16, wz + 14 / 16, xb, y + 15 / 16, wz + 1, rect, light, true);
+      const xa = dx > 0 ? wx + 9 * p : wx + 1 * p;
+      const xb = dx > 0 ? wx + 15 * p : wx + 7 * p;
+      const tipA = dx > 0 ? wx + 13 * p : wx + 1 * p;
+      const tipB = dx > 0 ? wx + 15 * p : wx + 3 * p;
+      // Kuzey kanat
+      addSubBox(bucket, xa, y + 12 * p, wz, xb, y + 15 * p, wz + 2 * p, rect, light, true);
+      addSubBox(bucket, xa, y + 6 * p, wz, xb, y + 9 * p, wz + 2 * p, rect, light, true);
+      addSubBox(bucket, tipA, y + 6 * p, wz, tipB, y + 15 * p, wz + 2 * p, rect, light, true);
+      // Güney kanat
+      addSubBox(bucket, xa, y + 12 * p, wz + 14 * p, xb, y + 15 * p, wz + 1, rect, light, true);
+      addSubBox(bucket, xa, y + 6 * p, wz + 14 * p, xb, y + 9 * p, wz + 1, rect, light, true);
+      addSubBox(bucket, tipA, y + 6 * p, wz + 14 * p, tipB, y + 15 * p, wz + 1, rect, light, true);
     }
   }
 }

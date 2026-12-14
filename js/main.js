@@ -21,12 +21,14 @@ import { ChestManager } from './world/chests.js';
 import { ChestUI } from './ui/chest.js';
 import { FallSim, FluidSim, isFluidBlock, fluidInfo, fluidTypeOf, FLUID_WATER, FLUID_LAVA, WATER_SOURCE_ID, LAVA_SOURCE_ID, OBSIDIAN_ID } from './world/sim.js';
 import { TNTSim } from './world/tnt.js';
-import { playIgnite, playExplode, playEat, playBowShoot, playHit } from './core/audio.js';
+import { playIgnite, playExplode, playEat, playBowShoot, playHit, playFenceGate } from './core/audio.js';
 import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
 import { MobManager } from './world/mobs.js';
 import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
+import { XPManager } from './world/xp.js';
+import { initCustomTooltip } from './ui/tooltip.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
 import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture, updatePlayerRig } from './core/skins.js';
@@ -115,6 +117,9 @@ let matOpaque = null, matTransparent = null, matEmissive = null;
 let effects = null;
 let sky = null;
 let mobMgr = null;
+let xpMgr = null;
+let furnaceXpAcc = 0;
+const mpSessionEdits = new Map(); // "x,y,z" -> id (Host oturum blok değişiklikleri -> yeni katılana sync)
 let fpHand = null;
 const statusEffects = new StatusEffectManager();
 const DAY_LENGTH_S = 1200; // tam gün 20 dk (MC gibi), /time ile atlanabilir
@@ -152,7 +157,7 @@ const FOV_SPRINT_BOOST = 12; // sprintte FOV artışı (vanilla MC ~%15 kick)
 const FOV_FLY_BOOST = 7;    // uçarken FOV artışı
 let flyBobPhase = 0;        // uçma süzülme animasyon fazı
 let flyTransitionY = 0;     // uçmaya kalkarken yumuşak yükseliş animasyonu
-let timeOfDay = 6000; // 0-23999, 6000 öğle
+let timeOfDay = 1000; // 0-23999, yeni dünya her zaman sabah (1000) başlar
 const WATER_FOG = new THREE.Color(0x144a8f); // su altı fog rengi
 let headUnderwater = false;
 const keys = {};
@@ -450,8 +455,13 @@ function onLadder(px, py, pz) {
   const b1 = getBlock(bx, Math.floor(py + 1.0), bz);
   return b0 === 197 || b1 === 197;
 }
-function collides(px, py, pz) {
-  for (const dx of [-PW, PW]) for (const dz of [-PW, PW]) for (const dy of [0.1, 0.9, PH - 0.1]) {
+function currentPlayerHeight() {
+  return player.swimming ? 0.6 : PH;
+}
+function collides(px, py, pz, customH = null) {
+  const h = customH ?? currentPlayerHeight();
+  const samples = h <= 0.7 ? [0.05, h * 0.5, h - 0.05] : [0.04, 0.45, 0.95, 1.40, h - 0.05];
+  for (const dx of [-PW, PW]) for (const dz of [-PW, PW]) for (const dy of samples) {
     if (solidAt(px + dx, py + dy, pz + dz)) return true;
   }
   return false;
@@ -489,19 +499,31 @@ function movePlayer(dt, allowInput = true) {
   // Yumuşak geçiş: mevcut hızı hedef hızla eşitle (MC anlık değil, yumuşak ivme)
   const speedLerp = Math.min(1, dt * 12);
   currentSpeed += (targetSpeed - currentSpeed) * speedLerp;
-  // Su ve lav içinde yatay hareket sürtünmesi (MC 1.21.1: su 0.62x, lav 0.42x)
+  // Su ve lav içinde yatay hareket sürtünmesi + Gerçek MC 1.21.1 Yatay Yüzme (Ctrl+W / çift W -> 0.6 hitbox!)
   const inWaterNow = inWater(player.pos.x, player.pos.y, player.pos.z);
   const inLavaNow = inLava(player.pos.x, player.pos.y, player.pos.z);
   player.inWater = inWaterNow;
   player.inLava = inLavaNow;
+  const f = allowInput ? ((keys[getBind('forward')] ? 1 : 0) - (keys[getBind('back')] ? 1 : 0)) : 0;
+  const s = allowInput ? ((keys[getBind('right')] ? 1 : 0) - (keys[getBind('left')] ? 1 : 0)) : 0;
+
+  if (inWaterNow && !player.flying) {
+    if (player.sprinting && f > 0) {
+      player.swimming = true;
+    } else if (player.swimming && (f <= 0 || !player.sprinting)) {
+      // Üstünde 1 blokluk alçak tavan yoksa dik duruşa çık; tavan varsa 0.6 blokluk yüzmede kal
+      if (!collides(player.pos.x, player.pos.y, player.pos.z, PH)) player.swimming = false;
+    }
+  } else if (player.swimming) {
+    if (!collides(player.pos.x, player.pos.y, player.pos.z, PH)) player.swimming = false;
+  }
+
   const spdLv = statusEffects.levelOf('speed');
   const slwLv = statusEffects.levelOf('slowness');
   const effSpdMul = Math.max(0.2, 1 + spdLv * 0.2 - slwLv * 0.15);
-  const fluidSpdMul = inLavaNow ? 0.45 : (inWaterNow ? 0.62 : 1);
+  const fluidSpdMul = inLavaNow ? 0.45 : (player.swimming ? 1.02 : (inWaterNow ? 0.62 : 1));
   const eatSpdMul = player.eating ? 0.38 : 1;
   const speed = currentSpeed * fluidSpdMul * effSpdMul * eatSpdMul;
-  const f = allowInput ? ((keys[getBind('forward')] ? 1 : 0) - (keys[getBind('back')] ? 1 : 0)) : 0;
-  const s = allowInput ? ((keys[getBind('right')] ? 1 : 0) - (keys[getBind('left')] ? 1 : 0)) : 0;
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   let dx = (-sin * f + cos * s), dz = (-cos * f - sin * s);
   const len = Math.hypot(dx, dz) || 1;
@@ -681,15 +703,27 @@ function movePlayer(dt, allowInput = true) {
     return;
   }
 
-  player.vel.y -= (water ? 6.5 : 28) * dt;
-  if (player.vel.y < (water ? -3.0 : -40)) player.vel.y = (water ? -3.0 : -40);
-  if (allowInput && keys[getBind('jump')]) {
-    if (water) {
-      const targetSwimUp = hitHorizWall ? 5.5 : 4.2;
-      player.vel.y = Math.min(targetSwimUp, player.vel.y + 22 * dt);
-    } else if (player.onGround) {
-      player.vel.y = 9 + statusEffects.levelOf('jump_boost') * 1.25;
-      if (GAMEMODE === 'survival') addExhaustion(player.sprinting ? 0.8 : 0.25);
+  // MC 1.21.1 Aktif Yatay Yüzme (Ctrl+W / çift W): kamera bakış yönüne doğru 3D hızlı yüzme (0.6 hitbox!)
+  const curPH = currentPlayerHeight();
+  if (player.swimming && water) {
+    const pitchSin = Math.sin(player.pitch || 0);
+    const jumpHeld = allowInput && keys[getBind('jump')];
+    const sneakHeld = allowInput && keys[getBind('sneak')];
+    let targetVy = f > 0 ? pitchSin * 5.2 : 0;
+    if (jumpHeld) targetVy = Math.max(targetVy, 3.8);
+    if (sneakHeld) targetVy = Math.min(targetVy, -3.4);
+    player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 10);
+  } else {
+    player.vel.y -= (water ? 6.5 : 28) * dt;
+    if (player.vel.y < (water ? -3.0 : -40)) player.vel.y = (water ? -3.0 : -40);
+    if (allowInput && keys[getBind('jump')]) {
+      if (water) {
+        const targetSwimUp = hitHorizWall ? 5.5 : 4.2;
+        player.vel.y = Math.min(targetSwimUp, player.vel.y + 22 * dt);
+      } else if (player.onGround) {
+        player.vel.y = 9 + statusEffects.levelOf('jump_boost') * 1.25;
+        if (GAMEMODE === 'survival') addExhaustion(player.sprinting ? 0.8 : 0.25);
+      }
     }
   }
   if (water) player.fallStart = player.pos.y;
@@ -698,18 +732,18 @@ function movePlayer(dt, allowInput = true) {
   player.onGround = false;
 
   if (player.vel.y <= 0) {
-    // Aşağı düşüş veya zeminde durma: ayak tabanının 4 köşesinde katı zemin ara
+    // Aşağı düşüş veya zeminde durma: altındaki 1.5 blokluk çitler dahil (by1 = floor(ny)-1) gerçek üst yüzeyi bul!
     let maxFloor = -Infinity;
-    for (const dx of [-PW, PW]) {
-      for (const dz of [-PW, PW]) {
-        const bx = Math.floor(player.pos.x + dx);
-        const bz = Math.floor(player.pos.z + dz);
-        const by1 = Math.floor(ny);
-        const by2 = Math.floor(player.pos.y - 0.0001);
+    for (const cdx of [-PW, PW]) {
+      for (const cdz of [-PW, PW]) {
+        const bx = Math.floor(player.pos.x + cdx);
+        const bz = Math.floor(player.pos.z + cdz);
+        const by1 = Math.floor(ny) - 1;
+        const by2 = Math.floor(player.pos.y);
         for (let by = by1; by <= by2; by++) {
           if (isFloorSolid(bx, by, bz)) {
-            const floorTop = by + blockTopHeight(bx, by, bz, player.pos.x + dx, player.pos.z + dz);
-            if (floorTop <= player.pos.y + 0.55 && floorTop > maxFloor) maxFloor = floorTop;
+            const floorTop = by + blockTopHeight(bx, by, bz, player.pos.x + cdx, player.pos.z + cdz);
+            if (floorTop <= player.pos.y + 0.14 && floorTop > maxFloor) maxFloor = floorTop;
           }
         }
       }
@@ -734,14 +768,14 @@ function movePlayer(dt, allowInput = true) {
       player.pos.y = ny;
     }
   } else {
-    // Yukarı zıplama / yükselme (tavan kontrolü)
+    // Yukarı zıplama / yükselme (tavan kontrolü — yüzmede 0.6 hitbox!)
     let hitCeil = false;
     let lowestCeil = Infinity;
-    for (const dx of [-PW, PW]) {
-      for (const dz of [-PW, PW]) {
-        const bx = Math.floor(player.pos.x + dx);
-        const bz = Math.floor(player.pos.z + dz);
-        const by = Math.floor(ny + PH);
+    for (const cdx of [-PW, PW]) {
+      for (const cdz of [-PW, PW]) {
+        const bx = Math.floor(player.pos.x + cdx);
+        const bz = Math.floor(player.pos.z + cdz);
+        const by = Math.floor(ny + curPH);
         if (isFloorSolid(bx, by, bz)) {
           hitCeil = true;
           if (by < lowestCeil) lowestCeil = by;
@@ -749,7 +783,7 @@ function movePlayer(dt, allowInput = true) {
       }
     }
     if (hitCeil && lowestCeil < Infinity) {
-      player.pos.y = lowestCeil - PH - 0.001;
+      player.pos.y = lowestCeil - curPH - 0.001;
       player.vel.y = 0;
     } else {
       player.pos.y = ny;
@@ -950,8 +984,38 @@ function hideEatOverlay() {
 function updateXpBar() {
   const el = document.getElementById('xpContainer');
   if (!el) return;
-  if (GAMEMODE !== 'survival') el.classList.add('hidden');
-  else el.classList.remove('hidden');
+  if (GAMEMODE !== 'survival' || IS_SPECTATOR) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.classList.remove('hidden');
+  const fill = document.getElementById('xpFill');
+  const lvl = document.getElementById('xpLevel');
+  if (fill) fill.style.width = `${Math.round((xpMgr?.progress || 0) * 100)}%`;
+  if (lvl) lvl.textContent = String(xpMgr?.level || 0);
+}
+
+function spawnXpAt(x, y, z, value) {
+  if (!xpMgr || value <= 0) return;
+  const orb = xpMgr.spawnOrb(x, y, z, value);
+  if (orb && mpMgr?.active && mpMgr.isHost) {
+    mpMgr.sendXpEvent({ op: 'spawn', id: orb.id, val: orb.value, x, y, z });
+  }
+}
+
+function xpForMobKill(mob) {
+  if (!mob?.spec || mob.spec.golem) return 0;
+  if (mob.type === 'slime') return 4;
+  if (mob.spec.hostile) return 5;
+  return 1 + Math.floor(Math.random() * 3); // Pasif hayvanlar: 1-3 XP
+}
+
+function xpForOreBlock(id) {
+  if (id === 11) return Math.floor(Math.random() * 3);     // Kömür: 0-2
+  if (id === 77) return 1 + Math.floor(Math.random() * 5); // Redstone: 1-5
+  if (id === 75) return 2 + Math.floor(Math.random() * 4); // Lapis: 2-5
+  if (id === 13 || id === 79) return 3 + Math.floor(Math.random() * 5); // Elmas / Zümrüt: 3-7
+  return 0;
 }
 
 function updateArmorBar() {
@@ -1155,83 +1219,11 @@ let selected = 0;
 const hotbarEl = document.getElementById('hotbar');
 const selNameEl = document.getElementById('selected-name');
 const iconCache = {};
-const SPAWN_EGG_COLORS = {
-  230: ['#00AFAF', '#799C65'], // Zombi
-  231: ['#C1C1C1', '#494949'], // İskelet
-  232: ['#0DA70B', '#000000'], // Creeper
-  233: ['#342D27', '#A80E0E'], // Örümcek
-  234: ['#E7E7E7', '#FFB5B5'], // Koyun
-  235: ['#443626', '#A1A1A1'], // İnek
-  236: ['#F0A5A2', '#DB635F'], // Domuz
-  237: ['#A1A1A1', '#FF0000'], // Tavuk
-  238: ['#D7D3D3', '#CEAF96'], // Kurt
-  239: ['#995F40', '#734831'], // Tavşan
-  240: ['#D5B69F', '#CC6920'], // Tilki
-  304: ['#DBCDC2', '#74A332'], // Demir Golem
-  305: ['#D9F2F2', '#81A4A4'], // Kar Golemi
-  306: ['#C09E7D', '#EEE500'], // At
-  307: ['#EDC343', '#43241B'], // Arı
-  308: ['#563C33', '#BD8B72'], // Köylü
-  309: ['#161616', '#CC00FA'], // Enderman
-  310: ['#51A03E', '#7EBF6E'], // Slime
-  311: ['#8FF1D7', '#799C65'], // Boğulmuş
-};
-function spawnEggIcon(id) {
-  const ck = 'egg:' + id;
-  if (iconCache[ck]) return iconCache[ck];
-  const pair = SPAWN_EGG_COLORS[id];
-  if (!pair) return null;
-  const [base, spot] = pair;
-  const c = document.createElement('canvas'); c.width = c.height = 32;
-  const g = c.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  // 16x16 MC 1.21.1 yumurta piksel şablonu (2x ölçekli)
-  const rows = [
-    '......OOOO......',
-    '....OOBBBBOO....',
-    '...OBBHBBBBBO...',
-    '..OBBHHBBBBBSO..',
-    '..OBBHBSSBBBBO..',
-    '.OBBBBBSSBBBBBO.',
-    '.OBBSSBBBBBSBBO.',
-    '.OBBSSBBBBSSBBO.',
-    '.OBBBBBBBBSSBBO.',
-    '.OBBBSSBSSBBBBO.',
-    '.OBBBSSBBBBBBBO.',
-    '..OBBBBBBBSSBO..',
-    '..OBBSSBSSSSBO..',
-    '...OBBBBBBBBO...',
-    '....OOBBBBOO....',
-    '......OOOO......',
-  ];
-  // Koyu kenarlık ve parlak vurgu hesapla
-  const shade = (hex, f) => {
-    const n = parseInt(hex.slice(1), 16);
-    const r = Math.max(0, Math.min(255, Math.round(((n >> 16) & 255) * f)));
-    const gr = Math.max(0, Math.min(255, Math.round(((n >> 8) & 255) * f)));
-    const bl = Math.max(0, Math.min(255, Math.round((n & 255) * f)));
-    return `rgb(${r},${gr},${bl})`;
-  };
-  const outline = shade(base, 0.35);
-  const hi = shade(base, 1.25);
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
-      const ch = rows[y][x];
-      if (ch === '.') continue;
-      g.fillStyle = ch === 'O' ? outline : ch === 'S' ? spot : ch === 'H' ? hi : base;
-      g.fillRect(x * 2, y * 2, 2, 2);
-    }
-  }
-  const url = c.toDataURL();
-  iconCache[ck] = url;
-  return url;
-}
 function iconFor(id, kind = null) {
   if (id === 25) return 'textures/oak_door_item.png'; // kapı ikonu = eşya dokusu (MC)
   if (id === 22 || id === 24) return 'textures/furnace_front_on.png'; // fırın ikonu = yanan fırın önü (MC)
   const k = kind || defaultKindOf(id);
   if (k === 'item') {
-    if (SPAWN_EGG_COLORS[id]) return spawnEggIcon(id);
     const t = ITEMS[id]?.tex || 'stick';
     return `textures/${t}.png`;
   }
@@ -1353,8 +1345,13 @@ function renderHotbar() {
       const col = f > 0.6 ? '#5dd65d' : f > 0.25 ? '#e6c832' : '#e03232';
       dur = `<div class="dur"><div class="dur-fill" style="width:${f * 100}%;background:${col}"></div></div>`;
     }
-    // MC tarzı: numara rozeti yok, sadece ikon + adet + dayanıklılık
-    d.innerHTML = (id ? `<img src="${iconFor(id, kind)}" alt="${label}" title="${label}">${cnt}${dur}` : '');
+    // MC tarzı: numara rozeti yok, özel tooltip öznitelikleri + ikon + adet + dayanıklılık
+    if (id) {
+      d.dataset.tipId = String(id);
+      d.dataset.tipKind = kind || 'block';
+      if (typeof s?.dur === 'number') d.dataset.tipDur = String(s.dur);
+    }
+    d.innerHTML = (id ? `<img src="${iconFor(id, kind)}" alt="${label}">${cnt}${dur}` : '');
     d.onclick = () => {
       cancelEating();
       selected = i;
@@ -1395,6 +1392,8 @@ async function saveAll() {
       inv: inventory ? inventory.serialize() : null,
       health: player.health, time: Math.floor(timeOfDay),
       hunger: player.hunger, saturation: player.saturation, exhaustion: player.exhaustion,
+      xp: xpMgr ? xpMgr.serializePlayer() : null,
+      effects: statusEffects ? statusEffects.serialize() : [],
       furnaces: furnaceMgr ? furnaceMgr.serialize() : null,
       doors: doorMgr ? doorMgr.serialize() : null,
       torches: (() => { try { const o = {}; for (const [k, f] of torchMap) o[k] = f; return o; } catch { return null; } })(),
@@ -2713,7 +2712,11 @@ function breakInstant(hit) {
   effects?.burst(hit.x, hit.y, hit.z, realId);
   if (GAMEMODE === 'survival' && realId !== 16 && BLOCKS[realId] && !BLOCKS[realId].secilemez) {
     const tool = heldToolId();
-    if (breakInfo(realId, tool).drops) dropBlockLoot(realId, hit.x, hit.y, hit.z, tool);
+    if (breakInfo(realId, tool).drops) {
+      dropBlockLoot(realId, hit.x, hit.y, hit.z, tool);
+      const oreXp = xpForOreBlock(realId);
+      if (oreXp > 0) spawnXpAt(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, oreXp);
+    }
     // Meşe yaprakları kırma -> %2.5 elma düşer (MC eğrisine yakın; yeme içkisi)
     if (realId === 6 && Math.random() < 0.025) {
       try { effects?.spawnDrop(200, hit.x, hit.y, hit.z, null, 'item'); } catch {}
@@ -2839,6 +2842,7 @@ function tryPlaceFromCross() {
       const gst = gateMap.get(gk) || { face: 0, open: false };
       gst.open = !gst.open;
       gateMap.set(gk, gst);
+      try { playFenceGate(gst.open); } catch {}
       chunkManager.enqueueMesh(Math.floor(hit.x / 16), Math.floor(hit.z / 16));
       return 'door';
     }
@@ -2847,12 +2851,18 @@ function tryPlaceFromCross() {
     if (hit.id === 168) { openCommandBlock(hit.x, hit.y, hit.z); return 'cmdblock'; } // komut bloğu
     if (hit.id === 190 || hit.id === 191) { trySleepInBed(hit.x, hit.y, hit.z); return 'bed'; } // kırmızı yatak
   }
-  // ===== SPAWN YUMURTASI (SAĞ TIKLA CANAVAR/HAYVAN DOĞURMA, MC 1.21.1) =====
+  // ===== SPAWN YUMURTASI (SAĞ TIKLA CANAVAR/HAYVAN DOĞURMA + ÇOK OYUNCULU HOST SENKRONU, MC 1.21.1) =====
   if (selSlot && selKind === 'item' && ITEMS[selSlot.id]?.spawnMob && mobMgr) {
     const sx = hit.x + hit.nx + 0.5;
     const sy = hit.y + hit.ny + 0.05;
     const sz = hit.z + hit.nz + 0.5;
-    mobMgr.summon(ITEMS[selSlot.id].spawnMob, sx, sy, sz);
+    const mobType = ITEMS[selSlot.id].spawnMob;
+    if (mpMgr?.active && !mpMgr.isHost) {
+      // Client -> Host'a otoriter spawn isteği gönder; Host doğurup herkese yayınlar!
+      mpMgr.sendMobEvent({ op: 'spawn_req', type: mobType, x: sx, y: sy, z: sz });
+    } else {
+      mobMgr.summon(mobType, sx, sy, sz);
+    }
     if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
     return 'spawned';
   }
@@ -3135,8 +3145,21 @@ document.addEventListener('mousedown', (e) => {
         dmg += statusEffects.levelOf('strength') * 3;
         dmg = Math.max(0.5, dmg - statusEffects.levelOf('weakness') * 2);
         if (crit) dmg = Math.round(dmg * 1.5 * 2) / 2;
+        if (mpMgr?.active && !mpMgr.isHost) {
+          // Client -> Host'a otoriter mob vuruş paketi gönder
+          mpMgr.sendMobEvent({ op: 'hit', netId: hitMob.netId, dmg, kx: _rayDirTmp.x, kz: _rayDirTmp.z, crit, sprinting: !!player.sprinting });
+          hitMob.hurtTimer = 0.28;
+          try { playHit(); } catch {}
+          if (crit) {
+            const cx = hitMob.pos.x, cy = hitMob.pos.y + hitMob.spec.height * 0.65, cz = hitMob.pos.z;
+            effects?.spawnCritParticles(cx, cy, cz);
+            mpMgr.sendCrit(cx, cy, cz);
+          }
+          return;
+        }
         const didHit = mobMgr.hitMob(hitMob, dmg, _rayDirTmp, {
           spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
+          onMobKill: (m) => { const xp = xpForMobKill(m); if (xp > 0) spawnXpAt(m.pos.x, m.pos.y + 0.5, m.pos.z, xp); },
         }, { sprinting: !!player.sprinting });
         if (didHit && crit) {
           const cx = hitMob.pos.x, cy = hitMob.pos.y + hitMob.spec.height * 0.65, cz = hitMob.pos.z;
@@ -3411,7 +3434,7 @@ function animate() {
     chunkManager.processQueues();
     chunkManager.processSaves(1);
   }
-  const targetEye = sleepState ? 0.32 : ((player.sneaking && !player.flying) ? (EYE - 0.24) : EYE);
+  const targetEye = sleepState ? 0.32 : (player.swimming ? 0.45 : ((player.sneaking && !player.flying) ? (EYE - 0.35) : EYE));
   currentEye += (targetEye - currentEye) * Math.min(1, dt * 15);
   // Yumuşak basamak/merdiven kamera geçişi (cameraStepOffset -> 0 sönümleme)
   if (Math.abs(cameraStepOffset) > 0.0005) cameraStepOffset *= Math.exp(-dt * 18);
@@ -3486,6 +3509,7 @@ function animate() {
         sneaking: !!player.sneaking,
         sprinting: !!player.sprinting,
         inWater: !!player.inWater,
+        swimming: !!player.swimming,
         onGround: !!player.onGround,
         swinging: localSwingT > 0 || !!fpHand?.swinging || !!mouseL,
         swingT: localSwingT,
@@ -3857,6 +3881,7 @@ function animate() {
           damage(n, names[mobType] || mobType);
         },
         spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
+        onMobKill: (m) => { const xp = xpForMobKill(m); if (xp > 0) spawnXpAt(m.pos.x, m.pos.y + 0.5, m.pos.z, xp); },
         onCreeperExplode: (ex, ey, ez, power) => {
           try { explosionEffect(ex, ey, ez); } catch {}
           const r = Math.ceil(power);
@@ -3882,6 +3907,15 @@ function animate() {
         },
       });
     } catch (e) { console.warn('Mob tick hatası:', e); }
+  }
+
+  // XP Küreleri (Orb Merging + manyetik çekim + toplama)
+  if (xpMgr && !paused) {
+    try {
+      xpMgr.update(simDt, player.pos, !player.dead && !IS_SPECTATOR, (orbId) => {
+        if (mpMgr?.active) mpMgr.sendXpEvent({ op: 'pickup', id: orbId });
+      });
+    } catch {}
   }
 
   // Durum efektleri + Tekrarlayan Komut Blokları + Uyuma güncellemesi
@@ -3933,7 +3967,23 @@ function animate() {
   }
   if (playerHurtFlashT > 0) playerHurtFlashT = Math.max(0, playerHurtFlashT - simDt);
   if (mpMgr && mpMgr.active) {
+    if (mobMgr) mobMgr.remoteDriven = !mpMgr.isHost;
     mpMgr.update(simDt);
+    // Host: 12 Hz mob delta sıkıştırma + 5 sn dünya zamanı senkronizasyonu
+    if (mpMgr.isHost) {
+      mpMgr._mobDeltaAcc += simDt;
+      if (mpMgr._mobDeltaAcc >= 0.083) {
+        mpMgr._mobDeltaAcc = 0;
+        if (mobMgr) mpMgr.broadcastMobDeltas(mobMgr.mobs);
+      }
+      mpMgr._timeSyncAcc += simDt;
+      if (mpMgr._timeSyncAcc >= 5.0) {
+        mpMgr._timeSyncAcc = 0;
+        mpMgr.sendWorldTime(timeOfDay, 'clear');
+      }
+    }
+  } else if (mobMgr) {
+    mobMgr.remoteDriven = false;
   }
 
   renderer.render(scene, camera);
@@ -4042,6 +4092,54 @@ function scanFurnaces() {
   } catch {}
 }
 
+// Dünyalar arası tam veri izolasyonu: tüm oturum state'lerini tek noktadan sıfırlar!
+function resetWorldSessionState() {
+  timeOfDay = 1000; // Yeni dünya her zaman net sabah (1000) başlar!
+  bedSpawnPos = null;
+  customWorldSpawn = null;
+  sleepState = null;
+  openBarrelKey = null;
+  furnaceXpAcc = 0;
+  player.health = 20;
+  player.hunger = 20;
+  player.saturation = 5;
+  player.exhaustion = 0;
+  player.oxygen = 300;
+  player.dead = false;
+  player.flying = false;
+  player.swimming = false;
+  player.sneaking = false;
+  player.sprinting = false;
+  player.inWater = false;
+  player.inLava = false;
+  player.vel.set(0, 0, 0);
+  playerHurtFlashT = 0;
+  selected = 0;
+  try { inventory?.clearAll?.(); if (inventory) inventory.sel = 0; } catch {}
+  try { statusEffects?.clear(); } catch {}
+  try { xpMgr?.resetPlayerXP(); xpMgr?.clear(); } catch {}
+  try { furnaceMgr?.clear(); } catch {}
+  try { doorMgr?.clear(); } catch {}
+  try { chestMgr?.clear(); } catch {}
+  try { mobMgr?.clear(); if (mobMgr) mobMgr.remoteDriven = false; } catch {}
+  try { fallSim?.clear(); fluidSim?.clear(); tntSim?.clear(); } catch {}
+  try { effects?.clearAll?.(); } catch {}
+  clearPlayerProjectiles();
+  torchMap.clear();
+  lightBlockMap.clear();
+  lavaSet.clear();
+  ladderMap.clear();
+  gateMap.clear();
+  dirBlockMap.clear();
+  stairMap.clear();
+  bedMap.clear();
+  cmdBlockMap.clear();
+  mpSessionEdits.clear();
+  for (const L of torchLights) L.intensity = 0;
+  localHeldKey = '';
+  try { localPlayerModel?.setArmor([0, 0, 0, 0]); localPlayerModel?.setHeldItem(0, ''); } catch {}
+}
+
 // Dünyaya gir (ilk giriş veya reload'sız geçiş). Buton tıklamasından çağrılır.
 async function enterWorld(id, opts = null) {
   if (!id) return;
@@ -4061,13 +4159,8 @@ async function enterWorld(id, opts = null) {
       await saveAll();
     }
     disposeWorld();
-    try { effects?.clearAll?.(); } catch {}
-    torchMap.clear();
-    lightBlockMap.clear();
-    lavaSet.clear();
-    for (const L of torchLights) L.intensity = 0;
+    resetWorldSessionState();
     mouseL = false; mouseR = false; placeCd = 0; hideBreakBar(); try { effects?.hideCrack(); } catch {}
-    player.dead = false;
     document.getElementById('deathScreen')?.classList.add('hidden');
 
     WORLD_ID = id;
@@ -4218,15 +4311,22 @@ async function enterWorld(id, opts = null) {
         return (st && st.face | 0) || 0;
       } catch { return 0; }
     };
-    // Çok Oyunculu blok senkronizasyonu: yerel blok değişikliklerini odaya yayınla
+    // Çok Oyunculu blok senkronizasyonu: yerel blok değişikliklerini kaydet ve odaya yayınla
     const _origSetBlock = chunkManager.setBlock.bind(chunkManager);
     chunkManager.setBlock = (x, y, z, id, ...rest) => {
       const res = _origSetBlock(x, y, z, id, ...rest);
+      if (mpSessionEdits.size < 6000) mpSessionEdits.set(tkey(x, y, z), id);
       if (!mpApplyingRemote && mpMgr?.active) {
         try { mpMgr.sendBlock(x, y, z, id); } catch {}
       }
       return res;
     };
+    if (!xpMgr) {
+      xpMgr = new XPManager(scene, simGet);
+      xpMgr.onChange = updateXpBar;
+    } else {
+      xpMgr.getBlock = simGet;
+    }
     fallSim.clear(); fluidSim.clear();
 
     if (!uiBuilt) {
@@ -4321,7 +4421,13 @@ async function enterWorld(id, opts = null) {
         setTime: (t) => { timeOfDay = t; },
         getTime: () => Math.floor(timeOfDay),
         seed: () => SEED_STR,
-        clearInv: () => { inventory.clear(); renderHotbar(); },
+        clearInv: () => {
+          inventory.clearAll();
+          updateArmorBar();
+          renderHotbar();
+          localHeldKey = '';
+          try { localPlayerModel?.setArmor([0, 0, 0, 0]); localPlayerModel?.setHeldItem(0, ''); } catch {}
+        },
         kill: () => kill(t('chat.killUsed')),
         killEntities: () => {
           if (!mobMgr) return 0;
@@ -4422,6 +4528,21 @@ async function enterWorld(id, opts = null) {
         inventory, mgr: furnaceMgr, getIcon: (id, kind) => iconFor(id, kind),
         onChange: () => { renderHotbar(); saveAll(); },
         onClose: () => closeFurnace(),
+        onSmeltCollect: (id, count, kind, pos) => {
+          if (GAMEMODE !== 'survival') return;
+          // MC 1.21.1 fırın XP oranları: külçe 1.0, pişmiş yemek 0.35, taş/cam 0.15
+          const rate = (id === 102 || id === 103 || id === 136 || id === 101 || id === 138) ? 1.0
+            : (kind === 'item' && ITEMS[id]?.food) ? 0.35 : 0.15;
+          furnaceXpAcc += rate * count;
+          const whole = Math.floor(furnaceXpAcc);
+          if (whole > 0) {
+            furnaceXpAcc -= whole;
+            const px = pos ? pos.x + 0.5 : player.pos.x;
+            const py = pos ? pos.y + 1.1 : player.pos.y + 1.0;
+            const pz = pos ? pos.z + 0.5 : player.pos.z;
+            spawnXpAt(px, py, pz, whole);
+          }
+        },
       });
       try { document.getElementById('furnaceClose').onclick = () => closeFurnace(); } catch {}
       chestUI = new ChestUI({
@@ -4457,26 +4578,24 @@ async function enterWorld(id, opts = null) {
         player.yaw = saved.yaw ?? player.yaw;
         player.pitch = saved.pitch ?? player.pitch;
         if (saved.inv) inventory.load(saved.inv);
-        else { inventory.hotbar = new Array(10).fill(null); inventory.main = new Array(27).fill(null); }
+        else inventory.clearAll();
         if (saved.selected != null) { selected = saved.selected; inventory.sel = selected; }
         player.health = typeof saved.health === 'number' ? Math.max(0, Math.min(20, saved.health)) : 20;
         player.hunger = typeof saved.hunger === 'number' ? Math.max(0, Math.min(20, saved.hunger)) : 20;
         player.saturation = typeof saved.saturation === 'number' ? Math.max(0, Math.min(20, saved.saturation)) : 20;
         player.exhaustion = typeof saved.exhaustion === 'number' ? Math.max(0, Math.min(40, saved.exhaustion)) : 0;
-        if (typeof saved.time === 'number') timeOfDay = ((saved.time % 24000) + 24000) % 24000;
+        timeOfDay = typeof saved.time === 'number' ? ((saved.time % 24000) + 24000) % 24000 : 1000;
+        if (saved.xp) xpMgr?.deserializePlayer(saved.xp);
+        if (Array.isArray(saved.effects)) statusEffects?.deserialize(saved.effects);
       } else {
         player.pos.copy(spawnPos());
         player.health = 20;
         player.hunger = 20; player.saturation = 5; player.exhaustion = 0;
-        inventory.hotbar = new Array(10).fill(null);
-        inventory.main = new Array(27).fill(null);
+        timeOfDay = 1000; // Yeni dünya her zaman sabah (1000) başlar!
+        inventory.clearAll();
         inventory.sel = 0; selected = 0;
-        try { furnaceMgr.clear(); } catch {}
-        try { doorMgr.clear(); } catch {}
-        try { torchMap.clear(); } catch {}
-        try { chestMgr.clear(); } catch {}
-        try { tntSim.clear(); } catch {}
-  try { mobMgr?.clear(); } catch {}
+        xpMgr?.resetPlayerXP();
+        statusEffects?.clear();
       }
       selected = inventory.sel || 0;
     } catch {
@@ -4606,6 +4725,7 @@ async function enterWorld(id, opts = null) {
             sneaking: !!player.sneaking,
             sprinting: !!player.sprinting,
             inWater: !!player.inWater,
+            swimming: !!player.swimming,
             onGround: !!player.onGround,
             hurt: playerHurtFlashT > 0,
             invisible: statusEffects.has('invisibility'),
@@ -4616,8 +4736,90 @@ async function enterWorld(id, opts = null) {
             name: getPlayerName(),
           };
         },
+        // Host -> Yeni katılan istemciye parçalı tam dünya durumu (zaman, bloklar, moblar, XP küreleri)
+        getFullWorldSnapshot: () => {
+          const blocks = [];
+          for (const [k, bid] of mpSessionEdits.entries()) {
+            const [bx, by, bz] = k.split(',').map(Number);
+            blocks.push([bx, by, bz, bid]);
+          }
+          return {
+            meta: { timeOfDay: Math.floor(timeOfDay), weather: 'clear', difficulty: DIFFICULTY, hardcore: IS_HARDCORE },
+            blocks,
+            mobs: mobMgr ? mobMgr.exportMobs() : [],
+            orbs: xpMgr ? xpMgr.exportOrbs() : [],
+          };
+        },
+        onFullWorldSync: (snap) => {
+          if (!snap) return;
+          if (typeof snap.meta?.timeOfDay === 'number') timeOfDay = ((snap.meta.timeOfDay % 24000) + 24000) % 24000;
+          if (Array.isArray(snap.blocks) && chunkManager) {
+            mpApplyingRemote = true;
+            try {
+              for (const [bx, by, bz, bid] of snap.blocks) {
+                chunkManager.setBlock(bx, by, bz, bid);
+                trackTorch(bx, by, bz, bid);
+              }
+            } finally { mpApplyingRemote = false; }
+          }
+          if (mobMgr && Array.isArray(snap.mobs)) {
+            mobMgr.remoteDriven = true;
+            mobMgr.applyRemoteSnapshot(snap.mobs);
+          }
+          if (xpMgr && Array.isArray(snap.orbs)) {
+            for (const [oid, val, ox, oy, oz] of snap.orbs) xpMgr.spawnOrb(ox, oy, oz, val, oid);
+          }
+        },
+        onWorldTime: (d) => {
+          if (typeof d?.timeOfDay === 'number') {
+            const diff = Math.abs(d.timeOfDay - timeOfDay);
+            if (diff > 20) timeOfDay = ((d.timeOfDay % 24000) + 24000) % 24000;
+          }
+        },
+        onMobEvent: (data) => {
+          if (!data || !mobMgr) return;
+          if (data.op === 'spawn_req' && mpMgr?.isHost) {
+            // İstemci yumurta ile mob çağırdı -> Host otoriter olarak doğurup herkese yayınlar!
+            const m = mobMgr.summon(data.type, data.x, data.y, data.z);
+            if (m) mpMgr.sendMobEvent({ op: 'spawn', netId: m.netId, type: m.type, x: m.pos.x, y: m.pos.y, z: m.pos.z });
+          } else if (data.op === 'spawn' && !mpMgr?.isHost) {
+            mobMgr.summon(data.type, data.x, data.y, data.z, data.netId);
+          } else if (data.op === 'delta' && !mpMgr?.isHost) {
+            mobMgr.applyRemoteDeltas(data.d);
+          } else if (data.op === 'hit' && mpMgr?.isHost) {
+            const m = mobMgr.findByNetId(data.netId);
+            if (m && !m.dead) {
+              mobMgr.hitMob(m, data.dmg || 2, { x: data.kx || 0, z: data.kz || 0 }, {
+                spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
+                onMobKill: (km) => { const xp = xpForMobKill(km); if (xp > 0) spawnXpAt(km.pos.x, km.pos.y + 0.5, km.pos.z, xp); },
+              }, { sprinting: !!data.sprinting });
+            }
+          } else if (data.op === 'die' && !mpMgr?.isHost) {
+            mobMgr.killByNetId(data.netId);
+          }
+        },
+        onXpEvent: (data) => {
+          if (!data || !xpMgr) return;
+          if (data.op === 'spawn' && !mpMgr?.isHost) {
+            xpMgr.spawnOrb(data.x, data.y, data.z, data.val || 3, data.id);
+          } else if (data.op === 'pickup') {
+            xpMgr.removeById(data.id);
+          }
+        },
       });
       window.__mp = mpMgr;
+      if (mobMgr) {
+        mobMgr.onSpawn = (m) => {
+          if (mpMgr?.active && mpMgr.isHost) {
+            mpMgr.sendMobEvent({ op: 'spawn', netId: m.netId, type: m.type, x: m.pos.x, y: m.pos.y, z: m.pos.z });
+          }
+        };
+        mobMgr.onDie = (m) => {
+          if (mpMgr?.active && mpMgr.isHost) {
+            mpMgr.sendMobEvent({ op: 'die', netId: m.netId });
+          }
+        };
+      }
     }
     if (opts?.mp) {
       mpMgr.connect(opts.mp).then(() => updateOpenMpBtnVisibility()).catch((e) => {
@@ -4661,15 +4863,8 @@ async function exitToMenu(save = true) {
   try { craftTable?.close(false); } catch {}
   try { furnaceUI?.close(); } catch {}
   try { chestUI?.close(); } catch {}
-  openBarrelKey = null;
-  clearPlayerProjectiles();
   try { inventory?.close(); } catch {}
-  try { mobMgr?.clear(); } catch {}
-  try { fallSim?.clear(); } catch {}
-  try { fluidSim?.clear(); } catch {}
-  try { tntSim?.clear(); } catch {}
-  try { effects?.clearAll(); } catch {}
-  try { statusEffects?.clear(); } catch {}
+  resetWorldSessionState();
   hideBreakBar(); try { effects?.hideCrack(); } catch {}
   disposeWorld();
   wantMain = true;
@@ -4706,6 +4901,7 @@ window.__game = {
 // Hafif boot: DB + aktif id, o kadar. Ağır iş enterWorld'de.
 (async function bootLight() {
   try { applyI18n(); } catch {}
+  try { initCustomTooltip(); } catch {}
   // Dil değişiminde dinamik UI metinleri yeniden uygulanır
   window.addEventListener('langchange', () => {
     try { applyI18n(); } catch {}

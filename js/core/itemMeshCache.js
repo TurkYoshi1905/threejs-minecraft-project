@@ -1,0 +1,170 @@
+import * as THREE from 'three';
+
+// MC 1.21.1 Tek-Draw-Call 3D Ekstrüzyonlu Eşya Geometri Önbelleği & 3D Fener Modeli.
+// Her 16x16 / 32x32 eşya dokusundan yalnızca BİR KEZ birleştirilmiş BufferGeometry üretilir
+// ve tüm 1. şahıs / 3. şahıs / Çok Oyunculu el görünümleri arasında paylaşılır.
+
+const _geoCache = new Map();     // texPath -> THREE.BufferGeometry
+const _pending = new Map();      // texPath -> Array<(geo) => void>
+const _sharedItemMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+function buildMergedExtrudedGeo(img) {
+  const w = Math.min(32, img.width || 16);
+  const h = Math.min(32, img.height || 16);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+
+  const isOpaque = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    return data[(y * w + x) * 4 + 3] > 24;
+  };
+
+  const pos = [], nor = [], col = [], idx = [];
+  const depth = 1 / 16;
+  const pxW = 1 / w, pxH = 1 / h;
+
+  const pushQuad = (p0, p1, p2, p3, n, r, g, b) => {
+    const base = pos.length / 3;
+    pos.push(...p0, ...p1, ...p2, ...p3);
+    nor.push(...n, ...n, ...n, ...n);
+    col.push(r, g, b, r, g, b, r, g, b, r, g, b);
+    idx.push(base, base + 1, base + 2, base + 2, base + 3, base);
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (data[o + 3] <= 24) continue;
+      // sRGB -> linear renk dönüşümü
+      const r = Math.pow(data[o] / 255, 2.2);
+      const g = Math.pow(data[o + 1] / 255, 2.2);
+      const b = Math.pow(data[o + 2] / 255, 2.2);
+
+      const x0 = x * pxW - 0.5, x1 = (x + 1) * pxW - 0.5;
+      const y1 = 0.5 - y * pxH, y0 = 0.5 - (y + 1) * pxH;
+      const z0 = -depth * 0.5, z1 = depth * 0.5;
+
+      // Ön (+Z) ve Arka (-Z)
+      pushQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], r, g, b);
+      pushQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], r * 0.88, g * 0.88, b * 0.88);
+
+      // Sadece dış sınır piksellerine yan ekstrüzyon yüzleri (minimum üçgen sayısı)
+      if (!isOpaque(x - 1, y)) pushQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], r * 0.80, g * 0.80, b * 0.80);
+      if (!isOpaque(x + 1, y)) pushQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], r * 0.80, g * 0.80, b * 0.80);
+      if (!isOpaque(x, y - 1)) pushQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], r, g, b);
+      if (!isOpaque(x, y + 1)) pushQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], r * 0.68, g * 0.68, b * 0.68);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function getExtrudedItemGeometry(texPath, onReady) {
+  if (_geoCache.has(texPath)) {
+    const g = _geoCache.get(texPath);
+    if (onReady) onReady(g);
+    return g;
+  }
+  if (_pending.has(texPath)) {
+    if (onReady) _pending.get(texPath).push(onReady);
+    return null;
+  }
+  const cbs = onReady ? [onReady] : [];
+  _pending.set(texPath, cbs);
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const geo = buildMergedExtrudedGeo(img);
+      _geoCache.set(texPath, geo);
+      const list = _pending.get(texPath) || [];
+      _pending.delete(texPath);
+      for (const fn of list) { try { fn(geo); } catch {} }
+    } catch {
+      _pending.delete(texPath);
+    }
+  };
+  img.onerror = () => { _pending.delete(texPath); };
+  img.src = texPath;
+  return null;
+}
+
+// Tek draw-call'lık önbellekli 3D ekstrüzyonlu eşya Mesh'i döndürür (asla paylaşılan geometriyi dispose etme!)
+export function createExtrudedItemMesh(texPath, scale = 1.0) {
+  const placeholder = new THREE.BufferGeometry();
+  const mesh = new THREE.Mesh(placeholder, _sharedItemMat);
+  mesh.scale.setScalar(scale);
+  mesh.userData.sharedGeo = true;
+  mesh.userData.sharedMat = true;
+
+  const cached = getExtrudedItemGeometry(texPath, (geo) => {
+    if (mesh.geometry && mesh.geometry !== geo && !mesh.userData._geoAssigned) {
+      try { mesh.geometry.dispose(); } catch {}
+    }
+    mesh.geometry = geo;
+    mesh.userData._geoAssigned = true;
+  });
+  if (cached) {
+    try { placeholder.dispose(); } catch {}
+    mesh.geometry = cached;
+    mesh.userData._geoAssigned = true;
+  }
+  return mesh;
+}
+
+// Paylaşılan kapalı 3D prizma Fener (Lantern) modeli — hem 1. şahıs hem 3. şahıs/MP elde net görünür!
+let _lanternIronMat = null;
+let _lanternDarkMat = null;
+let _lanternGlowMat = null;
+
+export function createLanternMesh(scale = 1.0) {
+  if (!_lanternIronMat) {
+    _lanternIronMat = new THREE.MeshLambertMaterial({ color: 0x3b4450 });
+    _lanternDarkMat = new THREE.MeshLambertMaterial({ color: 0x262d36 });
+    _lanternGlowMat = new THREE.MeshLambertMaterial({
+      color: 0xffc65c,
+      emissive: 0xff8c1a,
+      emissiveIntensity: 0.72,
+    });
+  }
+  const grp = new THREE.Group();
+  const S = (1 / 16) * scale * 0.72; // elde temiz ve orantılı boyut
+
+  const addPart = (w, h, d, x, y, z, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat);
+    m.position.set(x * S, y * S, z * S);
+    m.userData.sharedMat = true;
+    grp.add(m);
+  };
+
+  // Alt demir taban (6x1x6)
+  addPart(6, 1.2, 6, 0, -3.4, 0, _lanternDarkMat);
+  // Parlayan sıcak cam çekirdek (5.2x5x5.2)
+  addPart(5.2, 5.2, 5.2, 0, -0.2, 0, _lanternGlowMat);
+  // 4 köşe demir dikme çubuğu (1.1x5.4x1.1)
+  for (const sx of [-2.45, 2.45]) {
+    for (const sz of [-2.45, 2.45]) {
+      addPart(1.1, 5.4, 1.1, sx, -0.2, sz, _lanternIronMat);
+    }
+  }
+  // Üst demir çerçeve (6x1x6) + üst kapak (4x1.8x4)
+  addPart(6, 1.1, 6, 0, 2.9, 0, _lanternIronMat);
+  addPart(4, 1.8, 4, 0, 4.3, 0, _lanternDarkMat);
+  // Üst asma halkası (kapalı ince kemer)
+  addPart(2.2, 0.7, 0.8, 0, 6.4, 0, _lanternIronMat);
+  addPart(0.7, 1.4, 0.8, -0.8, 5.6, 0, _lanternIronMat);
+  addPart(0.7, 1.4, 0.8, 0.8, 5.6, 0, _lanternIronMat);
+
+  return grp;
+}

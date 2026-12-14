@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, faceTextureName } from './blocks.js';
 import { ITEMS } from './items.js';
 import { getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
+import { createExtrudedItemMesh, createLanternMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
 // Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
@@ -204,14 +205,9 @@ function buildHeldBlockMesh(id, atlas) {
     return grp;
   }
 
-  // Fener (Lantern): 3D minyatür fener
+  // Fener (Lantern): temiz, kapalı 3D prizma fener modeli (kırık/boş küp değil!)
   if (b.lantern) {
-    const grp = new THREE.Group();
-    const body = makeAtlasBox(0.20, 0.24, 0.20, 'lantern', atlas);
-    const cap = makeAtlasBox(0.14, 0.06, 0.14, 'lantern', atlas);
-    cap.position.y = 0.15;
-    grp.add(body, cap);
-    return grp;
+    return createLanternMesh(1.0);
   }
 
   // Yarım Basamak (Slab): elde gerçek yarım yükseklikli 3D basamak
@@ -288,7 +284,6 @@ export class FirstPersonHand {
     this._sleeveMat = sleeveMat;
     window.addEventListener('mc-skin-change', (ev) => {
       const nt = loadPixelTexture(ev.detail?.url || getActiveSkinUrl());
-      if (this._armMat.map && this._armMat.map !== nt) this._armMat.map.dispose();
       this._armMat.map = nt;
       this._sleeveMat.map = nt;
       this._armMat.needsUpdate = true;
@@ -362,8 +357,8 @@ export class FirstPersonHand {
       if (mesh) {
         this._activeMesh = mesh;
         this.itemHolder.add(mesh);
-        if (slot.id === 21) {
-          // Meşale elde dik tutulur
+        if (slot.id === 21 || slot.id === 215) {
+          // Meşale & Fener elde dik tutulur
           this.itemHolder.position.set(0.42, -0.34, -0.72);
           this.itemHolder.rotation.set(0.08, -0.3, 0.08);
           this.itemHolder.scale.set(1, 1, 1);
@@ -406,18 +401,9 @@ export class FirstPersonHand {
       placeItemMesh(this._itemCache.get(texName));
       return;
     }
-    if (!this._loadingItems.has(texName)) {
-      this._loadingItems.add(texName);
-      const img = new Image();
-      img.onload = () => {
-        this._loadingItems.delete(texName);
-        const mesh = buildExtrudedItemMesh(img);
-        this._itemCache.set(texName, mesh);
-        placeItemMesh(mesh);
-      };
-      img.onerror = () => { this._loadingItems.delete(texName); };
-      img.src = `textures/${texName}.png`;
-    }
+    const mesh = createExtrudedItemMesh(`textures/${texName}.png`, 1.0);
+    this._itemCache.set(texName, mesh);
+    placeItemMesh(mesh);
   }
 
   update(dt, state) {
