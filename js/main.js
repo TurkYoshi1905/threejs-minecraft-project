@@ -29,7 +29,7 @@ import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
-import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture } from './core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture, updatePlayerRig } from './core/skins.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
 const BUILD = 'v20';
@@ -2131,8 +2131,19 @@ function updateLocalHeldMesh(model, id, kind) {
   }
 }
 
+function getEquippedArmorIds() {
+  const a = inventory?.armor;
+  if (!a) return [0, 0, 0, 0];
+  return [a.head?.id || 0, a.chest?.id || 0, a.legs?.id || 0, a.feet?.id || 0];
+}
+
 function cycleCameraMode() {
   cameraMode = (cameraMode + 1) % 3;
+  if (cameraMode > 0) {
+    localBodyYaw = player.yaw;
+    localPrevX = player.pos.x;
+    localPrevZ = player.pos.z;
+  }
   const labels = ['Kamera: 1. Şahıs', 'Kamera: 3. Şahıs (Arka)', 'Kamera: 3. Şahıs (Ön)'];
   toast(labels[cameraMode]);
 }
@@ -3151,6 +3162,7 @@ document.addEventListener('mousedown', (e) => {
       if (crit) dmg = Math.round(dmg * 1.5 * 2) / 2;
       const pvpRes = mpMgr.raycastAndHit(_rayEyeTmp, _rayDirTmp, 4.5, dmg, { crit, sprinting: !!player.sprinting });
       if (pvpRes) {
+        try { playHit(); } catch {}
         if (crit && pvpRes.pos) effects?.spawnCritParticles(pvpRes.pos.x, pvpRes.pos.y, pvpRes.pos.z);
         return;
       }
@@ -3242,6 +3254,7 @@ function updatePlayerProjectiles(dt) {
     const subDt = dt / steps;
     let hitPos = null;
     let hitMob = null;
+    let hitPeer = null;
     for (let s = 0; s < steps; s++) {
       const prev = p.pos.clone();
       p.pos.addScaledVector(p.vel, subDt);
@@ -3261,6 +3274,18 @@ function updatePlayerProjectiles(dt) {
           }
         }
         if (hitMob) break;
+      }
+      if (p.type === 'snowball' && mpMgr?.active && mpMgr.peers.size) {
+        for (const peer of mpMgr.peers.values()) {
+          if (peer.gamemode === 'creative' || peer.gamemode === 'spectator') continue;
+          const dx = p.pos.x - peer.pos.x, dz = p.pos.z - peer.pos.z;
+          if (dx * dx + dz * dz <= 0.48 * 0.48 && p.pos.y >= peer.pos.y && p.pos.y <= peer.pos.y + 1.85) {
+            hitPeer = peer;
+            hitPos = prev;
+            break;
+          }
+        }
+        if (hitPeer) break;
       }
     }
     p.mesh.position.copy(p.pos);
@@ -3288,6 +3313,9 @@ function updatePlayerProjectiles(dt) {
             mobMgr.hitMob(hitMob, 0.01, { x: p.vel.x, z: p.vel.z }, {
               spawnDrop: (id, x, y, z, kind) => effects?.spawnDrop(id, x, y, z, null, kind),
             });
+          } else if (hitPeer && mpMgr?.active) {
+            mpMgr.hitPeer(hitPeer, 0.01, p.vel, { kbMul: 5.2, ky: 3.8 });
+            try { playHit(); } catch {}
           }
         }
       }
@@ -3430,91 +3458,46 @@ function animate() {
     const hiddenByEffect = statusEffects.has('invisibility') || IS_SPECTATOR;
     m.root.visible = !hiddenByEffect && !player.dead;
     if (m.root.visible) {
-      const S = 1 / 16;
-      const moveSpd = Math.hypot(player.pos.x - localPrevX, player.pos.z - localPrevZ) / Math.max(0.001, dt);
-      const moving = moveSpd > 0.18;
-      const swimming = !!player.inWater && (moving || player.sprinting);
-      const sneak = !!player.sneaking && !swimming;
-      const sprint = !!player.sprinting && moving && !sneak;
-      const parts = m.parts;
-
-      m.setHurt(playerHurtFlashT > 0);
-      // MC 1.21.1 Otantik 3. Şahıs Gövde Yönelimi:
-      // - Kafa kamerayı anlık takip eder, gövde kafadan en fazla ±45° (0.785 rad) ayrılabilir.
-      // - İleri/çapraz yürürken gövde yumuşakça hizalanır; geri veya yana (strafe) yürürken 90°/180° dönmez!
       const moveDX = player.pos.x - localPrevX, moveDZ = player.pos.z - localPrevZ;
-      if (moving) {
-        const moveYaw = Math.atan2(-moveDX, -moveDZ);
-        let diffMove = ((moveYaw - player.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-        if (diffMove < -Math.PI) diffMove += Math.PI * 2;
-        // Sadece ileri/hafif çapraz harekette (±60° içinde) gövde hafifçe hareket yönüne eğilir;
-        // geri yürüyüş veya saf yan adım (strafe) sırasında gövde bakış yönünde (player.yaw) kalır.
-        const desiredBody = Math.abs(diffMove) < 1.05
-          ? player.yaw + THREE.MathUtils.clamp(diffMove * 0.45, -0.45, 0.45)
-          : player.yaw;
-        localBodyYaw = lerpAngleShort(localBodyYaw, desiredBody, dt * 8.5);
-      }
-      // Kafa ile gövde arasındaki yatay açı farkı max ±45° (0.785 rad)
-      let headDiff = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-      if (headDiff < -Math.PI) headDiff += Math.PI * 2;
-      if (Math.abs(headDiff) > 0.785) {
-        localBodyYaw = lerpAngleShort(localBodyYaw, player.yaw - Math.sign(headDiff) * 0.785, dt * 14);
-      }
-      let relHeadYaw = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-      if (relHeadYaw < -Math.PI) relHeadYaw += Math.PI * 2;
-      relHeadYaw = THREE.MathUtils.clamp(relHeadYaw, -0.87, 0.87);
-
-      m.root.position.set(player.pos.x, player.pos.y - (sneak ? 0.10 : 0) + (swimming ? 0.45 : 0), player.pos.z);
-      m.root.rotation.y = localBodyYaw + Math.PI;
-      m.root.rotation.x = THREE.MathUtils.lerp(m.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
-
-      const targetTorsoX = sneak ? 0.48 : (sprint ? 0.10 : 0);
-      if (parts.torso) parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
-      // MC 1.21.1 Eğilme (Sneak) kafa ve kol ofsetleri: gövde pivotu y=12'den 0.48 rad eğildiğinde boyun (22.6, +5.2) noktasındadır -> kafa asla gövde içine girmez!
-      parts.head.position.set(0, (sneak ? 22.6 : 24) * S, (sneak ? 5.2 : 0) * S);
-      parts.head.rotation.y = relHeadYaw;
-      parts.head.rotation.x = -(player.pitch || 0) - (swimming ? 0.9 : 0);
-      parts.rightArm.position.set(-(localPlayerSlim ? 5.5 : 6) * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
-      parts.leftArm.position.set((localPlayerSlim ? 5.5 : 6) * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
-      parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
-      parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -1.4 : 0) * S);
-
+      const moveSpd = Math.hypot(moveDX, moveDZ) / Math.max(0.001, dt);
       if (fpHand?.swinging || mouseL) localSwingT = 0.25;
-      if (swimming) {
-        localWalkPhase += dt * 9.5;
-        const sw = Math.sin(localWalkPhase) * 0.75;
-        parts.leftLeg.rotation.x = sw;
-        parts.rightLeg.rotation.x = -sw;
-        parts.leftArm.rotation.x = -2.2 + Math.cos(localWalkPhase) * 0.45;
-        parts.rightArm.rotation.x = -2.2 - Math.cos(localWalkPhase) * 0.45;
-      } else {
-        // Yumuşak limbSwing sönümlemesi (durunca aniden sıfırlanmaz)
-        if (moving) localWalkPhase += dt * Math.min(14, moveSpd * (sprint ? 2.4 : 2.0));
-        const targetAmp = moving
-          ? (!player.onGround ? 0.35 : (sprint ? 0.92 : (sneak ? 0.40 : 0.62)))
-          : (!player.onGround ? 0.22 : 0);
-        m._limbAmp = THREE.MathUtils.lerp(m._limbAmp || 0, targetAmp, Math.min(1, dt * 11));
-        const sw = Math.sin(localWalkPhase) * m._limbAmp;
-        parts.leftLeg.rotation.x = sw;
-        parts.rightLeg.rotation.x = -sw;
-        parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.82;
-        if (localSwingT > 0) {
-          localSwingT = Math.max(0, localSwingT - dt);
-          const k = Math.sin((localSwingT / 0.25) * Math.PI);
-          parts.rightArm.rotation.x = -0.35 - k * 1.45;
-          parts.rightArm.rotation.z = -k * 0.25;
-        } else {
-          parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (localHeldKey ? -0.25 : 0) + sw * 0.82;
-          parts.rightArm.rotation.z = 0;
-        }
-      }
 
       const sel = inventory ? inventory.selectedSlot() : null;
-      const hKey = sel ? `${sel.kind || defaultKindOf(sel.id)}:${sel.id}` : '';
+      const selId = sel ? sel.id : 0;
+      const selKind = sel ? (sel.kind || defaultKindOf(sel.id)) : '';
+      const hKey = selId ? `${selKind}:${selId}` : '';
       if (hKey !== localHeldKey) {
         localHeldKey = hKey;
-        updateLocalHeldMesh(m, sel ? sel.id : 0, sel ? (sel.kind || defaultKindOf(sel.id)) : '');
+        m.setHeldItem(selId, selKind);
       }
+      m.setArmor(getEquippedArmorIds());
+      m.setHurt(playerHurtFlashT > 0);
+
+      const rig = {
+        x: player.pos.x,
+        y: player.pos.y,
+        z: player.pos.z,
+        lookYaw: player.yaw,
+        bodyYaw: localBodyYaw,
+        pitch: player.pitch || 0,
+        moveDX,
+        moveDZ,
+        moveSpd,
+        sneaking: !!player.sneaking,
+        sprinting: !!player.sprinting,
+        inWater: !!player.inWater,
+        onGround: !!player.onGround,
+        swinging: localSwingT > 0 || !!fpHand?.swinging || !!mouseL,
+        swingT: localSwingT,
+        walkPhase: localWalkPhase,
+        limbAmp: m._limbAmp || 0,
+        hasHeld: !!localHeldKey,
+      };
+      updatePlayerRig(m, rig, dt);
+      localBodyYaw = rig.bodyYaw;
+      localWalkPhase = rig.walkPhase;
+      m._limbAmp = rig.limbAmp;
+      localSwingT = rig.swingT;
     }
   }
   localPrevX = player.pos.x;
@@ -4578,13 +4561,21 @@ async function enterWorld(id, opts = null) {
           }
         },
         onLocalHit: (dmg, kx, ky, kz, attacker, crit = false) => {
-          if (player.dead) return;
+          if (player.dead || GAMEMODE !== 'survival' || IS_SPECTATOR) return;
+          const now = performance.now();
+          if (now < (player._pvpIFrameUntil || 0)) return; // MC 1.21.1: 0.5 sn dokunulmazlık (i-frame)
+          player._pvpIFrameUntil = now + 500;
           player.vel.x = kx;
           player.vel.y = Math.min(5.2, ky);
           player.vel.z = kz;
           player.onGround = false;
+          try { playHit(); } catch {}
           if (crit) effects?.spawnCritParticles(player.pos.x, player.pos.y + 1.05, player.pos.z);
-          damage(dmg, `${attacker} tarafından ${crit ? 'kritik ' : ''}vuruldun`);
+          if (dmg >= 0.25) {
+            damage(dmg, `${attacker} tarafından ${crit ? 'kritik ' : ''}vuruldun`);
+          } else {
+            playerHurtFlashT = 0.28;
+          }
         },
         onCrit: (x, y, z) => {
           effects?.spawnCritParticles(x, y, z);
@@ -4620,6 +4611,8 @@ async function enterWorld(id, opts = null) {
             invisible: statusEffects.has('invisibility'),
             heldId: sel ? sel.id : 0,
             heldKind: sel ? (sel.kind || defaultKindOf(sel.id)) : '',
+            armor: getEquippedArmorIds(),
+            gamemode: IS_SPECTATOR ? 'spectator' : GAMEMODE,
             name: getPlayerName(),
           };
         },

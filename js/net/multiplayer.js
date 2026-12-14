@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getSupabaseConfig, hasSupabaseConfig } from './supabaseConfig.js';
-import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js';
 import { getPlayerName } from '../core/i18n.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
@@ -283,9 +283,11 @@ export class MultiplayerManager {
       p.inWater = !!data.inWater;
       p.onGround = data.onGround !== false;
       p.invisible = !!data.invisible;
+      if (data.gamemode) p.gamemode = data.gamemode;
       if (data.hurt) p.hurtT = 0.28;
+      if (Array.isArray(data.armor)) p.model.setArmor(data.armor);
       const hKey = data.heldId ? `${data.heldKind || 'block'}:${data.heldId}` : '';
-      if (hKey !== p.heldKey) { p.heldKey = hKey; this._updateHeldMesh(p, data.heldId, data.heldKind); }
+      if (hKey !== p.heldKey) { p.heldKey = hKey; p.model.setHeldItem(data.heldId, data.heldKind); }
       return;
     }
     if (ev === 'block') { this.onRemoteBlock(data.x, data.y, data.z, data.id); return; }
@@ -494,9 +496,12 @@ export class MultiplayerManager {
       inWater: false,
       onGround: true,
       invisible: false,
+      gamemode: 'survival',
       isHost: false,
       pingMs: 0,
       heldKey: '',
+      bodyYaw: 0,
+      limbAmp: 0,
       joinedAnnounced: false,
     };
     this.peers.set(peerId, p);
@@ -601,34 +606,57 @@ export class MultiplayerManager {
     if (this._rtReady) this._rtBroadcast?.('crit', { x, y, z });
   }
 
-  // PvP: Bakılan yöndeki uzak oyuncuya vur (MC 1.21.1 dengeli knockback + kritik vuruş senkronizasyonu)
+  _sendHitPacket(peer, payload) {
+    if (!peer) return;
+    if (peer.id.startsWith('rt:')) {
+      this._rtBroadcast?.('hit', payload, peer.id.slice(3));
+    } else {
+      if (this._sendHit) this._sendHit(payload, peer.id);
+      if (this._rtReady && !peer.viaP2P) this._rtBroadcast?.('hit', payload);
+    }
+  }
+
+  // PvP: Uzak oyuncuya doğrudan hasar + knockback gönder (yakın dövüş & kartopu/mermi ortak)
+  hitPeer(peer, dmg, dir, opts = {}) {
+    if (!peer || (!this._sendHit && !this._rtReady)) return null;
+    if (peer.gamemode === 'creative' || peer.gamemode === 'spectator') return null;
+    const hLen = Math.hypot(dir.x || 0, dir.z || 0) || 1;
+    const kbMul = opts.kbMul ?? (opts.sprinting ? 8.8 : 5.8);
+    const kx = ((dir.x || 0) / hLen) * kbMul;
+    const kz = ((dir.z || 0) / hLen) * kbMul;
+    const ky = opts.ky ?? (opts.sprinting ? 5.2 : 4.6);
+    peer.hurtT = 0.35;
+    const crit = !!opts.crit;
+    this._sendHitPacket(peer, { dmg, kx, ky, kz, attacker: getPlayerName(), crit });
+    if (crit) {
+      this.sendCrit(peer.pos.x, peer.pos.y + 1.05, peer.pos.z);
+    }
+    return { hit: true, peer, pos: { x: peer.pos.x, y: peer.pos.y + 1.05, z: peer.pos.z } };
+  }
+
+  // PvP: Bakılan yöndeki uzak oyuncuya vur (Trystero P2P + Supabase Realtime WSS tam destekli!)
   raycastAndHit(origin, dir, maxDist, dmg, opts = {}) {
-    if (!this._sendHit || !this.peers.size) return null;
+    if ((!this._sendHit && !this._rtReady) || !this.peers.size) return null;
     let best = null;
     let bestDist = maxDist;
     for (const p of this.peers.values()) {
+      if (p.gamemode === 'creative' || p.gamemode === 'spectator') continue;
       const cx = p.pos.x, cy = p.pos.y + 0.9, cz = p.pos.z;
       const vx = cx - origin.x, vy = cy - origin.y, vz = cz - origin.z;
       const proj = vx * dir.x + vy * dir.y + vz * dir.z;
       if (proj < 0 || proj > bestDist) continue;
-      const dx = vx - dir.x * proj, dy = vy - dir.y * proj, dz = vz - dir.z * proj;
-      if (dx * dx + dz * dz <= 0.45 * 0.45 && Math.abs(dy) <= 1.0) {
+      const px = origin.x + dir.x * proj;
+      const py = origin.y + dir.y * proj;
+      const pz = origin.z + dir.z * proj;
+      const dx = px - cx, dz = pz - cz;
+      // MC 1.21.1 oyuncu hitbox: genişlik ~0.6 (yarıçap 0.48 toleranslı), yükseklik 1.85
+      if (dx * dx + dz * dz <= 0.48 * 0.48 && py >= p.pos.y - 0.1 && py <= p.pos.y + 1.92) {
         bestDist = proj;
         best = p;
       }
     }
     if (!best) return null;
-    const hLen = Math.hypot(dir.x, dir.z) || 1;
-    const kbMul = opts.sprinting ? 8.8 : 5.8;
-    const kx = (dir.x / hLen) * kbMul;
-    const kz = (dir.z / hLen) * kbMul;
-    best.hurtT = 0.28;
-    const crit = !!opts.crit;
-    this._sendHit({ dmg, kx, ky: opts.sprinting ? 5.2 : 4.8, kz, attacker: getPlayerName(), crit }, best.id);
-    if (crit) {
-      this.sendCrit(best.pos.x, best.pos.y + 1.05, best.pos.z);
-    }
-    return { hit: true, peer: best, pos: { x: best.pos.x, y: best.pos.y + 1.05, z: best.pos.z } };
+    return this.hitPeer(best, dmg, dir, opts);
   }
 
   update(dt) {
@@ -648,22 +676,22 @@ export class MultiplayerManager {
       if (st) this._rtBroadcast?.('state', { ...st, isHost: this.isHost });
     }
 
-    // Uzak oyuncuları yumuşak interpolasyon + tam MC animasyonları (yürüme, koşma, eğilme, yüzme, zıplama, kırma, hasar)
+    // Uzak oyuncuları yumuşak interpolasyon + MC 1.21.1 kinematik animasyonlar (updatePlayerRig)
     const lerp = Math.min(1, dt * 14);
-    const S = 1 / 16;
     for (const p of this.peers.values()) {
       const prevX = p.pos.x, prevZ = p.pos.z;
-      if (p.pos.y < -90 && p.targetPos.y > -90) p.pos.copy(p.targetPos);
-      else p.pos.lerp(p.targetPos, lerp);
+      const firstSnap = p.pos.y < -90 && p.targetPos.y > -90;
+      if (firstSnap) {
+        p.pos.copy(p.targetPos);
+        p.yaw = p.targetYaw;
+        p.bodyYaw = p.targetYaw;
+      } else {
+        p.pos.lerp(p.targetPos, lerp);
+        p.yaw += wrapAngle(p.targetYaw - p.yaw) * lerp;
+      }
 
-      let dy = p.targetYaw - p.yaw;
-      while (dy > Math.PI) dy -= Math.PI * 2;
-      while (dy < -Math.PI) dy += Math.PI * 2;
-      p.yaw += dy * lerp;
-
-      const moveSpd = Math.hypot(p.pos.x - prevX, p.pos.z - prevZ) / Math.max(0.001, dt);
-      const moving = moveSpd > 0.18;
-      const parts = p.model.parts;
+      const moveDX = p.pos.x - prevX, moveDZ = p.pos.z - prevZ;
+      const moveSpd = Math.hypot(moveDX, moveDZ) / Math.max(0.001, dt);
 
       // Hasar kırmızı parlaması
       if (p.hurtT > 0) {
@@ -675,57 +703,34 @@ export class MultiplayerManager {
       p.model.root.visible = !p.invisible;
       if (p.invisible) continue;
 
-      // Yüzme / Eğilme / Koşma duruşu
-      const swimming = p.inWater && (moving || p.sprinting);
-      const sneak = p.sneaking && !swimming;
-      const sprint = p.sprinting && moving && !sneak;
-
-      p.model.root.position.set(p.pos.x, p.pos.y - (sneak ? 0.12 : 0) + (swimming ? 0.45 : 0), p.pos.z);
-      p.model.root.rotation.y = p.yaw + Math.PI;
-      p.model.root.rotation.x = THREE.MathUtils.lerp(p.model.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
-
-      // Gövde eğimi (MC: eğilmede 0.48 rad öne, koşmada 0.12 rad hafif öne)
-      const targetTorsoX = sneak ? 0.48 : (sprint ? 0.12 : 0);
-      if (parts.torso) {
-        parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
-      }
-      // Kafa ve omuzlar eğilmede gövde eğimine (0.48 rad) uyumlu hizalanır (kafa asla gövde içine girmez!)
-      parts.head.position.set(0, (sneak ? 22.6 : 24) * S, (sneak ? 5.2 : 0) * S);
-      parts.head.rotation.x = -(p.pitch || 0) - (swimming ? 0.9 : 0);
-      parts.rightArm.position.set(-6 * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
-      parts.leftArm.position.set(6 * S, (sneak ? 21.0 : 22) * S, (sneak ? 4.4 : 0) * S);
-      parts.rightLeg.position.set(-2 * S, 12 * S, (sneak ? -0.6 : 0) * S);
-      parts.leftLeg.position.set(2 * S, 12 * S, (sneak ? -0.6 : 0) * S);
+      const rig = {
+        x: p.pos.x,
+        y: p.pos.y,
+        z: p.pos.z,
+        lookYaw: p.yaw,
+        bodyYaw: p.bodyYaw,
+        pitch: p.pitch || 0,
+        moveDX,
+        moveDZ,
+        moveSpd,
+        sneaking: p.sneaking,
+        sprinting: p.sprinting,
+        inWater: p.inWater,
+        onGround: p.onGround,
+        swinging: p.swingT > 0,
+        swingT: p.swingT,
+        walkPhase: p.walkPhase,
+        limbAmp: p.limbAmp,
+        hasHeld: !!p.heldKey,
+      };
+      updatePlayerRig(p.model, rig, dt);
+      p.bodyYaw = rig.bodyYaw;
+      p.walkPhase = rig.walkPhase;
+      p.limbAmp = rig.limbAmp;
+      p.swingT = rig.swingT;
 
       // Eğilmede nametag yarı saydam (MC 1.21.1)
-      if (p.tag?.mat) p.tag.mat.opacity = sneak ? 0.45 : 1.0;
-
-      // Yürüme / Koşma / Yüzme / Zıplama kol-bacak animasyonu
-      if (swimming) {
-        p.walkPhase += dt * 9.5;
-        const sw = Math.sin(p.walkPhase) * 0.75;
-        parts.leftLeg.rotation.x = sw;
-        parts.rightLeg.rotation.x = -sw;
-        parts.leftArm.rotation.x = -2.2 + Math.cos(p.walkPhase) * 0.45;
-        parts.rightArm.rotation.x = -2.2 - Math.cos(p.walkPhase) * 0.45;
-      } else {
-        if (moving) p.walkPhase += dt * Math.min(15, moveSpd * (sprint ? 2.6 : 2.1));
-        const amp = !p.onGround ? 0.35 : (sprint ? 1.0 : (sneak ? 0.42 : 0.65));
-        const sw = moving ? Math.sin(p.walkPhase) * amp : (!p.onGround ? 0.32 : 0);
-        parts.leftLeg.rotation.x = sw;
-        parts.rightLeg.rotation.x = -sw;
-        parts.leftArm.rotation.x = (sneak ? 0.22 : 0) - sw * 0.85;
-
-        if (p.swingT > 0) {
-          p.swingT = Math.max(0, p.swingT - dt);
-          const k = Math.sin((p.swingT / 0.25) * Math.PI);
-          parts.rightArm.rotation.x = -0.35 - k * 1.45;
-          parts.rightArm.rotation.z = -k * 0.25;
-        } else {
-          parts.rightArm.rotation.x = (sneak ? 0.22 : 0) + (p.heldKey ? -0.25 : 0) + sw * 0.85;
-          parts.rightArm.rotation.z = 0;
-        }
-      }
+      if (p.tag?.mat) p.tag.mat.opacity = p.sneaking ? 0.45 : 1.0;
     }
   }
 

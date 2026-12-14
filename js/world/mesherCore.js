@@ -16,7 +16,6 @@ const FACE_UV = [[0,0],[1,0],[1,1],[0,1]];
 // Biyom/tint renkleri (Minecraft 1.21.1 Java doğrulanmış değerler)
 const TINTS = {
   grass_block_top: [145 / 255, 189 / 255, 89 / 255],  // #91BD59
-  grass_block_snow: [0.92, 0.96, 0.98],
   oak_leaves: [119 / 255, 171 / 255, 47 / 255],       // #77AB2F
   birch_leaves: [128 / 255, 167 / 255, 85 / 255],     // #80A755
   spruce_leaves: [97 / 255, 153 / 255, 97 / 255],     // #619961

@@ -21,7 +21,7 @@ export const BLOCKS = {
   // --- Yeni (1.21 uyumu) ---
   16: { ad: 'Su', adEn: 'Water',         all: 'water_still', saydam: true, transparent: true, sivi: true, secilemez: true, blast: 100 },
   17: { ad: 'Derin Taş', adEn: 'Deepslate', all: 'deepslate', blast: 6 },
-  18: { ad: 'Karlı Çimen', adEn: 'Snowy Grass Block', top: 'grass_block_snow', side: 'grass_block_side', bottom: 'dirt', blast: 0.6 },
+  18: { ad: 'Karlı Çimen', adEn: 'Snowy Grass Block', top: 'snow', side: 'grass_block_snow', bottom: 'dirt', blast: 0.6 },
   19: { ad: 'Kar Blok', adEn: 'Snow Block',  all: 'snow', blast: 0.2 },
   20: { ad: 'Çalışma Masası', adEn: 'Crafting Table', top: 'crafting_table_top', side: 'crafting_table_side', bottom: 'oak_planks', blast: 2.5 },
   21: { ad: 'Meşale', adEn: 'Torch', all: 'torch', saydam: true, isik: 14, cross: true, desteksiz: true, blast: 0 },
