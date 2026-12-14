@@ -4,7 +4,7 @@ import { t, applyI18n, getLang, setLang, getPlayerName, setPlayerName } from '..
 import { KEYBIND_META, getBind, setBind, resetBinds, formatKeyCode } from '../core/keybinds.js';
 import { getSkinState, setSkinPreset, setCustomSkinDataUrl } from '../core/skins.js';
 import { SkinViewer3D } from './skinViewer.js';
-import { getSupabaseConfig, setSupabaseConfig, hasSupabaseConfig } from '../net/supabaseConfig.js';
+import { hasSupabaseConfig } from '../net/supabaseConfig.js';
 import { listServers } from '../net/multiplayer.js';
 
 let activeSkinViewer = null;
@@ -921,7 +921,6 @@ async function init() {
   // ============ ÇOK OYUNCULU (SUNUCULAR) ============
   const updateSbStatus = () => {
     const st = $('mpSbStatus');
-    const cfg = getSupabaseConfig();
     if (st) {
       const ok = hasSupabaseConfig();
       st.innerHTML = ok
@@ -929,10 +928,6 @@ async function init() {
         : '<span class="mp-dot off"></span>Yerel P2P';
       st.classList.toggle('connected', ok);
     }
-    const u = $('mpSbUrl');
-    const k = $('mpSbKey');
-    if (u) u.value = cfg.url;
-    if (k) k.value = cfg.anonKey;
   };
 
   async function renderServerList() {
@@ -1182,16 +1177,6 @@ async function init() {
   if (btnBackMulti) btnBackMulti.onclick = () => showScreen('menuMain');
   const btnRefreshServers = $('btnRefreshServers');
   if (btnRefreshServers) btnRefreshServers.onclick = () => renderServerList();
-  const btnToggleSbCfg = $('btnToggleSbCfg');
-  if (btnToggleSbCfg) btnToggleSbCfg.onclick = () => $('mpSbCfgBox')?.classList.toggle('hidden');
-  const btnSaveSbCfg = $('btnSaveSbCfg');
-  if (btnSaveSbCfg) {
-    btnSaveSbCfg.onclick = () => {
-      setSupabaseConfig($('mpSbUrl')?.value || '', $('mpSbKey')?.value || '');
-      $('mpSbCfgBox')?.classList.add('hidden');
-      renderServerList();
-    };
-  }
   const btnOpenCreateServer = $('btnOpenCreateServer');
   if (btnOpenCreateServer) btnOpenCreateServer.onclick = () => openCreateServerScreen();
   const btnCancelCreateServer = $('btnCancelCreateServer');
