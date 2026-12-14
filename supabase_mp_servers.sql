@@ -36,3 +36,7 @@ create policy "mp_servers_update" on public.mp_servers
 drop policy if exists "mp_servers_delete" on public.mp_servers;
 create policy "mp_servers_delete" on public.mp_servers
   for delete using (true);
+
+-- v22 Genişletmesi: Hile izni & Hardcore bayrağı (mevcut tabloyu bozmadan ekler)
+alter table public.mp_servers add column if not exists allow_cheats boolean not null default true;
+alter table public.mp_servers add column if not exists hardcore boolean not null default false;

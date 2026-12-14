@@ -845,7 +845,7 @@ body.at-border::after {
   font-size: 13px;
 }
 #invPanel.creative-mode .inv-box {
-  width: min(760px, 92vw);
+  width: min(636px, 94vw);
   max-height: 92vh;
 }
 .inv-title {
@@ -873,14 +873,16 @@ body.at-border::after {
 #invCursorInfo { font-size: 11px; opacity: 0.78; margin-bottom: 6px; }
 #invGrid {
   display: grid;
-  grid-template-columns: repeat(9, 60px);
-  grid-auto-rows: 60px;
+  grid-template-columns: repeat(9, 62px);
+  grid-auto-rows: 62px;
   gap: 3px;
   align-content: start;
   justify-content: start;
   margin-bottom: 8px;
-  height: 330px;
-  max-height: 330px;
+  height: 335px;
+  max-height: 335px;
+  width: 100%;
+  box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
   background: #8b8b8b;
@@ -889,11 +891,34 @@ body.at-border::after {
   border-color: #4a4a4a #eee #eee #4a4a4a;
 }
 #invGrid .inv-slot {
-  width: 60px;
-  height: 60px;
+  width: 62px;
+  height: 62px;
   aspect-ratio: auto;
   box-sizing: border-box;
 }
+.armor-placeholder-img {
+  width: 72% !important;
+  height: 72% !important;
+  image-rendering: pixelated;
+  opacity: 0.55;
+  pointer-events: none;
+}
+#fpsCounter {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 48;
+  background: rgba(12, 14, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 4px 8px;
+  font-family: monospace;
+  font-size: 12px;
+  font-weight: bold;
+  color: #8ee88a;
+  text-shadow: 1px 1px 0 #000;
+  pointer-events: none;
+}
+#fpsCounter.hidden { display: none !important; }
 @media (max-width: 680px) {
   #invGrid {
     grid-template-columns: repeat(9, 42px);

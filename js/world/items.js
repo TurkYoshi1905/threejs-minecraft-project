@@ -102,6 +102,20 @@ export const ITEMS = {
   238: { ad: 'Kurt Yumurtası', adEn: 'Wolf Spawn Egg', tex: 'egg_wolf', max: 64, spawnMob: 'wolf' },
   239: { ad: 'Tavşan Yumurtası', adEn: 'Rabbit Spawn Egg', tex: 'egg_rabbit', max: 64, spawnMob: 'rabbit' },
   240: { ad: 'Tilki Yumurtası', adEn: 'Fox Spawn Egg', tex: 'egg_fox', max: 64, spawnMob: 'fox' },
+  // --- Yeni Eşyalar (ID 300-303) ---
+  300: { ad: 'Ender İncisi', adEn: 'Ender Pearl', tex: 'ender_pearl', max: 16 },
+  301: { ad: 'Slime Topu', adEn: 'Slimeball', tex: 'slime_ball', max: 64 },
+  302: { ad: 'Kartopu', adEn: 'Snowball', tex: 'snowball', max: 16 },
+  303: { ad: 'Bal Kabağı Tohumu', adEn: 'Pumpkin Seeds', tex: 'pumpkin_seeds', max: 64 },
+  // --- Yeni Çağırma Yumurtaları (Golemler + 6 Yeni Mob, ID 304-311) ---
+  304: { ad: 'Demir Golem Yumurtası', adEn: 'Iron Golem Spawn Egg', tex: 'egg_skeleton', max: 64, spawnMob: 'iron_golem' },
+  305: { ad: 'Kar Golemi Yumurtası', adEn: 'Snow Golem Spawn Egg', tex: 'egg_sheep', max: 64, spawnMob: 'snow_golem' },
+  306: { ad: 'At Yumurtası', adEn: 'Horse Spawn Egg', tex: 'egg_cow', max: 64, spawnMob: 'horse' },
+  307: { ad: 'Arı Yumurtası', adEn: 'Bee Spawn Egg', tex: 'egg_fox', max: 64, spawnMob: 'bee' },
+  308: { ad: 'Köylü Yumurtası', adEn: 'Villager Spawn Egg', tex: 'egg_pig', max: 64, spawnMob: 'villager' },
+  309: { ad: 'Enderman Yumurtası', adEn: 'Enderman Spawn Egg', tex: 'egg_spider', max: 64, spawnMob: 'enderman' },
+  310: { ad: 'Slime Yumurtası', adEn: 'Slime Spawn Egg', tex: 'egg_creeper', max: 64, spawnMob: 'slime' },
+  311: { ad: 'Boğulmuş Yumurtası', adEn: 'Drowned Spawn Egg', tex: 'egg_zombie', max: 64, spawnMob: 'drowned' },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

@@ -158,6 +158,62 @@ function buildHeldBlockMesh(id, atlas) {
     return grp;
   }
 
+  // Merdiven (197) & Demir Parmaklık (231): elde ince, temiz 2D düzlem (3D küp/çit yığını olmaz!)
+  if (b.ladder || b.bars) {
+    const tex = loadPixelTexture(`textures/${b.all || 'ladder'}.png`);
+    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), mat);
+    mesh.rotation.set(0, -0.35, 0);
+    return mesh;
+  }
+
+  // Halı (Carpet): ince 1/16 düz kare
+  if (b.carpet) {
+    const m = makeAtlasBox(0.42, 0.04, 0.42, b.all || 'white_wool', atlas);
+    m.position.y = -0.14;
+    return m;
+  }
+
+  // Çit (Fence): 2 dikey direk + 2 yatay çıta (MC 1.21.1 elde tutma modeli)
+  if (b.fence) {
+    const grp = new THREE.Group();
+    const texName = b.all || 'oak_planks';
+    const p1 = makeAtlasBox(0.11, 0.42, 0.11, texName, atlas);
+    p1.position.set(-0.12, 0, 0);
+    const p2 = makeAtlasBox(0.11, 0.42, 0.11, texName, atlas);
+    p2.position.set(0.12, 0, 0);
+    const r1 = makeAtlasBox(0.32, 0.07, 0.06, texName, atlas);
+    r1.position.set(0, 0.08, 0);
+    const r2 = makeAtlasBox(0.32, 0.07, 0.06, texName, atlas);
+    r2.position.set(0, -0.07, 0);
+    grp.add(p1, p2, r1, r2);
+    return grp;
+  }
+
+  // Çit Kapısı (Fence Gate): elde minyatür çit kapısı
+  if (b.gate) {
+    const grp = new THREE.Group();
+    const texName = b.all || 'oak_planks';
+    const p1 = makeAtlasBox(0.08, 0.36, 0.08, texName, atlas);
+    p1.position.set(-0.16, 0, 0);
+    const p2 = makeAtlasBox(0.08, 0.36, 0.08, texName, atlas);
+    p2.position.set(0.16, 0, 0);
+    const bar = makeAtlasBox(0.28, 0.22, 0.06, texName, atlas);
+    bar.position.set(0, 0.02, 0);
+    grp.add(p1, p2, bar);
+    return grp;
+  }
+
+  // Fener (Lantern): 3D minyatür fener
+  if (b.lantern) {
+    const grp = new THREE.Group();
+    const body = makeAtlasBox(0.20, 0.24, 0.20, 'lantern', atlas);
+    const cap = makeAtlasBox(0.14, 0.06, 0.14, 'lantern', atlas);
+    cap.position.y = 0.15;
+    grp.add(body, cap);
+    return grp;
+  }
+
   // Yarım Basamak (Slab): elde gerçek yarım yükseklikli 3D basamak
   if (b.slab) {
     const m = makeAtlasBox(0.42, 0.21, 0.42, b.all || 'stone', atlas);

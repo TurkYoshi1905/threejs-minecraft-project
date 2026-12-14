@@ -156,8 +156,46 @@ export const BLOCKS = {
   194: { ad: 'Koyu Meşe Merdiven', adEn: 'Dark Oak Stairs', all: 'dark_oak_planks', stair: true, saydam: true, blast: 2 },
   195: { ad: 'Kuvars Merdiven', adEn: 'Quartz Stairs', all: 'quartz_block_top', stair: true, saydam: true, blast: 0.8 },
   196: { ad: 'Cilalı Andezit Merdiven', adEn: 'Polished Andesite Stairs', all: 'polished_andesite', stair: true, saydam: true, blast: 6 },
-  // --- Duvar Merdiveni (Ladder, ID 197) ---
-  197: { ad: 'Duvar Merdiveni', adEn: 'Ladder', all: 'ladder', ladder: true, saydam: true, cutout: true, desteksiz: true, blast: 0.4 },
+  // --- Merdiven (Ladder, ID 197) ---
+  197: { ad: 'Merdiven', adEn: 'Ladder', all: 'ladder', ladder: true, saydam: true, cutout: true, desteksiz: true, blast: 0.4 },
+  // --- Çitler (Fences, ID 143-146) — 4 Ahşap Türü ---
+  143: { ad: 'Meşe Çit', adEn: 'Oak Fence', all: 'oak_planks', fence: true, saydam: true, blast: 3 },
+  144: { ad: 'Huş Çit', adEn: 'Birch Fence', all: 'birch_planks', fence: true, saydam: true, blast: 3 },
+  145: { ad: 'Ladin Çit', adEn: 'Spruce Fence', all: 'spruce_planks', fence: true, saydam: true, blast: 3 },
+  146: { ad: 'Koyu Meşe Çit', adEn: 'Dark Oak Fence', all: 'dark_oak_planks', fence: true, saydam: true, blast: 3 },
+  // --- Çit Kapıları (Fence Gates, ID 147-149, 169) — 4 Ahşap Türü ---
+  147: { ad: 'Meşe Çit Kapısı', adEn: 'Oak Fence Gate', all: 'oak_planks', gate: true, saydam: true, blast: 3 },
+  148: { ad: 'Huş Çit Kapısı', adEn: 'Birch Fence Gate', all: 'birch_planks', gate: true, saydam: true, blast: 3 },
+  149: { ad: 'Ladin Çit Kapısı', adEn: 'Spruce Fence Gate', all: 'spruce_planks', gate: true, saydam: true, blast: 3 },
+  169: { ad: 'Koyu Meşe Çit Kapısı', adEn: 'Dark Oak Fence Gate', all: 'dark_oak_planks', gate: true, saydam: true, blast: 3 },
+  // --- 16 Renk Halı (Carpets, ID 241-255 + 219) ---
+  241: { ad: 'Beyaz Halı', adEn: 'White Carpet', all: 'white_wool', carpet: true, saydam: true, blast: 0.1 },
+  242: { ad: 'Turuncu Halı', adEn: 'Orange Carpet', all: 'orange_wool', carpet: true, saydam: true, blast: 0.1 },
+  243: { ad: 'Magenta Halı', adEn: 'Magenta Carpet', all: 'magenta_wool', carpet: true, saydam: true, blast: 0.1 },
+  244: { ad: 'Açık Mavi Halı', adEn: 'Light Blue Carpet', all: 'light_blue_wool', carpet: true, saydam: true, blast: 0.1 },
+  245: { ad: 'Sarı Halı', adEn: 'Yellow Carpet', all: 'yellow_wool', carpet: true, saydam: true, blast: 0.1 },
+  246: { ad: 'Lime Halı', adEn: 'Lime Carpet', all: 'lime_wool', carpet: true, saydam: true, blast: 0.1 },
+  247: { ad: 'Pembe Halı', adEn: 'Pink Carpet', all: 'pink_wool', carpet: true, saydam: true, blast: 0.1 },
+  248: { ad: 'Gri Halı', adEn: 'Gray Carpet', all: 'gray_wool', carpet: true, saydam: true, blast: 0.1 },
+  249: { ad: 'Açık Gri Halı', adEn: 'Light Gray Carpet', all: 'light_gray_wool', carpet: true, saydam: true, blast: 0.1 },
+  250: { ad: 'Cyan Halı', adEn: 'Cyan Carpet', all: 'cyan_wool', carpet: true, saydam: true, blast: 0.1 },
+  251: { ad: 'Mor Halı', adEn: 'Purple Carpet', all: 'purple_wool', carpet: true, saydam: true, blast: 0.1 },
+  252: { ad: 'Mavi Halı', adEn: 'Blue Carpet', all: 'blue_wool', carpet: true, saydam: true, blast: 0.1 },
+  253: { ad: 'Kahverengi Halı', adEn: 'Brown Carpet', all: 'brown_wool', carpet: true, saydam: true, blast: 0.1 },
+  254: { ad: 'Yeşil Halı', adEn: 'Green Carpet', all: 'green_wool', carpet: true, saydam: true, blast: 0.1 },
+  255: { ad: 'Kırmızı Halı', adEn: 'Red Carpet', all: 'red_wool', carpet: true, saydam: true, blast: 0.1 },
+  219: { ad: 'Siyah Halı', adEn: 'Black Carpet', all: 'black_wool', carpet: true, saydam: true, blast: 0.1 },
+  // --- Bal Kabağı & Yeni MC 1.21.1 Blokları ---
+  198: { ad: 'Bal Kabağı', adEn: 'Pumpkin', top: 'pumpkin_top', side: 'pumpkin_side', bottom: 'pumpkin_top', blast: 1 },
+  199: { ad: 'Oyulmuş Bal Kabağı', adEn: 'Carved Pumpkin', top: 'pumpkin_top', side: 'pumpkin_side', front: 'carved_pumpkin', bottom: 'pumpkin_top', directional: true, blast: 1 },
+  214: { ad: 'Balkabağı Feneri', adEn: 'Jack o Lantern', top: 'pumpkin_top', side: 'pumpkin_side', front: 'jack_o_lantern', bottom: 'pumpkin_top', directional: true, isik: 15, blast: 1 },
+  215: { ad: 'Fener', adEn: 'Lantern', all: 'lantern', lantern: true, saydam: true, isik: 15, blast: 3.5 },
+  216: { ad: 'Saman Balyası', adEn: 'Hay Bale', top: 'hay_block_top', side: 'hay_block_side', bottom: 'hay_block_top', hay: true, blast: 0.5 },
+  217: { ad: 'Fıçı', adEn: 'Barrel', top: 'barrel_top', side: 'barrel_side', bottom: 'barrel_bottom', blast: 2.5 },
+  218: { ad: 'Netherrack', adEn: 'Netherrack', all: 'netherrack', blast: 0.4 },
+  229: { ad: 'Ağlayan Obsidyen', adEn: 'Crying Obsidian', all: 'crying_obsidian', isik: 10, blast: 50 },
+  107: { ad: 'Ametist Bloğu', adEn: 'Amethyst Block', all: 'amethyst_block', blast: 1.5 },
+  108: { ad: 'Demir Parmaklık', adEn: 'Iron Bars', all: 'iron_bars', bars: true, saydam: true, cutout: true, blast: 6 },
 };
 
 export function defaultKindOf(id) {
@@ -192,6 +230,10 @@ export function faceTextureName(id, dir, facing = 0, code = 0) {
   if (b.furnace) {
     const FDIR = ['pz', 'nz', 'px', 'nx'];
     return dir === (FDIR[facing] || 'pz') ? (id === 24 ? 'furnace_front_on' : b.front) : b.side;
+  }
+  if (b.directional && b.front) {
+    const FDIR = ['pz', 'nz', 'px', 'nx'];
+    return dir === (FDIR[facing] || 'pz') ? b.front : b.side;
   }
   if (b.door) return b.all;
   return b.side;
@@ -232,4 +274,9 @@ export const BREAK_TIME = {
   190: 0.3, 191: 0.3,
   192: 3.0, 193: 3.0, 194: 3.0, 195: 1.2, 196: 2.25,
   197: 0.6,
+  143: 3.0, 144: 3.0, 145: 3.0, 146: 3.0,
+  147: 3.0, 148: 3.0, 149: 3.0, 169: 3.0,
+  241: 0.15, 242: 0.15, 243: 0.15, 244: 0.15, 245: 0.15, 246: 0.15, 247: 0.15, 248: 0.15,
+  249: 0.15, 250: 0.15, 251: 0.15, 252: 0.15, 253: 0.15, 254: 0.15, 255: 0.15, 219: 0.15,
+  198: 1.5, 199: 1.5, 214: 1.5, 215: 3.5, 216: 0.75, 217: 3.75, 218: 0.6, 229: 75, 107: 2.25, 108: 5.0,
 };

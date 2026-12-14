@@ -477,15 +477,101 @@ function addLadder(bucket, wx, y, wz, rect, face, light) {
   }
 }
 
+// MC 1.21.1 Çit (Fence): ortada 4/16 direk + komşu çit/kapı/katı bloğa otomatik 2 yatay çıta
+function addFence(bucket, wx, y, wz, rect, getAt, light) {
+  const p0 = 6 / 16, p1 = 10 / 16;
+  addSubBox(bucket, wx + p0, y, wz + p0, wx + p1, y + 1, wz + p1, rect, light, true);
+  const connects = (nid) => {
+    if (!nid) return false;
+    const nb = BLOCKS[nid];
+    return !!(nb && (nb.fence || nb.gate || !nb.saydam));
+  };
+  const r0 = 7 / 16, r1 = 9 / 16;
+  if (connects(getAt(1, 0, 0))) {
+    addSubBox(bucket, wx + p1, y + 6 / 16, wz + r0, wx + 1, y + 9 / 16, wz + r1, rect, light, true);
+    addSubBox(bucket, wx + p1, y + 12 / 16, wz + r0, wx + 1, y + 15 / 16, wz + r1, rect, light, true);
+  }
+  if (connects(getAt(-1, 0, 0))) {
+    addSubBox(bucket, wx, y + 6 / 16, wz + r0, wx + p0, y + 9 / 16, wz + r1, rect, light, true);
+    addSubBox(bucket, wx, y + 12 / 16, wz + r0, wx + p0, y + 15 / 16, wz + r1, rect, light, true);
+  }
+  if (connects(getAt(0, 0, 1))) {
+    addSubBox(bucket, wx + r0, y + 6 / 16, wz + p1, wx + r1, y + 9 / 16, wz + 1, rect, light, true);
+    addSubBox(bucket, wx + r0, y + 12 / 16, wz + p1, wx + r1, y + 15 / 16, wz + 1, rect, light, true);
+  }
+  if (connects(getAt(0, 0, -1))) {
+    addSubBox(bucket, wx + r0, y + 6 / 16, wz, wx + r1, y + 9 / 16, wz + p0, rect, light, true);
+    addSubBox(bucket, wx + r0, y + 12 / 16, wz, wx + r1, y + 15 / 16, wz + p0, rect, light, true);
+  }
+}
+
+// MC 1.21.1 Çit Kapısı (Fence Gate): 2 yan direk + açılıp kapanabilen çift kanat
+function addFenceGate(bucket, wx, y, wz, rect, st, light) {
+  const face = st ? (st.face & 3) : 0; // 0/1: Z-bakış (X ekseni boyunca uzanır), 2/3: X-bakış (Z ekseni boyunca)
+  const open = !!(st && st.open);
+  const axisX = face === 0 || face === 1;
+  if (axisX) {
+    addSubBox(bucket, wx, y + 5 / 16, wz + 7 / 16, wx + 2 / 16, y + 16 / 16, wz + 9 / 16, rect, light, true);
+    addSubBox(bucket, wx + 14 / 16, y + 5 / 16, wz + 7 / 16, wx + 1, y + 16 / 16, wz + 9 / 16, rect, light, true);
+    if (!open) {
+      addSubBox(bucket, wx + 2 / 16, y + 6 / 16, wz + 7 / 16, wx + 14 / 16, y + 15 / 16, wz + 9 / 16, rect, light, true);
+    } else {
+      const dz = face === 0 ? 1 : -1;
+      const za = dz > 0 ? wz + 7 / 16 : wz + 1 / 16;
+      const zb = dz > 0 ? wz + 15 / 16 : wz + 9 / 16;
+      addSubBox(bucket, wx, y + 6 / 16, za, wx + 2 / 16, y + 15 / 16, zb, rect, light, true);
+      addSubBox(bucket, wx + 14 / 16, y + 6 / 16, za, wx + 1, y + 15 / 16, zb, rect, light, true);
+    }
+  } else {
+    addSubBox(bucket, wx + 7 / 16, y + 5 / 16, wz, wx + 9 / 16, y + 16 / 16, wz + 2 / 16, rect, light, true);
+    addSubBox(bucket, wx + 7 / 16, y + 5 / 16, wz + 14 / 16, wx + 9 / 16, y + 16 / 16, wz + 1, rect, light, true);
+    if (!open) {
+      addSubBox(bucket, wx + 7 / 16, y + 6 / 16, wz + 2 / 16, wx + 9 / 16, y + 15 / 16, wz + 14 / 16, rect, light, true);
+    } else {
+      const dx = face === 2 ? 1 : -1;
+      const xa = dx > 0 ? wx + 7 / 16 : wx + 1 / 16;
+      const xb = dx > 0 ? wx + 15 / 16 : wx + 9 / 16;
+      addSubBox(bucket, xa, y + 6 / 16, wz, xb, y + 15 / 16, wz + 2 / 16, rect, light, true);
+      addSubBox(bucket, xa, y + 6 / 16, wz + 14 / 16, xb, y + 15 / 16, wz + 1, rect, light, true);
+    }
+  }
+}
+
+// MC 1.21.1 Halı (Carpet): 1/16 blok yüksekliğinde (0.0625) düz kaplama
+function addCarpet(bucket, wx, y, wz, rect, light) {
+  addSubBox(bucket, wx, y, wz, wx + 1, y + 1 / 16, wz + 1, rect, light, true);
+}
+
+// MC 1.21.1 3D Fener (Lantern)
+function addLantern(bucket, wx, y, wz, rect, light) {
+  addSubBox(bucket, wx + 5 / 16, y, wz + 5 / 16, wx + 11 / 16, y + 7 / 16, wz + 11 / 16, rect, 1.0, true);
+  addSubBox(bucket, wx + 6 / 16, y + 7 / 16, wz + 6 / 16, wx + 10 / 16, y + 9 / 16, wz + 10 / 16, rect, 0.92, true);
+}
+
+// MC 1.21.1 Demir Parmaklık (Iron Bars): dinamik komşu bağlantılı ince parmaklık
+function addIronBars(bucket, wx, y, wz, rect, getAt, light) {
+  const c0 = 7 / 16, c1 = 9 / 16;
+  addSubBox(bucket, wx + c0, y, wz + c0, wx + c1, y + 1, wz + c1, rect, light, true);
+  const connects = (nid) => {
+    if (!nid) return false;
+    const nb = BLOCKS[nid];
+    return !!(nb && (nb.bars || !nb.saydam));
+  };
+  if (connects(getAt(1, 0, 0))) addSubBox(bucket, wx + c1, y, wz + c0, wx + 1, y + 1, wz + c1, rect, light, true);
+  if (connects(getAt(-1, 0, 0))) addSubBox(bucket, wx, y, wz + c0, wx + c0, y + 1, wz + c1, rect, light, true);
+  if (connects(getAt(0, 0, 1))) addSubBox(bucket, wx + c0, y, wz + c1, wx + c1, y + 1, wz + 1, rect, light, true);
+  if (connects(getAt(0, 0, -1))) addSubBox(bucket, wx + c0, y, wz, wx + c1, y + 1, wz + c0, rect, light, true);
+}
+
 export function buildChunkGeometry(
   blocks, cx, cz, getBlockGlobal, uvMap, MIN_Y, WORLD_HEIGHT,
-  getTorch, getFurnace, getDoor, getChest, getTorchList, getStair, getBed, getLadder
+  getTorch, getFurnace, getDoor, getChest, getTorchList, getStair, getBed, getLadder, getGate
 ) {
   const op = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const tr = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const em = { pos: [], nor: [], uv: [], col: [], idx: [] };
 
-  // Gökyüzü tıkanması tamponu (yeniden kullanılır — GC yok)
+  // Gökyüzü tıkanması tamponu (yumuşak MC 1.21.1 gölge geçişi — ağaç gövdeleri ve yaprak altları zifiri siyah olmaz!)
   const colBlocked = getColBlockedBuffer(WORLD_HEIGHT);
   for (let lz = 0; lz < 16; lz++) {
     for (let lx = 0; lx < 16; lx++) {
@@ -493,9 +579,13 @@ export function buildChunkGeometry(
       const colOff = (lz * 16 + lx) * WORLD_HEIGHT;
       for (let yi = WORLD_HEIGHT - 1; yi >= 0; yi--) {
         colBlocked[colOff + yi] = shade;
-        if (isOpaqueFast(blocks[yi * 256 + lz * 16 + lx])) {
-          shade = shade * 0.55;
-          if (shade < 0.24) shade = 0.24;
+        const bid = blocks[yi * 256 + lz * 16 + lx];
+        if (isOpaqueFast(bid)) {
+          shade *= 0.78;
+          if (shade < 0.52) shade = 0.52;
+        } else if (bid && BLOCKS[bid]?.cutout) {
+          shade *= 0.92;
+          if (shade < 0.62) shade = 0.62;
         }
       }
     }
@@ -608,6 +698,52 @@ export function buildChunkGeometry(
           continue;
         }
 
+        // Çit (Fence) & Demir Parmaklık (Iron Bars)
+        if (b.fence || b.bars) {
+          const wx = baseWX + lx;
+          const rect = uvMap[b.all] || uvMap['oak_planks'] || uvMap['stone'];
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          const getAt = (ox, oy, oz) => {
+            const nx2 = lx + ox, ny2 = y + oy, nz2 = lz + oz;
+            if (ny2 < MIN_Y || ny2 > maxY) return 0;
+            if (nx2 >= 0 && nx2 < 16 && nz2 >= 0 && nz2 < 16) return blocks[(ny2 - MIN_Y) * 256 + nz2 * 16 + nx2];
+            return getBlockGlobal(baseWX + nx2, ny2, baseWZ + nz2);
+          };
+          if (b.fence) addFence(op, wx, y, wz, rect, getAt, faceLight);
+          else addIronBars(op, wx, y, wz, rect, getAt, faceLight);
+          continue;
+        }
+
+        // Çit Kapısı (Fence Gate)
+        if (b.gate) {
+          const wx = baseWX + lx;
+          const rect = uvMap[b.all] || uvMap['oak_planks'] || uvMap['stone'];
+          const st = getGate ? getGate(wx, y, wz) : null;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addFenceGate(op, wx, y, wz, rect, st, faceLight);
+          continue;
+        }
+
+        // Halı (Carpet)
+        if (b.carpet) {
+          const wx = baseWX + lx;
+          const rect = uvMap[b.all] || uvMap['white_wool'] || uvMap['stone'];
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addCarpet(op, wx, y, wz, rect, faceLight);
+          continue;
+        }
+
+        // Fener (Lantern)
+        if (b.lantern) {
+          const wx = baseWX + lx;
+          const rect = uvMap['lantern'] || uvMap['glowstone'] || uvMap['stone'];
+          addLantern(em, wx, y, wz, rect, 1.0);
+          continue;
+        }
+
         // Sıvılar (Su/Lav): MC 1.21.1 seviyeli ve eğimli akış geometrisi
         if (b.sivi) {
           const wx = baseWX + lx;
@@ -660,17 +796,42 @@ export function buildChunkGeometry(
             }
           }
 
-          const ff = (id === 22 || id === 24) && getFurnace ? (getFurnace(wx, y, wz) || 0) : 0;
+          const ff = (id === 22 || id === 24 || id === 199 || id === 214) && getFurnace ? (getFurnace(wx, y, wz) || 0) : 0;
           const tex = faceTextureName(id, f.dir, ff, 0);
           const rect = uvMap[tex] || uvMap['stone'];
           const tint = TINTS[tex] || WHITE;
-          const cr = tint[0] * f.shade * faceLight;
-          const cg = tint[1] * f.shade * faceLight;
-          const cb = tint[2] * f.shade * faceLight;
+          const baseR = tint[0] * f.shade * faceLight;
+          const baseG = tint[1] * f.shade * faceLight;
+          const baseB = tint[2] * f.shade * faceLight;
+
+          // Yumuşak 4-köşe Ambient Occlusion (MC 1.21.1 Smooth Lighting)
+          const occAt = (ox, oy, oz) => {
+            const ax = lx + ox, ay = y + oy, az = lz + oz;
+            if (ay < MIN_Y || ay > maxY) return 0;
+            const b2 = (ax >= 0 && ax < 16 && az >= 0 && az < 16)
+              ? blocks[(ay - MIN_Y) * 256 + az * 16 + ax]
+              : getBlockGlobal(baseWX + ax, ay, baseWZ + az);
+            return isOpaqueFast(b2) ? 1 : 0;
+          };
+          const AO_CURVE = [1.0, 0.90, 0.80, 0.72];
 
           const base = bucket.pos.length / 3;
           for (let i = 0; i < 4; i++) {
             const c = f.corners[i];
+            let ao = 1.0;
+            if (!isEmissiveBlock && !isTrans) {
+              const sx = c[0] ? 1 : -1, sy = c[1] ? 1 : -1, sz = c[2] ? 1 : -1;
+              let s1 = 0, s2 = 0, crn = 0;
+              if (f.n[1] !== 0) {
+                s1 = occAt(sx, f.n[1], 0); s2 = occAt(0, f.n[1], sz); crn = occAt(sx, f.n[1], sz);
+              } else if (f.n[0] !== 0) {
+                s1 = occAt(f.n[0], sy, 0); s2 = occAt(f.n[0], 0, sz); crn = occAt(f.n[0], sy, sz);
+              } else {
+                s1 = occAt(sx, 0, f.n[2]); s2 = occAt(0, sy, f.n[2]); crn = occAt(sx, sy, f.n[2]);
+              }
+              const occ = (s1 && s2) ? 3 : (s1 + s2 + crn);
+              ao = AO_CURVE[occ];
+            }
             bucket.pos.push(wx + c[0], y + c[1], wz + c[2]);
             bucket.nor.push(f.n[0], f.n[1], f.n[2]);
             const [fu, fv] = FACE_UV[i];
@@ -678,7 +839,7 @@ export function buildChunkGeometry(
               rect.u0 + (rect.u1 - rect.u0) * fu,
               rect.v0 + (rect.v1 - rect.v0) * fv
             );
-            bucket.col.push(cr, cg, cb);
+            bucket.col.push(baseR * ao, baseG * ao, baseB * ao);
           }
           bucket.idx.push(base, base + 1, base + 2, base + 2, base + 3, base);
         }

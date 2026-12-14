@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getCachedTexture } from './textureCache.js';
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
@@ -40,12 +41,7 @@ export function setCustomSkinDataUrl(dataUrl) {
 }
 
 export function loadPixelTexture(url) {
-  const tex = new THREE.TextureLoader().load(url || 'textures/entity/steve.png');
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = false;
-  return tex;
+  return getCachedTexture(url || 'textures/entity/steve.png');
 }
 
 // MC 64x64 kutu UV eşleyici (Steve/Alex standart 1.21.1 düzeni).

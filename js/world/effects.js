@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, defaultKindOf } from './blocks.js';
 import { ITEMS } from './items.js';
 import { faceTextureName } from '../core/atlas.js';
+import { getCachedTexture } from '../core/textureCache.js';
 
 // Kırılma çatlağı + blok partikülleri + yere düşen eşya entity'si.
 // Renkler atlas tile'larının ortalamasından alınır (doğru blok rengi).
@@ -209,13 +210,8 @@ export class Effects {
   // MC 1.21.1 Kritik Vuruş Partikülü (yerel Faithful 1.21.1 textures/particle/critical_hit.png)
   _critTexture() {
     if (this._critTex) return this._critTex;
-    const t = new THREE.TextureLoader().load('textures/particle/critical_hit.png');
-    t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestFilter;
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.generateMipmaps = false;
-    this._critTex = t;
-    return t;
+    this._critTex = getCachedTexture('textures/particle/critical_hit.png');
+    return this._critTex;
   }
 
   spawnCritParticles(x, y, z, count = 14) {
@@ -327,10 +323,7 @@ export class Effects {
     const ck = kind + ':' + id;
     if (!this.itemTexCache[ck]) {
       const tex = kind === 'item' ? (ITEMS[id]?.tex || 'stick') : (BLOCKS[id]?.all || 'torch');
-      const t = new THREE.TextureLoader().load(`textures/${tex}.png`);
-      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
-      t.colorSpace = THREE.SRGBColorSpace;
-      this.itemTexCache[ck] = t;
+      this.itemTexCache[ck] = getCachedTexture(`textures/${tex}.png`);
     }
     return this.itemTexCache[ck];
   }

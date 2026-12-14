@@ -294,12 +294,12 @@ export class ChunkManager {
     const nPz = extractEdgeSlice(this.chunks.get(key(cx, cz + 1))?.blocks, 'nz');
     const nNz = extractEdgeSlice(this.chunks.get(key(cx, cz - 1))?.blocks, 'pz');
 
-    // Bu chunk içindeki özel blokların (meşale, fırın, kapı, sandık, merdiven, yatak, duvar merdiveni) durumunu topla
-    let torches = null, furnaces = null, doors = null, chests = null, stairs = null, beds = null, ladders = null;
+    // Bu chunk içindeki özel blokların (meşale, fırın, kapı, sandık, merdiven, yatak, duvar merdiveni, çit kapısı, yönlü kabak) durumunu topla
+    let torches = null, furnaces = null, doors = null, chests = null, stairs = null, beds = null, ladders = null, gates = null;
     const baseWX = cx * 16, baseWZ = cz * 16;
     for (let i = 0; i < blocks.length; i++) {
       const id = blocks[i];
-      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && (id < 186 || id > 197)) continue;
+      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && id !== 147 && id !== 148 && id !== 149 && id !== 169 && id !== 199 && id !== 214 && (id < 186 || id > 197)) continue;
       const y = MIN_Y + Math.floor(i / 256);
       const lz = Math.floor((i % 256) / 16), lx = i % 16;
       const wx = baseWX + lx, wz = baseWZ + lz;
@@ -307,7 +307,7 @@ export class ChunkManager {
       if (id === 21 && this.torchFacing) {
         if (!torches) torches = {};
         torches[ck] = this.torchFacing(wx, y, wz) || 0;
-      } else if ((id === 22 || id === 24) && this.furnaceFacing) {
+      } else if ((id === 22 || id === 24 || id === 199 || id === 214) && this.furnaceFacing) {
         if (!furnaces) furnaces = {};
         furnaces[ck] = this.furnaceFacing(wx, y, wz) || 0;
       } else if ((id === 25 || id === 26) && this.doorState) {
@@ -327,6 +327,9 @@ export class ChunkManager {
       } else if (id === 197 && this.ladderFacing) {
         if (!ladders) ladders = {};
         ladders[ck] = this.ladderFacing(wx, y, wz) || 0;
+      } else if ((id === 147 || id === 148 || id === 149 || id === 169) && this.gateState) {
+        if (!gates) gates = {};
+        gates[ck] = this.gateState(wx, y, wz) || null;
       }
     }
 
@@ -343,7 +346,7 @@ export class ChunkManager {
       cx, cz, version: c.meshVersion,
       blocks,
       nPx, nNx, nPz, nNz,
-      torches, furnaces, doors, chests, torchList, stairs, beds, ladders,
+      torches, furnaces, doors, chests, torchList, stairs, beds, ladders, gates,
     }, transfers);
   }
 
@@ -479,7 +482,8 @@ export class ChunkManager {
       this.torchListFn || null,
       this.stairFacing || null,
       this.bedFacing || null,
-      this.ladderFacing || null
+      this.ladderFacing || null,
+      this.gateState || null
     );
     this._applyMeshBuckets(c, op, tr, em);
   }

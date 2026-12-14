@@ -190,6 +190,8 @@ const torchMap = new Map(); // "x,y,z" -> facing (0 yerde, 1..4 duvarda)
 const stairMap = new Map(); // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
 const bedMap = new Map();   // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
 const ladderMap = new Map(); // "x,y,z" -> face (0:+z wall, 1:-z wall, 2:+x wall, 3:-x wall)
+const gateMap = new Map();   // "x,y,z" -> { face, open }
+const dirBlockMap = new Map(); // "x,y,z" -> face (oyulmuş bal kabağı / balkabağı feneri)
 let IS_HARDCORE = false;
 let IS_SPECTATOR = false;
 let DIFFICULTY = 'normal'; // 'peaceful' | 'easy' | 'normal' | 'hard'
@@ -367,6 +369,17 @@ function blockTopHeight(bx, by, bz, wx, wz) {
   if (!id || isFluid(id) || id === 21 || id === 86 || id === 197) return 0;
   const b = BLOCKS[id];
   if (!b) return 1;
+  if (b.carpet) return 1 / 16;
+  if (b.fence) {
+    // MC 1.21.1 Çit-Halı Mekaniği: çitin üstünde halı varsa oyuncu zıplayıp üstünden geçebilir (1.0), yoksa 1.5 blok engel!
+    const above = getBlock(bx, by + 1, bz);
+    if (above && BLOCKS[above]?.carpet) return 1.0;
+    return 1.5;
+  }
+  if (b.gate) {
+    const st = gateMap.get(tkey(bx, by, bz));
+    return (st && st.open) ? 0 : 1.5;
+  }
   if (b.slab) return 0.5;
   if (b.bed) return 9 / 16;
   if (b.stair) {
@@ -412,7 +425,15 @@ function solidAt(x, y, z) {
     } catch { return true; }
   }
   const h = blockTopHeight(bx, by, bz, x, z);
-  return (y - by) < h;
+  if (h <= 0) return false;
+  if ((y - by) < h) return true;
+  // Alt blok 1.5 yüksekliğinde çit/kapalı çit kapısıysa üst bloğun alt yarısını da (0..0.5) engelle!
+  const belowId = getBlock(bx, by - 1, bz);
+  if (belowId && (BLOCKS[belowId]?.fence || BLOCKS[belowId]?.gate)) {
+    const bh = blockTopHeight(bx, by - 1, bz, x, z);
+    if (bh > 1.0 && (y - (by - 1)) < bh) return true;
+  }
+  return false;
 }
 function inWater(px, py, pz) { return fluidTypeOf(getBlock(Math.floor(px), Math.floor(py + 0.4), Math.floor(pz))) === FLUID_WATER; }
 // Lav içinde mi? (kaynak 87 veya akan lav 95-97)
@@ -470,8 +491,9 @@ function movePlayer(dt, allowInput = true) {
   const spdLv = statusEffects.levelOf('speed');
   const slwLv = statusEffects.levelOf('slowness');
   const effSpdMul = Math.max(0.2, 1 + spdLv * 0.2 - slwLv * 0.15);
-  const fluidSpdMul = inLavaNow ? 0.42 : (inWaterNow ? 0.62 : 1);
-  const speed = currentSpeed * fluidSpdMul * effSpdMul;
+  const fluidSpdMul = inLavaNow ? 0.45 : (inWaterNow ? 0.62 : 1);
+  const eatSpdMul = player.eating ? 0.38 : 1;
+  const speed = currentSpeed * fluidSpdMul * effSpdMul * eatSpdMul;
   const f = allowInput ? ((keys[getBind('forward')] ? 1 : 0) - (keys[getBind('back')] ? 1 : 0)) : 0;
   const s = allowInput ? ((keys[getBind('right')] ? 1 : 0) - (keys[getBind('left')] ? 1 : 0)) : 0;
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
@@ -491,29 +513,45 @@ function movePlayer(dt, allowInput = true) {
     }
   }
 
-  // Otomatik Basamak Çıkma (MC 1.21.1 Auto Step-Up) + Sıvıda kenar bloğa tırmanma tespiti
+  // Otomatik Basamak Çıkma (MC 1.21.1 STEP_HEIGHT = 0.6: halı/yarım basamak/merdiven yumuşak çıkış)
   let hitHorizWall = false;
-  if (!collides(player.pos.x + dx, player.pos.y, player.pos.z)) {
-    player.pos.x += dx;
-  } else if (player.onGround && !player.flying && !collides(player.pos.x + dx, player.pos.y + 0.56, player.pos.z)) {
-    player.pos.y += 0.52;
-    player.pos.x += dx;
-  } else if (dx !== 0) {
-    hitHorizWall = true;
-  }
-  if (!collides(player.pos.x, player.pos.y, player.pos.z + dz)) {
-    player.pos.z += dz;
-  } else if (player.onGround && !player.flying && !collides(player.pos.x, player.pos.y + 0.56, player.pos.z + dz)) {
-    player.pos.y += 0.52;
-    player.pos.z += dz;
-  } else if (dz !== 0) {
-    hitHorizWall = true;
-  }
+  const canStep = (player.onGround || (player.coyoteT > 0)) && !player.flying;
+  const tryStepAxis = (nx, nz) => {
+    if (!collides(nx, player.pos.y, nz)) {
+      player.pos.x = nx; player.pos.z = nz;
+      return true;
+    }
+    if (canStep) {
+      // 0.0625..0.60 arası en düşük engelsiz yüksekliği bul (halı 0.0625, slab 0.5, yatak 0.5625, merdiven 0.5->1.0)
+      for (const sh of [0.08, 0.28, 0.52, 0.605]) {
+        if (!collides(nx, player.pos.y + sh, nz)) {
+          const oldY = player.pos.y;
+          // Tam zemin üstüne oturt
+          let exactY = player.pos.y + sh;
+          const bx = Math.floor(nx), bz = Math.floor(nz), by = Math.floor(oldY + 0.05);
+          const th = blockTopHeight(bx, by, bz, nx, nz);
+          if (th > 0 && by + th >= oldY && by + th <= oldY + 0.605 && !collides(nx, by + th + 0.002, nz)) {
+            exactY = by + th + 0.002;
+          }
+          player.pos.y = exactY;
+          player.pos.x = nx;
+          player.pos.z = nz;
+          cameraStepOffset = Math.max(-0.65, cameraStepOffset - (exactY - oldY));
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  if (dx !== 0 && !tryStepAxis(player.pos.x + dx, player.pos.z)) hitHorizWall = true;
+  if (dz !== 0 && !tryStepAxis(player.pos.x, player.pos.z + dz)) hitHorizWall = true;
 
   const water = inWater(player.pos.x, player.pos.y, player.pos.z);
   const lava = inLava(player.pos.x, player.pos.y, player.pos.z);
   player.inWater = water;
   player.inLava = lava;
+  if (player.onGround) player.coyoteT = 0.08;
+  else player.coyoteT = Math.max(0, (player.coyoteT || 0) - dt);
 
   if (player.flying) {
     player.vel.y = 0;
@@ -565,15 +603,34 @@ function movePlayer(dt, allowInput = true) {
     return;
   }
 
-  // MC 1.21.1: lavda ağır yüzme (hafif batma, Space ile yükselme ve kenar bloğa tırmanıp çıkma)
+  // MC 1.21.1: lavda ağır yüzme + kenar kuru bloğa güvenilir tırmanma/çıkış (Bank Climb-Out)
   if (lava) {
     player.vel.y -= 4.5 * dt;
     if (player.vel.y < -1.8) player.vel.y = -1.8;
     const jumpHeld = allowInput && keys[getBind('jump')];
     if (jumpHeld) {
-      // Kenar bloğa yaslanıp zıplarken lavdan dışarı çıkabilme impulsu (MC 1.21.1)
-      const targetUp = hitHorizWall ? 5.6 : 3.2;
-      player.vel.y = Math.min(targetUp, player.vel.y + 18 * dt);
+      // Lav kenarında üstü açık kuru blok varsa güçlü çıkış impulsu ver
+      let nearBank = hitHorizWall;
+      if (!nearBank) {
+        const bx0 = Math.floor(player.pos.x), bz0 = Math.floor(player.pos.z), by0 = Math.floor(player.pos.y + 0.4);
+        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nb = getBlock(bx0 + ox, by0, bz0 + oz);
+          if (nb && !isFluid(nb) && BLOCKS[nb] && !BLOCKS[nb].saydam && !solidAt(bx0 + ox + 0.5, by0 + 1.2, bz0 + oz + 0.5)) {
+            nearBank = true; break;
+          }
+        }
+      }
+      const targetUp = nearBank ? 6.4 : 3.4;
+      player.vel.y = Math.min(targetUp, player.vel.y + 24 * dt);
+      // Kıyı bloğunun kenarına yükselince otomatik adım attır
+      if (nearBank && (dx !== 0 || dz !== 0)) {
+        const stepX = player.pos.x + dx * 1.4, stepZ = player.pos.z + dz * 1.4;
+        if (!collides(stepX, player.pos.y + 0.45, stepZ)) {
+          player.pos.y += 0.32;
+          player.pos.x = stepX;
+          player.pos.z = stepZ;
+        }
+      }
     }
     player.fallStart = player.pos.y;
     const nyL = player.pos.y + player.vel.y * dt;
@@ -662,7 +719,10 @@ function movePlayer(dt, allowInput = true) {
       if (drop > 3 && GAMEMODE === 'survival' && !player.dead
         && !inWater(player.pos.x, player.pos.y, player.pos.z)
         && !inLava(player.pos.x, player.pos.y, player.pos.z)) {
-        damage(Math.floor(drop - 3), t('msg.fellFromHeight'));
+        const landedBlock = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.15), Math.floor(player.pos.z));
+        const hayMul = landedBlock === 216 ? 0.2 : 1.0; // Saman Balyası düşme hasarını %80 azaltır (MC 1.21.1)
+        const fallDmg = Math.floor((drop - 3) * hayMul);
+        if (fallDmg > 0) damage(fallDmg, t('msg.fellFromHeight'));
       }
     } else {
       player.pos.y = ny;
@@ -788,7 +848,7 @@ function updateHungerTick(dt) {
 }
 function addExhaustion(n) { player.exhaustion = Math.min(40, (player.exhaustion || 0) + n); }
 
-// ============ YEME ANIMASYONU (MC 1.6s) — survival ve creative'ta da çalışır ============
+// ============ YEME ANIMASYONU (MC 1.21.1: Yalnızca sağ tık basılı tutarak 1.6s) ============
 function startEating() {
   const sel = inventory?.selectedSlot();
   if (!sel || (sel.kind || 'item') !== 'item') return false;
@@ -796,8 +856,9 @@ function startEating() {
   const food = ITEMS[id]?.food;
   if (!food) return false;
   if (player.dead) return false;
-  if (GAMEMODE === 'survival' && player.hunger >= 20) { toast(t('hunger.full')); return false; }
-  player.eating = { id, elapsed: 0, dur: 1.6 };
+  // Altın Elma (210) tokken de yenebilir (MC 1.21.1)
+  if (GAMEMODE === 'survival' && player.hunger >= 20 && id !== 210) { toast(t('hunger.full')); return false; }
+  player.eating = { id, slotIdx: inventory.sel, elapsed: 0, dur: 1.6, soundAcc: 0, partAcc: 0 };
   showEatOverlay(id, 0);
   try { playEat(); } catch {}
   return true;
@@ -819,17 +880,47 @@ function finishEating() {
     player.saturation = Math.min(20, player.saturation + food.saturation);
     updateHunger();
   }
+  // Altın Elma (210): Yenilenme II (5 sn) + Emilim I (120 sn)
+  if (id === 210) {
+    statusEffects.give('regeneration', 5, 2);
+    statusEffects.give('absorption', 120, 1);
+  }
   const sel = inventory?.selectedSlot();
   if (sel && sel.id === id && (sel.kind || 'item') === 'item') {
-    sel.count = Math.max(0, (sel.count || 1) - 1);
-    if (sel.count <= 0) inventory.hotbar[inventory.sel] = null;
+    if (GAMEMODE === 'survival') {
+      sel.count = Math.max(0, (sel.count || 1) - 1);
+      if (sel.count <= 0) inventory.hotbar[inventory.sel] = null;
+    }
     try { inventory.renderHot(); } catch {}
     renderHotbar();
   }
 }
 function updateEating(dt) {
   if (!player.eating) return;
+  const sel = inventory?.selectedSlot();
+  // Sağ tık bırakıldıysa, kilit açıldıysa veya elde başka eşyaya geçildiyse yeme iptal!
+  if (!mouseR || !locked || anyOverlay() || !sel || sel.id !== player.eating.id || inventory.sel !== player.eating.slotIdx) {
+    cancelEating();
+    return;
+  }
   player.eating.elapsed += dt;
+  player.eating.soundAcc += dt;
+  player.eating.partAcc += dt;
+  if (player.eating.soundAcc >= 0.26) {
+    player.eating.soundAcc = 0;
+    try { playEat(); } catch {}
+  }
+  if (player.eating.partAcc >= 0.22 && effects) {
+    player.eating.partAcc = 0;
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    effects.burst(
+      player.pos.x + dir.x * 0.55 - 0.5,
+      player.pos.y + currentEye - 0.25,
+      player.pos.z + dir.z * 0.55 - 0.5,
+      2, 3
+    );
+  }
   const p = Math.min(1, player.eating.elapsed / player.eating.dur);
   showEatOverlay(player.eating.id, p);
   if (p >= 1) finishEating();
@@ -1189,6 +1280,8 @@ async function saveAll() {
       doors: doorMgr ? doorMgr.serialize() : null,
       torches: (() => { try { const o = {}; for (const [k, f] of torchMap) o[k] = f; return o; } catch { return null; } })(),
       ladders: (() => { try { const o = {}; for (const [k, f] of ladderMap) o[k] = f; return o; } catch { return null; } })(),
+      gates: (() => { try { const o = {}; for (const [k, st] of gateMap) o[k] = st; return o; } catch { return null; } })(),
+      dirBlocks: (() => { try { const o = {}; for (const [k, f] of dirBlockMap) o[k] = f; return o; } catch { return null; } })(),
       stairs: (() => { try { const o = {}; for (const [k, f] of stairMap) o[k] = f; return o; } catch { return null; } })(),
       beds: (() => { try { const o = {}; for (const [k, f] of bedMap) o[k] = f; return o; } catch { return null; } })(),
       chests: chestMgr ? chestMgr.serialize() : null,
@@ -1725,11 +1818,8 @@ document.getElementById('toMainBtn').onclick = async () => {
     } else {
       await mpMgr.leave();
     }
-    await exitToMenu(true);
-    return;
   }
-  wantMain = true;
-  refreshMenus();
+  await exitToMenu(true);
 };
 document.getElementById('spectateBtn')?.addEventListener('click', () => {
   IS_SPECTATOR = true;
@@ -2583,11 +2673,33 @@ function tryPlaceFromCross() {
     }
   }
   if (!hit) return 'none';
+  // ===== MAKAS İLE BAL KABAĞI OYMA (198 -> 199 Oyulmuş Bal Kabağı, MC 1.21.1) =====
+  if (selSlot && selKind === 'item' && selSlot.id === 142 && hit.id === 198) {
+    const face = faceFromYaw();
+    dirBlockMap.set(tkey(hit.x, hit.y, hit.z), face);
+    chunkManager.setBlock(hit.x, hit.y, hit.z, 199);
+    try { effects?.spawnDrop(303, hit.x, hit.y + 0.5, hit.z, null, 'item'); } catch {}
+    if (GAMEMODE === 'survival' && typeof selSlot.dur === 'number') {
+      selSlot.dur--;
+      if (selSlot.dur <= 0) inventory.hotbar[inventory.sel] = null;
+      renderHotbar();
+    }
+    toast('Bal kabağı oyuldu!');
+    return 'sheared';
+  }
   // ===== EĞİLME (SHIFT) DEĞİLKEN ETKİLEŞİMLİ BLOKLAR AÇILIR; EĞİLİRKEN ÜST ÜSTE BLOK KONULUR (MC 1.21.1) =====
   if (!player.sneaking) {
     if (hit.id === 20) { openTable(); return 'table'; } // çalışma masası
     if (hit.id === 22 || hit.id === 24) { openFurnace(hit.x, hit.y, hit.z); return 'furnace'; } // fırın
     if (hit.id === 25 || hit.id === 26) { toggleDoor(hit.x, hit.y, hit.z); return 'door'; } // kapı
+    if (BLOCKS[hit.id]?.gate) {
+      const gk = tkey(hit.x, hit.y, hit.z);
+      const gst = gateMap.get(gk) || { face: 0, open: false };
+      gst.open = !gst.open;
+      gateMap.set(gk, gst);
+      chunkManager.enqueueMesh(Math.floor(hit.x / 16), Math.floor(hit.z / 16));
+      return 'door';
+    }
     if (hit.id === 27) { openChest(hit.x, hit.y, hit.z); return 'chest'; } // sandık
     if (hit.id === 168) { openCommandBlock(hit.x, hit.y, hit.z); return 'cmdblock'; } // komut bloğu
     if (hit.id === 190 || hit.id === 191) { trySleepInBed(hit.x, hit.y, hit.z); return 'bed'; } // kırmızı yatak
@@ -2728,11 +2840,56 @@ function tryPlaceFromCross() {
       cst.noPair = !!player.sneaking;
     } catch {}
   }
+  // Halı (206-221): yalnızca altında destekleyici katı blok veya çit varken konulabilir (MC 1.21.1)
+  if (BLOCKS[id]?.carpet) {
+    const belowId = chunkManager.getBlock(px, py - 1, pz);
+    const bb = BLOCKS[belowId];
+    if (!belowId || !bb || (bb.saydam && !bb.fence && !bb.slab && !bb.gate)) {
+      toast('Halı yalnızca bir bloğun veya çitin üzerine konulabilir!');
+      return 'none';
+    }
+  }
+  // Çit Kapısı (202-205): yerleştirme yönünü kaydet
+  if (BLOCKS[id]?.gate) {
+    gateMap.set(tkey(px, py, pz), { face: faceFromYaw(), open: false });
+  }
+  // Oyulmuş Bal Kabağı (199) / Balkabağı Feneri (214): yönü kaydet + Golem yapısı kontrolü!
+  if (id === 199 || id === 214) {
+    dirBlockMap.set(tkey(px, py, pz), faceFromYaw());
+  }
   // Merdiven yönünü bloğu koymadan önce kaydet
   if (BLOCKS[id]?.stair) {
     stairMap.set(tkey(px, py, pz), faceFromYaw());
   }
   chunkManager.setBlock(px, py, pz, id);
+  // Golem Spawn Yapısı Kontrolü (MC 1.21.1 — Survival & Yaratıcı):
+  if (id === 199 && mobMgr) {
+    const b1 = chunkManager.getBlock(px, py - 1, pz);
+    const b2 = chunkManager.getBlock(px, py - 2, pz);
+    // 1) Kar Golemi: 2 Kar Bloğu (19) üst üste + Oyulmuş Bal Kabağı (223)
+    if (b1 === 19 && b2 === 19) {
+      chunkManager.setBlock(px, py, pz, 0);
+      chunkManager.setBlock(px, py - 1, pz, 0);
+      chunkManager.setBlock(px, py - 2, pz, 0);
+      effects?.burst(px, py - 1, pz, 19, 16);
+      mobMgr.summon('snow_golem', px + 0.5, py - 2, pz + 0.5);
+      toast('⛄ Kar Golemi doğdu!');
+    } else if (b1 === 72 && b2 === 72) {
+      // 2) Demir Golem: T şeklinde 4 Demir Bloğu (72) + Oyulmuş Bal Kabağı (223)
+      const armsX = chunkManager.getBlock(px - 1, py - 1, pz) === 72 && chunkManager.getBlock(px + 1, py - 1, pz) === 72;
+      const armsZ = chunkManager.getBlock(px, py - 1, pz - 1) === 72 && chunkManager.getBlock(px, py - 1, pz + 1) === 72;
+      if (armsX || armsZ) {
+        chunkManager.setBlock(px, py, pz, 0);
+        chunkManager.setBlock(px, py - 1, pz, 0);
+        chunkManager.setBlock(px, py - 2, pz, 0);
+        if (armsX) { chunkManager.setBlock(px - 1, py - 1, pz, 0); chunkManager.setBlock(px + 1, py - 1, pz, 0); }
+        else { chunkManager.setBlock(px, py - 1, pz - 1, 0); chunkManager.setBlock(px, py - 1, pz + 1, 0); }
+        effects?.burst(px, py - 1, pz, 72, 20);
+        mobMgr.summon('iron_golem', px + 0.5, py - 2, pz + 0.5);
+        toast('🛡️ Demir Golem doğdu!');
+      }
+    }
+  }
   trackTorch(px, py, pz, id, torchFace);
   if (id === 22) {
     // Firin on yuzu oyuncuya bakar (MC): bakis yonunun tersi
@@ -2803,13 +2960,12 @@ function tryBreakFromCross() {
   const hit = raycastVoxel(eye, dir, REACH);
   if (hit) breakInstant(hit);
 }
-// MC 1.21.1 Kritik Vuruş koşulu:
-// Havada + aşağı düşerken (vel.y < -0.5), suda/lavda/merdivende değilken, koşmuyorken ve körlük yokken 1.5x hasar + partikül!
+// MC 1.21.1 Kritik Vuruş koşulu (Sprint aktifken de çalışır!):
+// Havada + aşağı düşerken (vel.y < -0.5), suda/lavda/merdivende değilken ve körlük yokken 1.5x hasar + partikül!
 function isCriticalHit() {
   return !player.onGround && !player.flying && player.vel.y < -0.5
     && !player.inWater && !player.inLava
     && !onLadder(player.pos.x, player.pos.y, player.pos.z)
-    && !player.sprinting
     && !statusEffects.has('blindness');
 }
 
@@ -2877,8 +3033,8 @@ document.addEventListener('mousedown', (e) => {
     }
     else { mouseL = true; breakTarget = null; breakProg = 0; }
   } else if (e.button === 2) {
-    // MC: eldeki yemek -> ye (1.6s animasyon); blok koymaz
-    if (startEating()) { mouseR = false; return; }
+    // MC 1.21.1: eldeki yemek -> sağ tık BASILI tutarak 1.6sn ye; erken bırakılırsa iptal olur!
+    if (startEating()) { mouseR = true; return; }
     // MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
     if (r) fpHand?.triggerSwing();
@@ -2893,7 +3049,7 @@ document.addEventListener('mousedown', (e) => {
 });
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0) { mouseL = false; hideBreakBar(); }
-  if (e.button === 2) { mouseR = false; placeCd = 0; }
+  if (e.button === 2) { mouseR = false; placeCd = 0; cancelEating(); }
 });
 
 let subtitleT;
@@ -2930,8 +3086,19 @@ const _skyCurCol = new THREE.Color();
 const _rayDirTmp = new THREE.Vector3();
 const _rayEyeTmp = new THREE.Vector3();
 
+let cameraStepOffset = 0;
+let localBodyYaw = 0;
+let rafId = null;
+
+function lerpAngleShort(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * Math.min(1, t);
+}
+
 function animate() {
-  requestAnimationFrame(animate);
+  if (!animating || !worldReady) { rafId = null; return; }
+  rafId = requestAnimationFrame(animate);
   const now = performance.now();
   // FPS sınırı (oyun ayarı): kare çok kısaysa bu kareyi atla — MC "maxFramerate" hissi
   const fpsCap = +(window.gameSettings?.fpsLimit) || 0; // 0 = sınırsız
@@ -2959,18 +3126,22 @@ function animate() {
   }
   const targetEye = sleepState ? 0.32 : ((player.sneaking && !player.flying) ? (EYE - 0.24) : EYE);
   currentEye += (targetEye - currentEye) * Math.min(1, dt * 15);
+  // Yumuşak basamak/merdiven kamera geçişi (cameraStepOffset -> 0 sönümleme)
+  if (Math.abs(cameraStepOffset) > 0.0005) cameraStepOffset *= Math.exp(-dt * 18);
+  else cameraStepOffset = 0;
+  const smoothEyeY = player.pos.y + currentEye + cameraStepOffset;
   if (sleepState) {
     // MC 1.21.1 yatağa yatma kamera açısı (yastık üstünden hafif yukarı bakış)
     camera.position.set(sleepState.bx + 0.5, sleepState.by + 0.85, sleepState.bz + 0.5);
     camera.rotation.set(0.32, sleepState.yaw, 0);
     if (localPlayerModel) localPlayerModel.root.visible = false;
   } else if (cameraMode === 0) {
-    camera.position.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+    camera.position.set(player.pos.x, smoothEyeY, player.pos.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
     if (localPlayerModel) localPlayerModel.root.visible = false;
   } else {
     // MC 1.21.1 3. Şahıs Kamera (1: Arka, 2: Ön) + Duvar/Blok Raycast Çarpışma Kontrolü
-    const headX = player.pos.x, headY = player.pos.y + currentEye, headZ = player.pos.z;
+    const headX = player.pos.x, headY = smoothEyeY, headZ = player.pos.z;
     const cosP = Math.cos(player.pitch), sinP = Math.sin(player.pitch);
     const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
     // Oyuncunun baktığı ileri birim vektör
@@ -3009,13 +3180,35 @@ function animate() {
       const parts = m.parts;
 
       m.setHurt(playerHurtFlashT > 0);
+      // MC Java 3. şahıs gövde yönelimi: hareket ederken gövde hareket yönüne yumuşakça hizalanır, kafa bağımsız bakar!
+      const moveDX = player.pos.x - localPrevX, moveDZ = player.pos.z - localPrevZ;
+      if (moving) {
+        const moveYaw = Math.atan2(-moveDX, -moveDZ);
+        // Geri yürürken gövde ters dönmez, bakış yönünde kalır
+        let diffMove = ((moveYaw - player.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (diffMove < -Math.PI) diffMove += Math.PI * 2;
+        const desiredBody = Math.abs(diffMove) > Math.PI * 0.65 ? player.yaw : moveYaw;
+        localBodyYaw = lerpAngleShort(localBodyYaw, desiredBody, dt * 11);
+      } else {
+        // Dururken kafa gövdeden ±50° (0.87 rad) fazla dönerse gövde yumuşakça kafayı takip eder
+        let headDiff = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (headDiff < -Math.PI) headDiff += Math.PI * 2;
+        if (Math.abs(headDiff) > 0.87) {
+          localBodyYaw = lerpAngleShort(localBodyYaw, player.yaw - Math.sign(headDiff) * 0.87, dt * 10);
+        }
+      }
+      let relHeadYaw = ((player.yaw - localBodyYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (relHeadYaw < -Math.PI) relHeadYaw += Math.PI * 2;
+      relHeadYaw = THREE.MathUtils.clamp(relHeadYaw, -1.1, 1.1);
+
       m.root.position.set(player.pos.x, player.pos.y - (sneak ? 0.12 : 0) + (swimming ? 0.45 : 0), player.pos.z);
-      m.root.rotation.y = player.yaw + Math.PI;
+      m.root.rotation.y = localBodyYaw + Math.PI;
       m.root.rotation.x = THREE.MathUtils.lerp(m.root.rotation.x, swimming ? 1.25 : 0, Math.min(1, dt * 10));
 
       const targetTorsoX = sneak ? 0.48 : (sprint ? 0.12 : 0);
       if (parts.torso) parts.torso.rotation.x = THREE.MathUtils.lerp(parts.torso.rotation.x, targetTorsoX, Math.min(1, dt * 14));
       parts.head.position.set(0, (sneak ? 21.2 : 24) * S, (sneak ? 2.5 : 0) * S);
+      parts.head.rotation.y = relHeadYaw;
       parts.head.rotation.x = -(player.pitch || 0) - (swimming ? 0.9 : 0);
       parts.rightArm.position.set(-(localPlayerSlim ? 5.5 : 6) * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
       parts.leftArm.position.set((localPlayerSlim ? 5.5 : 6) * S, (sneak ? 19.8 : 22) * S, (sneak ? 2.2 : 0) * S);
@@ -3091,14 +3284,35 @@ function animate() {
     }
     scene.background = _skyCurCol;
     if (scene.fog) scene.fog.color.copy(_skyCurCol);
-    sun.intensity = Math.max(0.08 + 1.15 * dayF, 0.95 * nv);
-    hemi.intensity = Math.max(0.32 + 0.68 * dayF, 1.45 * nv);
+    const gamma = Math.max(0, Math.min(1, ((window.gameSettings?.brightness ?? 55) / 100)));
+    const gammaBoost = 0.22 + gamma * 0.48;
+    sun.intensity = Math.max(0.14 + 1.08 * dayF, 0.95 * nv);
+    hemi.intensity = Math.max(0.45 + 0.65 * dayF + gammaBoost * 0.35, 1.45 * nv);
     if (nv > 0) {
       hemi.color.setHex(0xeef5ff);
-      hemi.groundColor.setHex(0x9fbca8);
+      hemi.groundColor.setHex(0xa8c6b2);
     } else {
-      hemi.color.setHex(0xd8ecff);
-      hemi.groundColor.setHex(0x5f7f4a);
+      hemi.color.setHex(0xe4f1ff);
+      hemi.groundColor.setHex(0x839678);
+    }
+    // FPS göstergesi (ayarlardan açılıp kapatılabilir)
+    if (dt > 0) {
+      animate._fpsAcc = (animate._fpsAcc || 0) + dt;
+      animate._fpsFrames = (animate._fpsFrames || 0) + 1;
+      if (animate._fpsAcc >= 0.35) {
+        const fpsEl = document.getElementById('fpsCounter');
+        const showFps = !!window.gameSettings?.showFps;
+        if (fpsEl) {
+          fpsEl.classList.toggle('hidden', !showFps);
+          if (showFps) {
+            const fps = Math.round(animate._fpsFrames / animate._fpsAcc);
+            const ms = Math.round((animate._fpsAcc / animate._fpsFrames) * 1000);
+            fpsEl.textContent = `${fps} FPS (${ms} ms)`;
+          }
+        }
+        animate._fpsAcc = 0;
+        animate._fpsFrames = 0;
+      }
     }
     sun.color.setHSL(0.12, 0.5, 0.5 + 0.5 * dayF);
     const R = 80;
@@ -3708,6 +3922,7 @@ async function enterWorld(id, opts = null) {
     chunkManager.stairFacing = (x, y, z) => stairMap.get(tkey(x, y, z)) || 0;
     chunkManager.bedFacing = (x, y, z) => bedMap.get(tkey(x, y, z)) || 0;
     chunkManager.ladderFacing = (x, y, z) => ladderMap.get(tkey(x, y, z)) || 0;
+    chunkManager.gateState = (x, y, z) => gateMap.get(tkey(x, y, z)) || null;
     // Mesher ışığı: chunk + payındaki meşaleler (14) ve lav (15) — taxicab’a seviye etiketini taşır
     chunkManager.torchListFn = (ccx, ccz) => {
       const out = [];
@@ -3733,7 +3948,14 @@ async function enterWorld(id, opts = null) {
     };
     chunkManager.doorState = (x, y, z) => { try { return doorMgr.map.get(x + ',' + y + ',' + z) || null; } catch { return null; } };
     chunkManager.chestState = (x, y, z) => { try { return chestMgr.info(x, y, z); } catch { return null; } };
-    chunkManager.furnaceFacing = (x, y, z) => { try { const st = furnaceMgr.map.get(x + ',' + y + ',' + z); return (st && st.face | 0) || 0; } catch { return 0; } };
+    chunkManager.furnaceFacing = (x, y, z) => {
+      try {
+        const dk = dirBlockMap.get(tkey(x, y, z));
+        if (dk !== undefined) return dk;
+        const st = furnaceMgr.map.get(x + ',' + y + ',' + z);
+        return (st && st.face | 0) || 0;
+      } catch { return 0; }
+    };
     // Çok Oyunculu blok senkronizasyonu: yerel blok değişikliklerini odaya yayınla
     const _origSetBlock = chunkManager.setBlock.bind(chunkManager);
     chunkManager.setBlock = (x, y, z, id, ...rest) => {
@@ -3962,6 +4184,8 @@ async function enterWorld(id, opts = null) {
       try { doorMgr.clear(); if (saved?.doors) doorMgr.load(saved.doors); } catch {}
       try { torchMap.clear(); if (saved?.torches) { for (const [k, f] of Object.entries(saved.torches)) torchMap.set(k, (f | 0) % 5); } } catch {}
       try { ladderMap.clear(); if (saved?.ladders) { for (const [k, f] of Object.entries(saved.ladders)) ladderMap.set(k, (f | 0) & 3); } } catch {}
+      try { gateMap.clear(); if (saved?.gates) { for (const [k, st] of Object.entries(saved.gates)) gateMap.set(k, { face: (st?.face | 0) & 3, open: !!st?.open }); } } catch {}
+      try { dirBlockMap.clear(); if (saved?.dirBlocks) { for (const [k, f] of Object.entries(saved.dirBlocks)) dirBlockMap.set(k, (f | 0) & 3); } } catch {}
       try { stairMap.clear(); if (saved?.stairs) { for (const [k, f] of Object.entries(saved.stairs)) stairMap.set(k, (f | 0) & 3); } } catch {}
       try { bedMap.clear(); if (saved?.beds) { for (const [k, f] of Object.entries(saved.beds)) bedMap.set(k, (f | 0) & 3); } } catch {}
       try { chestMgr.clear(); if (saved?.chests) chestMgr.load(saved.chests); } catch {}
@@ -4139,18 +4363,41 @@ async function enterWorld(id, opts = null) {
   }
 }
 
-// Menüye çık (kayıtlı dünyayı korur, reload yok)
+// Menüye çık (kayıtlı dünyayı korur, oyun döngüsü + moblar + fizik + ağ tamamen durdurulur!)
 async function exitToMenu(save = true) {
+  animating = false;
+  if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+  worldReady = false;
+  hasStarted = false;
+  if (tabListTimer) { clearInterval(tabListTimer); tabListTimer = null; }
+  tabListOpen = false;
+  document.getElementById('tabPlayerList')?.classList.add('hidden');
+  document.getElementById('openMpModal')?.classList.add('hidden');
+  cancelEating();
+  if (sleepState) {
+    sleepState = null;
+    const sl = document.getElementById('sleepOverlay');
+    if (sl) sl.style.display = 'none';
+  }
+  clearAllKeys();
+  mouseL = false; mouseR = false;
+  cameraMode = 0;
+  if (localPlayerModel) localPlayerModel.root.visible = false;
   try { await mpMgr?.leave(); } catch {}
   document.exitPointerLock?.();
-  if (worldReady && save) { try { await saveAll(); } catch {} }
+  if (save && chunkManager) { try { await saveAll(); } catch {} }
   try { craftTable?.close(false); } catch {}
   try { furnaceUI?.close(); } catch {}
-      try { chestUI?.close(); } catch {}
+  try { chestUI?.close(); } catch {}
   try { inventory?.close(); } catch {}
+  try { mobMgr?.clear(); } catch {}
+  try { fallSim?.clear(); } catch {}
+  try { fluidSim?.clear(); } catch {}
+  try { tntSim?.clear(); } catch {}
+  try { effects?.clearAll(); } catch {}
+  try { statusEffects?.clear(); } catch {}
   hideBreakBar(); try { effects?.hideCrack(); } catch {}
   disposeWorld();
-  worldReady = false;
   wantMain = true;
   justEntered = false;
   hideLoading();

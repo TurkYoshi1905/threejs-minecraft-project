@@ -11,7 +11,7 @@ import { blockName, itemName } from '../core/names.js';
 // }
 
 const CMDS = ['clear', 'difficulty', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kill', 'list', 'locate', 'say', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'weather'];
-const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox'];
+const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'enderman', 'slime', 'drowned', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox', 'horse', 'bee', 'villager', 'iron_golem', 'snow_golem'];
 const SUGGEST_EFFECTS = ['invisibility', 'night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'weakness', 'regeneration', 'poison', 'absorption', 'resistance', 'fire_resistance', 'water_breathing', 'haste', 'mining_fatigue', 'blindness', 'levitation'];
 const SUGGEST_TIMES = ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'];
 const SUGGEST_MODES = ['creative', 'survival'];
@@ -546,6 +546,10 @@ export class ChatUI {
           sheep: 'sheep', koyun: 'sheep', cow: 'cow', inek: 'cow', pig: 'pig', domuz: 'pig',
           chicken: 'chicken', tavuk: 'chicken', wolf: 'wolf', kurt: 'wolf',
           rabbit: 'rabbit', tavsan: 'rabbit', 'tavşan': 'rabbit', fox: 'fox', tilki: 'fox',
+          iron_golem: 'iron_golem', demir_golem: 'iron_golem', snow_golem: 'snow_golem', kar_golemi: 'snow_golem',
+          horse: 'horse', at: 'horse', bee: 'bee', ari: 'bee', 'arı': 'bee',
+          villager: 'villager', koylu: 'villager', 'köylü': 'villager',
+          enderman: 'enderman', slime: 'slime', drowned: 'drowned', bogulmus: 'drowned', 'boğulmuş': 'drowned',
         };
         const mtype = map[raw];
         if (!mtype) return { text: 'Kullanım: /summon <zombie|skeleton|creeper|spider|sheep|cow|pig|chicken|wolf|rabbit|fox>', cls: 'err' };

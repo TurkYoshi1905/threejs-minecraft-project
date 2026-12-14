@@ -21,23 +21,26 @@ const GRID_ALL = [
 ].sort((a, b) => a - b);
 const CATS = {
   all: GRID_ALL,
-  dogal: [1, 2, 3, 8, 15, 5, 6, 18, 19, 17, 44, 65, 67, 68, 70, 178, 180, 130, 132, 75, 77, 79, 81],
+  dogal: [1, 2, 3, 8, 15, 5, 6, 18, 19, 17, 44, 65, 67, 68, 70, 178, 180, 198, 199, 214, 216, 218, 229, 107, 130, 132, 75, 77, 79, 81],
   yapi: [
     4, 7, 14, 20, 22, 25, 27, 21, 9, 5, 1, 61, 62, 63,
-    71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98,
+    71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 107, 108,
+    143, 144, 145, 146, 147, 148, 149, 169, 197,
     170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 190,
+    198, 199, 214, 215, 216, 217, 218, 229,
     162, 163, 164, 165, 166, 167, 182, 183, 184, 185,
     186, 187, 188, 189, 192, 193, 194, 195, 196,
     28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
+    241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 219,
     44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
     64, 66, 69
   ],
-  slabs: [182, 162, 163, 164, 165, 183, 184, 185, 166, 167, 186, 192, 193, 194, 187, 188, 189, 195, 196],
-  degerli: [11, 12, 23, 13, 75, 77, 79, 81, 71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 10, 14, 104, 105, 106, 102, 103, 101, 133, 134, 135, 136, 137],
-  alet: [142, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 100, 101, 105, 106, 102, 103, 104, 131, 221, 222, 223, 225, 226],
+  slabs: [182, 162, 163, 164, 165, 183, 184, 185, 166, 167, 186, 192, 193, 194, 187, 188, 189, 195, 196, 197, 143, 144, 145, 146, 147, 148, 149, 169],
+  degerli: [11, 12, 23, 13, 75, 77, 79, 81, 71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 107, 229, 10, 14, 104, 105, 106, 102, 103, 101, 133, 134, 135, 136, 137, 300, 301],
+  alet: [142, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 100, 101, 105, 106, 102, 103, 104, 131, 221, 222, 223, 225, 226, 300, 301, 302, 303],
   armor: [150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 139, 140, 141, 87],
   yemek: [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 220, 224, 227, 228],
-  eggs: [230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240],
+  eggs: [230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 304, 305, 306, 307, 308, 309, 310, 311],
 };
 const MAX_STACK = 64;
 
@@ -438,12 +441,12 @@ export class InventoryUI {
     const el = this.el.armorSlots;
     if (!el) return;
     el.innerHTML = '';
-    // Her slot için piksel-art silueti (MC gibi boşken görülür)
-    const silhouette = {
-      head: '⛑️',
-      chest: '🦺',
-      legs: '👖',
-      feet: '👢',
+    // Faithful 1.21.1 yerel boş zırh slotu ikonları (emoji yerine gerçek piksel-art doku!)
+    const emptyArmorIcons = {
+      head: 'textures/empty_armor_slot_helmet.png',
+      chest: 'textures/empty_armor_slot_chestplate.png',
+      legs: 'textures/empty_armor_slot_leggings.png',
+      feet: 'textures/empty_armor_slot_boots.png',
     };
     ARMOR_SLOTS.forEach((slotName, idx) => {
       const d = document.createElement('div');
@@ -463,10 +466,12 @@ export class InventoryUI {
           const c = document.createElement('span'); c.className = 'cnt'; c.textContent = item.count; d.appendChild(c);
         }
       } else {
-        const span = document.createElement('span');
-        span.className = 'armor-placeholder';
-        span.textContent = silhouette[slotName] || '?';
-        d.appendChild(span);
+        const ph = document.createElement('img');
+        ph.className = 'armor-placeholder-img';
+        ph.src = emptyArmorIcons[slotName];
+        ph.alt = slotName;
+        ph.draggable = false;
+        d.appendChild(ph);
       }
       d.onpointerdown = (e) => { e.preventDefault(); this.dragStart('armor', idx, e); };
       d.onpointermove = (e) => { if (e.buttons === 1 || e.buttons === 2) { if (!this.drag) this.dragStart('armor', idx, e); this.dragMove(e); } };

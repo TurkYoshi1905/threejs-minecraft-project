@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS, isOpaque } from './blocks.js';
 import { playHit, playCreeperHiss, playBowShoot, playExplode, playShear } from '../core/audio.js';
+import { getCachedTexture } from '../core/textureCache.js';
 
 // MC 1.21.1 Birleşik Canavar & Hayvan Sistemi (4 Canavar + 7 Hayvan):
 // - Faithful 1.21.1 entity dokularıyla eklemli 3D modeller
@@ -55,12 +56,7 @@ function makePart(w, h, d, u, v, tw, th, mat, px = 0, py = 0, pz = 0, ox = 0, oy
 }
 
 function loadEntityTexture(path) {
-  const tex = new THREE.TextureLoader().load(path);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = false;
-  return tex;
+  return getCachedTexture(path);
 }
 
 function createFireSprite() {
@@ -308,24 +304,136 @@ function buildFoxModel(mat) {
   return { root, head: head.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
 }
 
+function buildIronGolemModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(18, 12, 11, 0, 40, 128, 128, mat, 0, 27, 0);
+  const waist = makePart(9, 5, 6, 0, 70, 128, 128, mat, 0, 18.5, 0);
+  const head = makePart(8, 10, 8, 0, 0, 128, 128, mat, 0, 33, 2, 0, 5, 0);
+  const nose = makePart(2, 4, 2, 24, 0, 128, 128, mat, 0, 2, 4.5);
+  head.pivot.add(nose.pivot);
+  const armL = makePart(4, 30, 6, 60, 58, 128, 128, mat, 11, 31, 0, 0, -12, 0);
+  const armR = makePart(4, 30, 6, 60, 21, 128, 128, mat, -11, 31, 0, 0, -12, 0);
+  const legL = makePart(6, 16, 5, 60, 0, 128, 128, mat, 4, 16, 0, 0, -8, 0);
+  const legR = makePart(6, 16, 5, 37, 0, 128, 128, mat, -4, 16, 0, 0, -8, 0);
+  root.add(body.pivot, waist.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot);
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], arms: [armL.pivot, armR.pivot], fire: null };
+}
+
+function buildSnowGolemModel(mat) {
+  const root = new THREE.Group();
+  const bot = makePart(12, 12, 12, 0, 36, 64, 64, mat, 0, 6, 0);
+  const mid = makePart(10, 10, 10, 0, 16, 64, 64, mat, 0, 16, 0);
+  const head = makePart(8, 8, 8, 0, 0, 64, 64, mat, 0, 21, 0, 0, 4, 0);
+  const stickMat = new THREE.MeshLambertMaterial({ color: 0x5c3e1e });
+  const armL = new THREE.Group(); armL.position.set(5 * PX, 18 * PX, 0);
+  const aLm = new THREE.Mesh(new THREE.BoxGeometry(8 * PX, 1.5 * PX, 1.5 * PX), stickMat); aLm.position.x = 4 * PX; armL.add(aLm);
+  const armR = new THREE.Group(); armR.position.set(-5 * PX, 18 * PX, 0);
+  const aRm = new THREE.Mesh(new THREE.BoxGeometry(8 * PX, 1.5 * PX, 1.5 * PX), stickMat); aRm.position.x = -4 * PX; armR.add(aRm);
+  root.add(bot.pivot, mid.pivot, head.pivot, armL, armR);
+  return { root, head: head.pivot, limbs: [], arms: [armL, armR], fire: null };
+}
+
+function buildHorseModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(10, 10, 22, 0, 32, 64, 64, mat, 0, 16, 0);
+  const neck = makePart(4, 12, 7, 0, 35, 64, 64, mat, 0, 20, 10, 0, 5, 2);
+  neck.pivot.rotation.x = 0.45;
+  const head = makePart(6, 5, 11, 0, 13, 64, 64, mat, 0, 10, 2, 0, 0, 3);
+  neck.pivot.add(head.pivot);
+  const fl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.5, 11, 8, 0, -5.5, 0);
+  const fr = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.5, 11, 8, 0, -5.5, 0);
+  const bl = makePart(4, 11, 4, 48, 21, 64, 64, mat, 3.5, 11, -8, 0, -5.5, 0);
+  const br = makePart(4, 11, 4, 48, 21, 64, 64, mat, -3.5, 11, -8, 0, -5.5, 0);
+  const tail = makePart(3, 12, 3, 42, 36, 64, 64, mat, 0, 19, -11, 0, -5, -1);
+  tail.pivot.rotation.x = 0.35;
+  root.add(body.pivot, neck.pivot, fl.pivot, fr.pivot, bl.pivot, br.pivot, tail.pivot);
+  return { root, head: neck.pivot, limbs: [fl.pivot, fr.pivot, bl.pivot, br.pivot], fire: null };
+}
+
+function buildBeeModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(7, 7, 10, 0, 0, 64, 64, mat, 0, 6, 0);
+  const wingMat = new THREE.MeshLambertMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+  const wingL = new THREE.Group(); wingL.position.set(3 * PX, 9.5 * PX, 0);
+  const wLm = new THREE.Mesh(new THREE.PlaneGeometry(8 * PX, 6 * PX), wingMat);
+  wLm.rotation.x = -Math.PI / 2; wLm.position.x = 4 * PX; wingL.add(wLm);
+  const wingR = new THREE.Group(); wingR.position.set(-3 * PX, 9.5 * PX, 0);
+  const wRm = new THREE.Mesh(new THREE.PlaneGeometry(8 * PX, 6 * PX), wingMat);
+  wRm.rotation.x = -Math.PI / 2; wRm.position.x = -4 * PX; wingR.add(wRm);
+  root.add(body.pivot, wingL, wingR);
+  return { root, head: null, limbs: [], wings: [wingL, wingR], fire: null };
+}
+
+function buildVillagerModel(mat) {
+  const root = new THREE.Group();
+  const body = makePart(8, 12, 6, 16, 20, 64, 64, mat, 0, 18, 0);
+  const head = makePart(8, 10, 8, 0, 0, 64, 64, mat, 0, 24, 0, 0, 5, 0);
+  const nose = makePart(2, 4, 2, 24, 0, 64, 64, mat, 0, 1, 4.5);
+  head.pivot.add(nose.pivot);
+  const arms = makePart(8, 4, 4, 40, 38, 64, 64, mat, 0, 19, 3);
+  const legL = makePart(4, 12, 4, 0, 22, 64, 64, mat, 2, 12, 0, 0, -6, 0);
+  const legR = makePart(4, 12, 4, 0, 22, 64, 64, mat, -2, 12, 0, 0, -6, 0);
+  root.add(body.pivot, head.pivot, arms.pivot, legL.pivot, legR.pivot);
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], fire: null };
+}
+
+function buildEndermanModel(mat, eyesMat) {
+  const root = new THREE.Group();
+  const body = makePart(8, 12, 4, 32, 16, 64, 32, mat, 0, 34, 0);
+  const head = makePart(8, 8, 8, 0, 0, 64, 32, mat, 0, 40, 0, 0, 4, 0);
+  if (eyesMat) {
+    const em = new THREE.Mesh(mcBoxGeometry(8.15, 8.15, 8.15, 0, 0, 64, 32), eyesMat);
+    em.position.y = 4 * PX;
+    head.pivot.add(em);
+  }
+  const armL = makePart(2, 30, 2, 56, 0, 64, 32, mat, 5, 38, 0, 0, -14, 0);
+  const armR = makePart(2, 30, 2, 56, 0, 64, 32, mat, -5, 38, 0, 0, -14, 0);
+  const legL = makePart(2, 30, 2, 56, 0, 64, 32, mat, 2, 30, 0, 0, -15, 0);
+  const legR = makePart(2, 30, 2, 56, 0, 64, 32, mat, -2, 30, 0, 0, -15, 0);
+  root.add(body.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot);
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], arms: [armL.pivot, armR.pivot], fire: null };
+}
+
+function buildSlimeModel(mat) {
+  const root = new THREE.Group();
+  const outerMat = new THREE.MeshLambertMaterial({ map: mat.map, transparent: true, opacity: 0.72 });
+  const outer = makePart(12, 12, 12, 0, 0, 64, 32, outerMat, 0, 6, 0);
+  const inner = makePart(8, 8, 8, 0, 16, 64, 32, mat, 0, 6, 0);
+  root.add(outer.pivot, inner.pivot);
+  return { root, head: null, limbs: [], fire: null };
+}
+
+function buildDrownedModel(mat) {
+  return buildZombieModel(mat);
+}
+
 // drops: [id, min, max, kind]
 const MOB_SPECS = {
   // Canavarlar
-  zombie:   { hostile: true,  hp: 20, speed: 2.6, dmg: 3, radius: 0.35, height: 1.9, burns: true,  range: 1.75, cd: 1.0,  drops: [[220, 1, 2, 'item']] },
-  skeleton: { hostile: true,  hp: 20, speed: 2.5, dmg: 3, radius: 0.32, height: 1.9, burns: true,  range: 13.0, cd: 2.0,  drops: [[221, 1, 2, 'item'], [222, 1, 2, 'item']] },
-  creeper:  { hostile: true,  hp: 20, speed: 2.4, dmg: 0, radius: 0.35, height: 1.7, burns: false, range: 3.0,  cd: 1.5,  drops: [[132, 1, 2, 'item']] },
-  spider:   { hostile: true,  hp: 16, speed: 3.7, dmg: 2, radius: 0.65, height: 0.9, burns: false, range: 1.85, cd: 0.85, drops: [[223, 1, 2, 'item'], [224, 0, 1, 'item']] },
-  // Hayvanlar (Pasif, hasar alınca 4.5-6 sn kaçarlar!)
-  sheep:    { hostile: false, hp: 8,  speed: 1.9, dmg: 0, radius: 0.45, height: 1.3, burns: false, drops: [[227, 1, 2, 'item']] },
-  cow:      { hostile: false, hp: 10, speed: 1.8, dmg: 0, radius: 0.5,  height: 1.4, burns: false, drops: [[211, 1, 3, 'item'], [225, 1, 2, 'item']] },
-  pig:      { hostile: false, hp: 10, speed: 2.0, dmg: 0, radius: 0.45, height: 0.9, burns: false, drops: [[212, 1, 3, 'item']] },
-  chicken:  { hostile: false, hp: 4,  speed: 2.1, dmg: 0, radius: 0.28, height: 0.7, burns: false, drops: [[213, 1, 1, 'item'], [226, 1, 2, 'item']] },
-  wolf:     { hostile: false, hp: 8,  speed: 2.6, dmg: 0, radius: 0.35, height: 0.85, burns: false, drops: [] },
-  rabbit:   { hostile: false, hp: 3,  speed: 2.9, dmg: 0, radius: 0.28, height: 0.6, burns: false, hops: true, drops: [[225, 0, 1, 'item']] },
-  fox:      { hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.35, height: 0.7, burns: false, drops: [] },
+  zombie:     { hostile: true,  hp: 20,  speed: 2.6, dmg: 3, radius: 0.35, height: 1.9, burns: true,  range: 1.75, cd: 1.0,  drops: [[220, 1, 2, 'item']] },
+  skeleton:   { hostile: true,  hp: 20,  speed: 2.5, dmg: 3, radius: 0.32, height: 1.9, burns: true,  range: 13.0, cd: 2.0,  drops: [[221, 1, 2, 'item'], [222, 1, 2, 'item']] },
+  creeper:    { hostile: true,  hp: 20,  speed: 2.4, dmg: 0, radius: 0.35, height: 1.7, burns: false, range: 3.0,  cd: 1.5,  drops: [[132, 1, 2, 'item']] },
+  spider:     { hostile: true,  hp: 16,  speed: 3.7, dmg: 2, radius: 0.65, height: 0.9, burns: false, range: 1.85, cd: 0.85, drops: [[223, 1, 2, 'item'], [224, 0, 1, 'item']] },
+  enderman:   { hostile: true,  hp: 40,  speed: 3.4, dmg: 7, radius: 0.36, height: 2.9, burns: false, range: 2.1,  cd: 1.1,  drops: [[300, 0, 1, 'item']] },
+  slime:      { hostile: true,  hp: 16,  speed: 2.3, dmg: 4, radius: 0.45, height: 0.8, burns: false, hops: true, range: 1.6, cd: 1.0, drops: [[301, 1, 2, 'item']] },
+  drowned:    { hostile: true,  hp: 20,  speed: 2.7, dmg: 3, radius: 0.35, height: 1.9, burns: true,  swimmer: true, range: 1.75, cd: 1.0, drops: [[220, 1, 2, 'item'], [136, 0, 1, 'item']] },
+  // Golemler (Düşman mob avcısı!)
+  iron_golem: { hostile: false, golem: true, hp: 100, speed: 2.3, dmg: 12, radius: 0.65, height: 2.6, burns: false, range: 2.4, cd: 1.1, drops: [[102, 3, 5, 'item']] },
+  snow_golem: { hostile: false, golem: true, hp: 4,   speed: 2.1, dmg: 2,  radius: 0.40, height: 1.8, burns: false, range: 13.0, cd: 1.2, drops: [[302, 2, 4, 'item']] },
+  // Hayvanlar & Dost Canlılar
+  sheep:      { hostile: false, hp: 8,  speed: 1.9, dmg: 0, radius: 0.45, height: 1.3, burns: false, drops: [[227, 1, 2, 'item']] },
+  cow:        { hostile: false, hp: 10, speed: 1.8, dmg: 0, radius: 0.5,  height: 1.4, burns: false, drops: [[211, 1, 3, 'item'], [225, 1, 2, 'item']] },
+  pig:        { hostile: false, hp: 10, speed: 2.0, dmg: 0, radius: 0.45, height: 0.9, burns: false, drops: [[212, 1, 3, 'item']] },
+  chicken:    { hostile: false, hp: 4,  speed: 2.1, dmg: 0, radius: 0.28, height: 0.7, burns: false, drops: [[213, 1, 1, 'item'], [226, 1, 2, 'item']] },
+  wolf:       { hostile: false, hp: 12, speed: 2.8, dmg: 4, radius: 0.35, height: 0.85, burns: false, range: 1.8, cd: 0.9, drops: [] },
+  rabbit:     { hostile: false, hp: 3,  speed: 2.9, dmg: 0, radius: 0.28, height: 0.6, burns: false, hops: true, drops: [[225, 0, 1, 'item']] },
+  fox:        { hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.35, height: 0.7, burns: false, drops: [] },
+  horse:      { hostile: false, hp: 22, speed: 3.5, dmg: 0, radius: 0.6,  height: 1.6, burns: false, drops: [[225, 1, 2, 'item']] },
+  bee:        { hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.3,  height: 0.6, burns: false, flyer: true, drops: [] },
+  villager:   { hostile: false, hp: 20, speed: 2.2, dmg: 0, radius: 0.35, height: 1.9, burns: false, drops: [[135, 0, 1, 'item']] },
 };
 
-const PASSIVE_TYPES = ['sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox'];
+const PASSIVE_TYPES = ['sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox', 'horse', 'bee'];
 
 export class MobManager {
   constructor(scene) {
@@ -347,8 +455,18 @@ export class MobManager {
       pig: loadEntityTexture('textures/entity/pig.png'),
       chicken: loadEntityTexture('textures/entity/chicken.png'),
       wolf: loadEntityTexture('textures/entity/wolf.png'),
+      wolfAngry: loadEntityTexture('textures/entity/wolf_angry.png'),
       rabbit: loadEntityTexture('textures/entity/rabbit.png'),
       fox: loadEntityTexture('textures/entity/fox.png'),
+      iron_golem: loadEntityTexture('textures/entity/iron_golem.png'),
+      snow_golem: loadEntityTexture('textures/entity/snow_golem.png'),
+      horse: loadEntityTexture('textures/entity/horse.png'),
+      bee: loadEntityTexture('textures/entity/bee.png'),
+      villager: loadEntityTexture('textures/entity/villager.png'),
+      enderman: loadEntityTexture('textures/entity/enderman.png'),
+      endermanEyes: loadEntityTexture('textures/entity/enderman_eyes.png'),
+      slime: loadEntityTexture('textures/entity/slime.png'),
+      drowned: loadEntityTexture('textures/entity/drowned.png'),
     };
   }
 
@@ -395,7 +513,19 @@ export class MobManager {
     else if (type === 'chicken') model = buildChickenModel(mat);
     else if (type === 'wolf') model = buildWolfModel(mat);
     else if (type === 'rabbit') model = buildRabbitModel(mat);
-    else model = buildFoxModel(mat);
+    else if (type === 'fox') model = buildFoxModel(mat);
+    else if (type === 'iron_golem') model = buildIronGolemModel(mat);
+    else if (type === 'snow_golem') model = buildSnowGolemModel(mat);
+    else if (type === 'horse') model = buildHorseModel(mat);
+    else if (type === 'bee') model = buildBeeModel(mat);
+    else if (type === 'villager') model = buildVillagerModel(mat);
+    else if (type === 'enderman') {
+      const eyesMat = new THREE.MeshBasicMaterial({
+        map: this._textures.endermanEyes, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      model = buildEndermanModel(mat, eyesMat);
+    } else if (type === 'slime') model = buildSlimeModel(mat);
+    else model = buildDrownedModel(mat);
 
     // Tüm mob ve hayvanlara yanma alevi sprite'ı bağla
     if (!model.fire) {
@@ -533,7 +663,7 @@ export class MobManager {
 
     const { playerPos, getBlock, isNearLight } = hooks;
     const r = Math.random();
-    const type = r < 0.35 ? 'zombie' : r < 0.60 ? 'skeleton' : r < 0.80 ? 'creeper' : 'spider';
+    const type = r < 0.28 ? 'zombie' : r < 0.50 ? 'skeleton' : r < 0.66 ? 'creeper' : r < 0.80 ? 'spider' : r < 0.88 ? 'slime' : r < 0.94 ? 'drowned' : 'enderman';
     const packSize = Math.min(MAX_HOSTILE - hostileCount, 1 + Math.floor(Math.random() * 2));
 
     const angle = Math.random() * Math.PI * 2;
@@ -589,7 +719,7 @@ export class MobManager {
     for (let i = 0; i < 4; i++) this._trySpawnPassivePack(hooks, 1);
   }
 
-  _shootArrow(mob, targetPos) {
+  _shootArrow(mob, targetPos, targetMob = null) {
     const start = mob.pos.clone();
     start.y += 1.45;
     const to = targetPos.clone();
@@ -607,8 +737,24 @@ export class MobManager {
     grp.position.copy(start);
     grp.lookAt(start.clone().add(diff));
     this.scene.add(grp);
-    this.arrows.push({ mesh: grp, pos: start, vel: diff.multiplyScalar(22), life: 6.0 });
+    this.arrows.push({ mesh: grp, pos: start, vel: diff.multiplyScalar(22), life: 6.0, fromGolem: false, dmg: 3, targetMob });
     playBowShoot();
+  }
+
+  _shootSnowball(mob, targetMob) {
+    const start = mob.pos.clone();
+    start.y += 1.35;
+    const to = targetMob.pos.clone();
+    to.y += targetMob.spec.height * 0.6;
+    const diff = to.sub(start);
+    const horiz = Math.hypot(diff.x, diff.z);
+    diff.y += horiz * 0.1;
+    diff.normalize();
+
+    const ball = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshLambertMaterial({ color: 0xf4f9ff }));
+    ball.position.copy(start);
+    this.scene.add(ball);
+    this.arrows.push({ mesh: ball, pos: start, vel: diff.multiplyScalar(18), life: 4.0, fromGolem: true, dmg: 2, targetMob });
   }
 
   raycastMob(origin, dir, maxDist = 4.5) {
@@ -651,8 +797,32 @@ export class MobManager {
     }
     playHit();
 
-    // Pasif hayvan hasar alınca 4.5–6 saniye panikleyip kaçar, sonra durur!
-    if (!mob.spec.hostile && mob.hp > 0) {
+    // MC 1.21.1 Kurt / Köpek Sinirlenme & Sürü Saldırısı (16 blok yarıçapındaki tüm kurtlar!)
+    if (mob.type === 'wolf' && !opts.fromFire && mob.hp > 0) {
+      const angerWolf = (w) => {
+        w.angry = true;
+        w.aggro = true;
+        w.mat.map = this._textures.wolfAngry;
+        w.mat.needsUpdate = true;
+      };
+      angerWolf(mob);
+      for (const other of this.mobs) {
+        if (other !== mob && !other.dead && other.type === 'wolf' && other.pos.distanceTo(mob.pos) <= 16) {
+          angerWolf(other);
+        }
+      }
+    }
+    // Enderman hasar alınca kısa mesafe ışınlanır (MC 1.21.1)
+    if (mob.type === 'enderman' && mob.hp > 0 && Math.random() < 0.65) {
+      const ang = Math.random() * Math.PI * 2;
+      const d = 4 + Math.random() * 6;
+      mob.pos.x += Math.cos(ang) * d;
+      mob.pos.z += Math.sin(ang) * d;
+      mob.pos.y += 0.5;
+    }
+
+    // Pasif hayvan hasar alınca 4.5–6 saniye panikleyip kaçar (sinirli kurtlar ve golemler hariç!)
+    if (!mob.spec.hostile && !mob.spec.golem && !mob.angry && mob.hp > 0) {
       mob.aiState = 'flee';
       mob.fleeTimer = 4.5 + Math.random() * 1.5;
       mob.fleeYaw = (knockDir && (knockDir.x || knockDir.z))
@@ -758,7 +928,13 @@ export class MobManager {
       const feetBid = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.15), Math.floor(m.pos.z));
       const inWat = feetBid === 16 || (feetBid >= 88 && feetBid <= 94);
       const inFireOrLava = feetBid === 86 || feetBid === 87 || (feetBid >= 95 && feetBid <= 97);
-      if (inWat) {
+      if (m.spec.flyer) {
+        // Arı uçuş AI: yerden 1-2.5 blok yüksekte yumuşak süzülür
+        const groundY = Math.floor(m.pos.y);
+        const under = getBlock(Math.floor(m.pos.x), groundY - 2, Math.floor(m.pos.z));
+        const hover = under ? 1.8 : -0.6;
+        m.vel.y = hover + Math.sin(performance.now() * 0.006 + m.walkPhase) * 0.9;
+      } else if (inWat) {
         m.onFireTimer = 0;
         m.fallStartY = m.pos.y; // Suya düşünce düşme hasarı SIFIRLANIR!
       } else if (inFireOrLava) {
@@ -795,17 +971,81 @@ export class MobManager {
         m.mat.color.setHex(0xffffff);
       }
 
-      const canTarget = m.spec.hostile && gamemode === 'survival' && !playerDead && dist < 30 &&
-        (m.type !== 'spider' || isNight || m.aggro);
+      // 1) GOLEM AI (Demir Golem & Kar Golemi): Görüş alanındaki en yakın düşman moba saldırır!
+      let golemTarget = null;
+      if (m.spec.golem) {
+        let bestGD = 16;
+        for (const o of this.mobs) {
+          if (o === m || o.dead || !o.spec.hostile) continue;
+          const gd = m.pos.distanceTo(o.pos);
+          if (gd < bestGD) { bestGD = gd; golemTarget = o; }
+        }
+      }
+      // 2) Düşman mobların Golemleri hedeflemesi (Çift Yönlü Golem <-> Düşman Mob Savaşı!)
+      let hostileMobTarget = null;
+      if (m.spec.hostile) {
+        let bestHD = 16;
+        for (const o of this.mobs) {
+          if (o === m || o.dead || !o.spec.golem) continue;
+          const hd = m.pos.distanceTo(o.pos);
+          if (hd < bestHD) { bestHD = hd; hostileMobTarget = o; }
+        }
+      }
+
+      const canTargetPlayer = (m.spec.hostile || m.angry) && gamemode === 'survival' && !playerDead && dist < 30 &&
+        (m.type !== 'spider' || isNight || m.aggro) &&
+        (m.type !== 'enderman' || m.aggro || dist < 10);
+      const canTarget = !m.spec.golem && (canTargetPlayer || !!hostileMobTarget);
 
       let moveX = 0, moveZ = 0;
-      if (canTarget) {
-        const targetYaw = Math.atan2(dx, dz);
+      if (golemTarget) {
+        const gdx = golemTarget.pos.x - m.pos.x, gdz = golemTarget.pos.z - m.pos.z;
+        const gdist = Math.hypot(gdx, gdz) || 0.001;
+        m.yaw = lerpAngle(m.yaw, Math.atan2(gdx, gdz), dt * 10);
+        m.targetHeadYaw = 0;
+        m.attackCd -= dt;
+        if (m.type === 'snow_golem') {
+          if (gdist > 9) { moveX = (gdx / gdist) * m.spec.speed; moveZ = (gdz / gdist) * m.spec.speed; }
+          if (gdist < m.spec.range && m.attackCd <= 0) {
+            m.attackCd = m.spec.cd;
+            this._shootSnowball(m, golemTarget);
+          }
+        } else {
+          moveX = (gdx / gdist) * m.spec.speed;
+          moveZ = (gdz / gdist) * m.spec.speed;
+          if (gdist < m.spec.range && m.attackCd <= 0) {
+            m.attackCd = m.spec.cd;
+            m.golemSwingT = 0.35;
+            this.hitMob(golemTarget, m.spec.dmg, { x: gdx, z: gdz }, hooks, { ignoreIFrame: false });
+            golemTarget.vel.y = 8.5; // MC Demir Golem ikonik havaya fırlatma!
+            golemTarget.onGround = false;
+          }
+        }
+      } else if (canTarget) {
+        // Hedef: yakın Golem varsa ve oyuncudan yakınsa Golem'e, değilse oyuncuya saldır!
+        const tgtGolem = hostileMobTarget && (!canTargetPlayer || m.pos.distanceTo(hostileMobTarget.pos) < dist);
+        const tdx = tgtGolem ? (hostileMobTarget.pos.x - m.pos.x) : dx;
+        const tdz = tgtGolem ? (hostileMobTarget.pos.z - m.pos.z) : dz;
+        const tdist = Math.hypot(tdx, tdz) || 0.001;
+        const targetYaw = Math.atan2(tdx, tdz);
         m.yaw = lerpAngle(m.yaw, targetYaw, dt * 10);
         m.targetHeadYaw = 0;
 
-        if (m.type === 'creeper') {
-          if (dist < 3.2 || m.forcedFuse) {
+        if (m.angry && m.type === 'wolf') {
+          // Sinirli Kurt: hızlı takip + MC atılma (lunge) saldırısı!
+          const wSpd = m.spec.speed * 1.45;
+          moveX = (tdx / tdist) * wSpd;
+          moveZ = (tdz / tdist) * wSpd;
+          m.attackCd -= dt;
+          if (tdist < 4.2 && tdist > 1.6 && m.onGround) {
+            m.vel.y = 5.2; m.vel.x = (tdx / tdist) * 6.8; m.vel.z = (tdz / tdist) * 6.8; m.onGround = false;
+          }
+          if (tdist < m.spec.range && m.attackCd <= 0) {
+            m.attackCd = m.spec.cd;
+            if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, 'Sinirli Kurt');
+          }
+        } else if (m.type === 'creeper') {
+          if (tdist < 3.2 || m.forcedFuse) {
             if (m.fuseTimer < 0) { m.fuseTimer = 0; playCreeperHiss(); }
             m.fuseTimer += dt;
             const s = 1 + Math.sin(m.fuseTimer * 18) * 0.08 + m.fuseTimer * 0.16;
@@ -819,26 +1059,31 @@ export class MobManager {
               continue;
             }
           } else {
-            if (dist > 6.0 && m.fuseTimer >= 0 && !m.forcedFuse) { m.fuseTimer = -1; m.model.root.scale.set(1, 1, 1); }
-            moveX = (dx / dist) * m.spec.speed;
-            moveZ = (dz / dist) * m.spec.speed;
+            if (tdist > 6.0 && m.fuseTimer >= 0 && !m.forcedFuse) { m.fuseTimer = -1; m.model.root.scale.set(1, 1, 1); }
+            moveX = (tdx / tdist) * m.spec.speed;
+            moveZ = (tdz / tdist) * m.spec.speed;
           }
         } else if (m.type === 'skeleton') {
-          if (dist > 11) { moveX = (dx / dist) * m.spec.speed; moveZ = (dz / dist) * m.spec.speed; }
-          else if (dist < 5.5) { moveX = -(dx / dist) * m.spec.speed * 0.7; moveZ = -(dz / dist) * m.spec.speed * 0.7; }
-          else { moveX = -(dz / dist) * m.spec.speed * 0.45; moveZ = (dx / dist) * m.spec.speed * 0.45; }
+          if (tdist > 11) { moveX = (tdx / tdist) * m.spec.speed; moveZ = (tdz / tdist) * m.spec.speed; }
+          else if (tdist < 5.5) { moveX = -(tdx / tdist) * m.spec.speed * 0.7; moveZ = -(tdz / tdist) * m.spec.speed * 0.7; }
+          else { moveX = -(tdz / tdist) * m.spec.speed * 0.45; moveZ = (tdx / tdist) * m.spec.speed * 0.45; }
           m.attackCd -= dt;
-          if (m.attackCd <= 0 && dist < 18) { m.attackCd = m.spec.cd; this._shootArrow(m, playerPos); }
-        } else {
-          moveX = (dx / dist) * m.spec.speed;
-          moveZ = (dz / dist) * m.spec.speed;
-          m.attackCd -= dt;
-          if (m.type === 'spider' && dist < 4.0 && dist > 1.8 && m.onGround) {
-            m.vel.y = 6.2; m.vel.x = (dx / dist) * 6.0; m.vel.z = (dz / dist) * 6.0; m.onGround = false;
-          }
-          if (dist < m.spec.range && m.attackCd <= 0) {
+          if (m.attackCd <= 0 && tdist < 18) {
             m.attackCd = m.spec.cd;
-            if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, m.type);
+            this._shootArrow(m, tgtGolem ? hostileMobTarget.pos : playerPos, tgtGolem ? hostileMobTarget : null);
+          }
+        } else {
+          const swimSpd = (m.spec.swimmer && inWat) ? m.spec.speed * 1.45 : m.spec.speed;
+          moveX = (tdx / tdist) * swimSpd;
+          moveZ = (tdz / tdist) * swimSpd;
+          m.attackCd -= dt;
+          if (m.type === 'spider' && tdist < 4.0 && tdist > 1.8 && m.onGround) {
+            m.vel.y = 6.2; m.vel.x = (tdx / tdist) * 6.0; m.vel.z = (tdz / tdist) * 6.0; m.onGround = false;
+          }
+          if (tdist < m.spec.range && m.attackCd <= 0) {
+            m.attackCd = m.spec.cd;
+            if (tgtGolem) this.hitMob(hostileMobTarget, m.spec.dmg, { x: tdx, z: tdz }, hooks);
+            else if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, m.type);
           }
         }
       } else if (m.aiState === 'flee' && m.fleeTimer > 0) {
@@ -905,7 +1150,13 @@ export class MobManager {
         m.vel.x += (moveX * watMul - m.vel.x) * Math.min(1, dt * 8);
         m.vel.z += (moveZ * watMul - m.vel.z) * Math.min(1, dt * 8);
       }
-      if (inWat) {
+      if (m.spec.flyer) {
+        // Arı uçuş AI: yerden 1-2.5 blok yüksekte yumuşak süzülür
+        const groundY = Math.floor(m.pos.y);
+        const under = getBlock(Math.floor(m.pos.x), groundY - 2, Math.floor(m.pos.z));
+        const hover = under ? 1.8 : -0.6;
+        m.vel.y = hover + Math.sin(performance.now() * 0.006 + m.walkPhase) * 0.9;
+      } else if (inWat) {
         // MC 1.21.1: su yüzeyinde yüzme kaldırma kuvveti
         const aboveWat = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.75), Math.floor(m.pos.z));
         const submerged = aboveWat === 16 || (aboveWat >= 88 && aboveWat <= 94);
@@ -980,9 +1231,15 @@ export class MobManager {
         for (const limb of m.model.limbs) limb.rotation.x *= Math.max(0, 1 - dt * 10);
       }
       if (m.model.wings) {
-        const flap = !m.onGround ? Math.sin(performance.now() * 0.03) * 0.8 + 0.5 : 0;
+        const flap = (m.spec.flyer || !m.onGround) ? Math.sin(performance.now() * (m.spec.flyer ? 0.055 : 0.03)) * 0.8 + 0.4 : 0;
         m.model.wings[0].rotation.z = flap;
         m.model.wings[1].rotation.z = -flap;
+      }
+      if (m.golemSwingT > 0 && m.model.arms) {
+        m.golemSwingT = Math.max(0, m.golemSwingT - dt);
+        const sw = Math.sin((m.golemSwingT / 0.35) * Math.PI) * -2.1;
+        m.model.arms[0].rotation.x = sw;
+        m.model.arms[1].rotation.x = sw;
       }
     }
 
@@ -995,7 +1252,38 @@ export class MobManager {
       a.mesh.position.copy(a.pos);
       a.mesh.lookAt(a.pos.clone().add(a.vel));
 
-      if (gamemode === 'survival' && !playerDead) {
+      // Kar Golemi kartopları düşman moblara, İskelet okları golem veya oyuncuya çarpar
+      let hitSomething = false;
+      if (a.fromGolem) {
+        for (const tm of this.mobs) {
+          if (tm.dead || !tm.spec.hostile) continue;
+          const dx = a.pos.x - tm.pos.x, dz = a.pos.z - tm.pos.z;
+          const r = tm.spec.radius + 0.25;
+          if (dx * dx + dz * dz < r * r && a.pos.y >= tm.pos.y && a.pos.y <= tm.pos.y + tm.spec.height) {
+            this.hitMob(tm, a.dmg || 2, { x: a.vel.x, z: a.vel.z }, hooks);
+            hitSomething = true;
+            break;
+          }
+        }
+      } else {
+        for (const tm of this.mobs) {
+          if (tm.dead || !tm.spec.golem) continue;
+          const dx = a.pos.x - tm.pos.x, dz = a.pos.z - tm.pos.z;
+          const r = tm.spec.radius + 0.25;
+          if (dx * dx + dz * dz < r * r && a.pos.y >= tm.pos.y && a.pos.y <= tm.pos.y + tm.spec.height) {
+            this.hitMob(tm, a.dmg || 3, { x: a.vel.x, z: a.vel.z }, hooks);
+            hitSomething = true;
+            break;
+          }
+        }
+      }
+      if (hitSomething) {
+        this.scene.remove(a.mesh);
+        this.arrows.splice(i, 1);
+        continue;
+      }
+
+      if (!a.fromGolem && gamemode === 'survival' && !playerDead) {
         const dx = a.pos.x - playerPos.x, dz = a.pos.z - playerPos.z;
         if (dx * dx + dz * dz < 0.45 * 0.45 && a.pos.y >= playerPos.y && a.pos.y <= playerPos.y + 1.8) {
           if (damagePlayer) damagePlayer(3 * hardMul, 'skeleton');

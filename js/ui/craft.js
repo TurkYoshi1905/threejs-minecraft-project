@@ -59,6 +59,19 @@ export const RECIPES = [
   { out: { id: 25, count: 3 }, p: [[69, 69], [69, 69], [69, 69]] }, // 6 ladin tahtası -> 3 kapı (MC)
   // ============ DUVAR MERDİVENİ (Ladder, MC 1.21.1): 7 Çubuk H-deseni -> 3 Merdiven ============
   { out: { id: 197, count: 3 }, p: [[100, 0, 100], [100, 100, 100], [100, 0, 100]] },
+  // ============ ÇİTLER (4 Tahta + 2 Çubuk -> 3 Çit) & ÇİT KAPILARI (4 Çubuk + 2 Tahta -> 1 Kapı) ============
+  ...[[7, 143, 147], [66, 144, 148], [69, 145, 149], [179, 146, 169]].flatMap(([pl, fId, gId]) => [
+    { out: { id: fId, count: 3 }, p: [[pl, 100, pl], [pl, 100, pl]] },
+    { out: { id: gId, count: 1 }, p: [[100, pl, 100], [100, pl, 100]] },
+  ]),
+  // ============ 16 RENK HALI (2 Aynı Renk Yün -> 3 Halı) ============
+  ...[241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 219].map((cId, i) => ({
+    out: { id: cId, count: 3 }, p: [[28 + i, 28 + i]],
+  })),
+  // ============ BALKABAĞI FENERİ & FENER & DEMİR PARMAKLIK ============
+  { out: { id: 214, count: 1 }, p: [[199], [21]] },
+  { out: { id: 215, count: 1 }, p: [[102], [21]] },
+  { out: { id: 108, count: 16 }, p: [[102, 102, 102], [102, 102, 102]] },
   // ============ KOVA (MC 1.21.1) ============
   { out: { id: 139, count: 1 }, p: [[102, 0, 102], [0, 102, 0]] },  // demir külçesi V -> kova
   // Kova için 3 ayrı iron ingot da V üstünde M V V — opsiyonel 2. tarif:
