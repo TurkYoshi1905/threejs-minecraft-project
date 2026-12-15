@@ -2,8 +2,9 @@ import { openDB, dbWorlds, dbChunks, dbPlayers, dbMeta } from '../core/idb.js';
 import { DEFAULT_SEED } from '../core/config.js';
 import { t, applyI18n, getLang, setLang, getPlayerName, setPlayerName } from '../core/i18n.js';
 import { KEYBIND_META, getBind, setBind, resetBinds, formatKeyCode } from '../core/keybinds.js';
-import { getSkinState, setSkinPreset, setCustomSkinDataUrl } from '../core/skins.js';
+import { getSkinState, setSkinPreset, setCustomSkinDataUrl, getCapeState } from '../core/skins.js';
 import { SkinViewer3D } from './skinViewer.js';
+import { openSkinStoreModal } from './skinStore.js';
 import { hasSupabaseConfig } from '../net/supabaseConfig.js';
 import { listServers } from '../net/multiplayer.js';
 
@@ -508,6 +509,19 @@ function renderSettings() {
     uploadRow.appendChild(uploadBtn);
     skinControls.appendChild(uploadRow);
     skinControls.appendChild(fileInput);
+
+    // Skin & Pelerin Mağazası Butonu (v24.0)
+    const storeRow = document.createElement('div');
+    storeRow.className = 'skin-preset-row';
+    storeRow.style.marginTop = '8px';
+    const storeBtn = document.createElement('button');
+    storeBtn.type = 'button';
+    storeBtn.className = 'mc-btn green';
+    const curCape = getCapeState().id;
+    storeBtn.textContent = curCape ? '✨ Skin & Pelerin Mağazası (Pelerin Aktif)' : '✨ Skin & Pelerin Mağazası';
+    storeBtn.onclick = () => openSkinStoreModal(() => renderSettings());
+    storeRow.appendChild(storeBtn);
+    skinControls.appendChild(storeRow);
 
     const skinTip = document.createElement('div');
     skinTip.className = 'skin-tip';

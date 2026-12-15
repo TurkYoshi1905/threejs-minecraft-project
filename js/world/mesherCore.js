@@ -801,6 +801,9 @@ export function buildChunkGeometry(
           continue;
         }
 
+        // Tabela (Sign): 3D prizma + canlı 4 satır yazı SignManager tarafından çizilir
+        if (b.sign) continue;
+
         // Sıvılar (Su/Lav): MC 1.21.1 seviyeli ve eğimli akış geometrisi
         if (b.sivi) {
           const wx = baseWX + lx;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, faceTextureName } from './blocks.js';
 import { ITEMS } from './items.js';
 import { getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
-import { createExtrudedItemMesh, createLanternMesh } from '../core/itemMeshCache.js';
+import { createExtrudedItemMesh, createLanternMesh, createTorchMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
 // Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
@@ -208,6 +208,21 @@ function buildHeldBlockMesh(id, atlas) {
   // Fener (Lantern): temiz, kapalı 3D prizma fener modeli (kırık/boş küp değil!)
   if (b.lantern) {
     return createLanternMesh(1.0);
+  }
+
+  // Meşale (Torch): gerçekçi 3D piksel kalınlıklı meşale modeli (alev + kömür uç + ahşap sap)
+  if (id === 21) {
+    const torch = createTorchMesh(1.05);
+    torch.rotation.set(0.18, 0.25, -0.15);
+    torch.position.set(0.02, -0.02, 0);
+    return torch;
+  }
+
+  // Tabela (Sign): elde 3D piksel kalınlıklı tabela eşyası
+  if (b.sign) {
+    const m = createExtrudedItemMesh(`textures/${b.icon || 'oak_sign'}.png`, 0.56);
+    m.rotation.set(0.06, -0.45, 0.08);
+    return m;
   }
 
   // Yarım Basamak (Slab): elde gerçek yarım yükseklikli 3D basamak

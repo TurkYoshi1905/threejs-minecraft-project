@@ -152,17 +152,25 @@ export class TNTSim {
     for (const [x, y, z, id] of destroyed) {
       if (id === 64) chained.push([x, y, z]);
     }
-    for (const [x, y, z, id] of destroyed) {
-      try { env.setBlock(x, y, z, 0); } catch {}
-    }
-    // Düşümler (survival): rastgele kırılmış bloklar eşya olur
-    for (const [x, y, z, id] of destroyed) {
-      if (id === 64) continue;
-      if (Math.random() < 0.55 && typeof env.dropLoot === 'function') {
-        try { env.dropLoot(id, x, y, z); } catch {}
+    // SIFIR DONMA OPTİMİZASYONU: Tüm blokları tek toplu işlemle (batch) sil ve etkilenen chunk'ları YALNIZCA 1 KEZ re-mesh et!
+    if (typeof env.setBlocksBatch === 'function') {
+      try { env.setBlocksBatch(destroyed.map(([x, y, z]) => [x, y, z, 0])); } catch {}
+    } else {
+      for (const [x, y, z] of destroyed) {
+        try { env.setBlock(x, y, z, 0); } catch {}
       }
-      if (id === 21 && typeof env.dropLoot === 'function' && Math.random() < 1) {
-        try { env.dropLoot(21, x, y, z); } catch {}
+    }
+    // Düşümler (survival): performans için patlama başına en fazla 24 drop entity'si üret
+    if (typeof env.dropLoot === 'function') {
+      const MAX_DROPS = 24;
+      let dropped = 0;
+      const step = Math.max(1, Math.floor(destroyed.length / MAX_DROPS));
+      for (let i = 0; i < destroyed.length && dropped < MAX_DROPS; i += step) {
+        const [x, y, z, id] = destroyed[i];
+        if (id === 64) continue;
+        if (Math.random() < 0.55 || id === 21) {
+          try { env.dropLoot(id, x, y, z); dropped++; } catch {}
+        }
       }
     }
     // Zincir: komşu TNT'ler kısa rastgele fitille ateşlenir (MC)
@@ -172,29 +180,38 @@ export class TNTSim {
         try { env.onIgniteChain(x, y, z, fuse); } catch {}
       }
     }
-    // Oyuncu: hasar + itme
+    const ex = cx + 0.5, ey = cy + 0.5, ez = cz + 0.5;
+    const dmgRadius = R * 2.0; // MC 1.21.1: patlama hasar yarıçapı = 2 * güç (TNT = 8 blok)
+    // Oyuncu: MC 1.21.1 mesafe tabanlı patlama hasarı + knockback
     if (typeof env.damagePlayer === 'function') {
       try {
         const px = env.player?.pos?.x ?? 0, py = env.player?.pos?.y ?? 0, pz = env.player?.pos?.z ?? 0;
-        const dx = px - (cx + 0.5), dy = (py + 1) - (cy + 0.5), dz = pz - (cz + 0.5);
-        const dist = Math.max(0.5, Math.sqrt(dx * dx + dy * dy + dz * dz));
-        if (dist < R + 1.2) {
-          const impact = Math.max(0, 1 - dist / (R + 1.2));
-          const dmg = Math.round(impact * 15);
+        const dx = px - ex, dy = (py + 1) - ey, dz = pz - ez;
+        const dist = Math.max(0.4, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        if (dist < dmgRadius) {
+          const impact = Math.max(0, 1 - dist / dmgRadius);
+          const dmg = Math.round(((impact * impact + impact) * 0.5) * 7 * dmgRadius + 1);
           if (dmg > 0) env.damagePlayer(dmg, 'TNT patlaması');
-          // itme (knockback): dışarı doğru + yukarı
           const inv = 1 / dist;
           if (env.player?.vel) {
-            env.player.vel.x += dx * inv * impact * 11;
-            env.player.vel.z += dz * inv * impact * 11;
-            env.player.vel.y += impact * 6;
+            env.player.vel.x += dx * inv * impact * 12;
+            env.player.vel.z += dz * inv * impact * 12;
+            env.player.vel.y += Math.max(2.5, impact * 7.5);
           }
         }
       } catch {}
     }
-    // Efekt: merkezde büyük patlama + ışık flaşı
+    // Tüm Düşman Moblar ve Pasif Hayvanlar: patlama hasarı + savrulma
+    if (typeof env.damageEntitiesInRadius === 'function') {
+      try { env.damageEntitiesInRadius(ex, ey, ez, dmgRadius, 'tnt'); } catch {}
+    }
+    // Multiplayer Senkronizasyonu (Host -> tüm istemcilere patlama + blok yıkımı)
+    if (typeof env.onExplosion === 'function') {
+      try { env.onExplosion({ cx, cy, cz, r: R, blocks: destroyed.map(([x, y, z]) => [x, y, z]) }); } catch {}
+    }
+    // Efekt: merkezde patlama + ışık flaşı (partikül havuzu sınırlı)
     if (typeof env.explosionEffect === 'function') {
-      try { env.explosionEffect(cx + 0.5, cy + 0.5, cz + 0.5); } catch {}
+      try { env.explosionEffect(ex, ey, ez); } catch {}
     }
   }
 }

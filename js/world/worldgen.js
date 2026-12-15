@@ -245,32 +245,51 @@ export function generateChunk(cx, cz, seedStr, seedNum) {
     }
   }
 
-  // Yüzey lav gölleri (MC badlands tarzı): çukur + YÜKSELTİLMİŞ obsidyen çember.
-  // Zemin çukuru heightAt -> lavaPoolDepth ile oyulur; burada lav tabanı + çember duvarı yapılır.
+  // Doğal Yüzey Lav Havuzları (MC 1.21.1):
+  // - Obsidyen yerine doğal Taş (3) kenarlık (obsidyen sadece su+lav temasında oluşur)
+  // - Asla su altında, deniz/göl yakınında veya dik yamaçlarda havada asılı oluşmaz!
   {
     const poolDepthAt = (wx, wz) => lavaPoolDepth(wx, wz, seedStr);
-    // 1) Havuz tabanı: lav kaynağı
+    const isFlatDryPool = (wx, wz, h) => {
+      if (h <= SEA_LEVEL + 4 || h > 98) return false;
+      for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
+        const nh = heightAt(wx + dx, wz + dz, seedStr);
+        if (nh <= SEA_LEVEL + 2) return false;
+        if (Math.abs(nh - h) > 2) return false;
+      }
+      return true;
+    };
+    const validLava = new Uint8Array(256);
+    // 1) Havuz tabanı: yalnızca düz, kuru çukurlarda lav kaynağı (87) + altı taş (3)
     for (let lx = 0; lx < 16; lx++) {
       for (let lz = 0; lz < 16; lz++) {
         const wx = cx * 16 + lx, wz = cz * 16 + lz;
         if (poolDepthAt(wx, wz) <= 0) continue;
         const h = heightAt(wx, wz, seedStr);
+        if (!isFlatDryPool(wx, wz, h)) continue;
+        validLava[lz * 16 + lx] = 1;
         set(lx, h, lz, 87);
+        set(lx, h - 1, lz, 3);
       }
     }
-    // 2) Çember: havuzun kenarındaki sütunlarda obsidyen duvar (lav dışarı taşmasın)
+    // 2) Kenar çemberi: doğal Taş (3) sınır (lav dışarı taşmasın, obsidyen halkası yok)
     for (let lx = 0; lx < 16; lx++) {
       for (let lz = 0; lz < 16; lz++) {
+        if (validLava[lz * 16 + lx]) continue;
         const wx = cx * 16 + lx, wz = cz * 16 + lz;
-        if (poolDepthAt(wx, wz) > 0) continue; // havuz içi
         let poolFloor = null;
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          if (poolDepthAt(wx + dx, wz + dz) > 0) { poolFloor = heightAt(wx + dx, wz + dz, seedStr); break; }
+          const nlx = lx + dx, nlz = lz + dz;
+          const isPool = (nlx >= 0 && nlx < 16 && nlz >= 0 && nlz < 16)
+            ? validLava[nlz * 16 + nlx] === 1
+            : (poolDepthAt(wx + dx, wz + dz) > 0 && isFlatDryPool(wx + dx, wz + dz, heightAt(wx + dx, wz + dz, seedStr)));
+          if (isPool) { poolFloor = heightAt(wx + dx, wz + dz, seedStr); break; }
         }
         if (poolFloor === null) continue;
         const nh = heightAt(wx, wz, seedStr);
-        const wallTop = Math.max(nh, poolFloor + 1); // lav seviyesinden en az 1 yüksek
-        for (let y = nh; y <= wallTop; y++) set(lx, y, lz, 98);
+        if (nh <= SEA_LEVEL + 2) continue;
+        const wallTop = Math.max(nh, poolFloor);
+        for (let y = Math.min(nh, poolFloor); y <= wallTop; y++) set(lx, y, lz, 3);
       }
     }
   }

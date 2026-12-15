@@ -2783,3 +2783,396 @@ body.at-border::after {
 .mc-tip-line.tip-food { color: #ffdd66; }
 .mc-tip-line.tip-dur { color: #aaaaaa; }
 .mc-tip-line.tip-sub { color: #b8b8c8; }
+
+
+/* =====================================================================
+   v24.0: SKIN & PELERİN MAĞAZASI (MC 1.21.1 ESTETİĞİ)
+   ===================================================================== */
+.skin-store-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(8, 10, 14, 0.84);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2vh, 24px);
+}
+.skin-store-dialog {
+  width: min(980px, 95vw);
+  height: min(680px, 92vh);
+  background: #1b1d22;
+  border: 3px solid #0e0f12;
+  box-shadow: inset 2px 2px 0 #3a3f4a, inset -2px -2px 0 #101216, 0 24px 64px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f0f2f6;
+}
+.ss-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #252830;
+  border-bottom: 2px solid #101216;
+  flex-shrink: 0;
+}
+.ss-title-wrap { display: flex; align-items: center; gap: 10px; }
+.ss-title-badge {
+  background: #3d7a37;
+  border: 2px solid #1f4d1a;
+  color: #eaffea;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  padding: 3px 6px;
+}
+.ss-title {
+  margin: 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: clamp(12px, 1.3vw, 15px);
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #111;
+}
+.ss-tabs { display: flex; gap: 6px; }
+.ss-tab {
+  background: #313540;
+  color: #c8d0de;
+  border: 2px solid #14161b;
+  box-shadow: inset 1px 1px 0 #505666, inset -1px -1px 0 #1f222a;
+  padding: 7px 14px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  cursor: pointer;
+}
+.ss-tab:hover { background: #3f4554; color: #fff; }
+.ss-tab.active {
+  background: #3d7a37;
+  color: #fff;
+  box-shadow: inset 2px 2px 0 #62b05a, inset -2px -2px 0 #264f22;
+}
+.ss-close-btn {
+  width: 34px; height: 34px;
+  background: #3a3d46;
+  color: #fff;
+  border: 2px solid #121317;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: bold;
+}
+.ss-close-btn:hover { background: #9b3535; }
+.ss-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  background: #17191e;
+  border-bottom: 2px solid #101216;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.ss-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-cat-pill {
+  background: #272a33;
+  color: #bfc7d6;
+  border: 1px solid #3c414f;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-cat-pill:hover { background: #343947; color: #fff; }
+.ss-cat-pill.active {
+  background: #476c3f;
+  border-color: #77c268;
+  color: #fff;
+}
+.ss-search {
+  width: clamp(180px, 24vw, 260px);
+  padding: 6px 10px;
+  background: #0f1115;
+  color: #fff;
+  border: 2px solid #3c414f;
+  font-size: 12px;
+  font-family: inherit;
+}
+.ss-search:focus { outline: none; border-color: #62b05a; }
+.ss-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ss-grid-wrap {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px;
+  background: #13151a;
+}
+.ss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+.ss-card {
+  background: #20232b;
+  border: 2px solid #333845;
+  padding: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.1s, background 0.1s;
+}
+.ss-card:hover { background: #292d38; border-color: #6f778c; }
+.ss-card.selected {
+  background: #243326;
+  border-color: #69c95f;
+  box-shadow: inset 0 0 0 1px #69c95f;
+}
+.ss-card-thumb {
+  position: relative;
+  height: 86px;
+  background: #14161c;
+  border: 1px solid #2e323d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.ss-card-thumb img {
+  width: 60px; height: 60px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+.ss-card-thumb img.ss-thumb-local-face {
+  width: 64px; height: 64px;
+  object-fit: cover;
+  object-position: 12.5% 12.5%;
+}
+.ss-card-thumb img.ss-thumb-cape {
+  width: 44px; height: 70px;
+  object-fit: cover;
+  object-position: 2% 4%;
+  border: 1px solid rgba(255,255,255,0.2);
+}
+.ss-fav-btn {
+  position: absolute;
+  top: 4px; right: 4px;
+  width: 24px; height: 24px;
+  background: rgba(15, 17, 22, 0.8);
+  border: 1px solid #444a59;
+  color: #9ba3b4;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+}
+.ss-fav-btn.active { color: #ffd43b; border-color: #c29b1b; }
+.ss-card-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f0f3f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ss-card-cat { font-size: 10px; color: #959fb2; }
+.ss-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px 16px;
+  color: #959fb2;
+  font-size: 13px;
+}
+.ss-preview-col {
+  width: clamp(245px, 28%, 290px);
+  flex-shrink: 0;
+  background: #1c1f26;
+  border-left: 2px solid #101216;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  overflow-y: auto;
+}
+.ss-preview-stage {
+  width: 230px;
+  height: 270px;
+  background: radial-gradient(circle at 50% 45%, #2a303d 0%, #14171e 100%);
+  border: 2px solid #353a47;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ss-preview-controls { display: flex; gap: 6px; width: 100%; }
+.ss-mini-btn {
+  flex: 1;
+  background: #2b2f3a;
+  color: #d0d7e3;
+  border: 1px solid #454b5c;
+  padding: 6px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ss-mini-btn.active { background: #365239; border-color: #62b05a; color: #fff; }
+.ss-selected-info { text-align: center; width: 100%; }
+.ss-selected-name { font-size: 14px; font-weight: 700; color: #fff; }
+.ss-selected-meta { font-size: 11px; color: #9aa3b4; margin-top: 2px; }
+.ss-apply-stack { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.ss-apply-btn, .ss-remove-cape-btn { width: 100%; padding: 9px 10px !important; font-size: 11px !important; }
+.ss-remove-cape-btn.hidden { display: none !important; }
+.ss-status {
+  min-height: 18px;
+  font-size: 11px;
+  color: #8ee88a;
+  text-align: center;
+}
+
+/* =====================================================================
+   v24.0: 4 SATIRLI TABELA (SIGN) DÜZENLEME MODALI
+   ===================================================================== */
+#signEditModal {
+  position: fixed;
+  inset: 0;
+  z-index: 960;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#signEditModal.hidden { display: none !important; }
+.sign-edit-box {
+  width: min(420px, 92vw);
+  background: #22252b;
+  border: 3px solid #0e0f12;
+  box-shadow: inset 2px 2px 0 #424754, inset -2px -2px 0 #121418, 0 18px 48px rgba(0, 0, 0, 0.8);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.sign-edit-title {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 13px;
+  color: #f4f6fa;
+  text-shadow: 2px 2px 0 #111;
+}
+.sign-board-bg {
+  width: 100%;
+  padding: 14px 16px;
+  background: #b8945f;
+  background-image: repeating-linear-gradient(180deg, rgba(0,0,0,0.06) 0px, rgba(0,0,0,0.06) 14px, transparent 14px, transparent 28px);
+  border: 4px solid #6e522d;
+  box-shadow: inset 0 0 0 2px #cfa970;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sign-line-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(70, 48, 22, 0.35);
+  color: #16120c;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 12px;
+  text-align: center;
+  padding: 6px 8px;
+}
+.sign-line-input:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.32);
+  border-color: #2b1d0b;
+}
+.sign-edit-actions { display: flex; gap: 10px; width: 100%; }
+.sign-edit-actions .mc-btn { flex: 1; padding: 9px; }
+
+/* TAB Listesi Rol Rozetleri (OP / MOD) */
+.tab-pl-role {
+  font-size: 9px;
+  padding: 1px 5px;
+  font-family: 'Press Start 2P', monospace;
+  border: 1px solid transparent;
+}
+.tab-pl-role.op { color: #ffd452; background: rgba(140, 96, 12, 0.55); border-color: #c89624; }
+.tab-pl-role.mod { color: #78d8ff; background: rgba(22, 84, 122, 0.55); border-color: #3a9ad0; }
+
+/* =====================================================================
+   v24.0: TÜM PC MONİTÖRLERİ İÇİN RESPONSIVE ÖLÇEKLEME
+   (1280x720, 1366x768, 1440x900, 1600x900, 1920x1080)
+   ===================================================================== */
+:root {
+  --ui-slot: clamp(36px, min(3.9vw, 5.4vh), 48px);
+}
+
+#invPanel .inv-box,
+#craftPanel .inv-box,
+#furnPanel .inv-box,
+#chestPanel .inv-box {
+  max-height: 94vh;
+  max-width: 96vw;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+@media (max-height: 820px), (max-width: 1400px) {
+  .inv-box {
+    padding: 10px 12px !important;
+  }
+  .inv-box .inv-sub {
+    margin: 5px 0 3px !important;
+    font-size: 11px !important;
+  }
+  .inv-slot, .slot {
+    width: var(--ui-slot) !important;
+    height: var(--ui-slot) !important;
+  }
+  .armor-slot {
+    width: var(--ui-slot) !important;
+    height: var(--ui-slot) !important;
+  }
+  #invCreativeGrid {
+    grid-template-columns: repeat(9, var(--ui-slot)) !important;
+    grid-auto-rows: var(--ui-slot) !important;
+    max-height: clamp(160px, 28vh, 260px) !important;
+  }
+  #invMain, #invHot, #craftMain, #craftHot, #furnMain, #furnHot, #chestMain, #chestHot, #chestGrid {
+    grid-template-columns: repeat(9, var(--ui-slot)) !important;
+  }
+  .recipe-book-panel {
+    max-height: 86vh !important;
+  }
+  .rb-grid {
+    max-height: clamp(170px, 34vh, 280px) !important;
+  }
+  #settingsModal .settings-shell,
+  .settings-modal-box {
+    max-height: 92vh !important;
+    max-width: 95vw !important;
+  }
+}
+
+@media (max-height: 740px) {
+  :root {
+    --ui-slot: clamp(32px, 4.6vh, 40px);
+    --hotbar-w: clamp(430px, 52vw, 540px);
+  }
+  #hotbar {
+    transform: translateX(-50%) scale(0.92);
+    transform-origin: bottom center;
+  }
+  #xpContainer { bottom: 76px !important; }
+  #hungerBar { bottom: 88px !important; }
+  #selected-name { bottom: 108px !important; font-size: 17px !important; }
+  .skin-store-dialog { height: 94vh; }
+  .ss-preview-stage { width: 195px; height: 220px; }
+}

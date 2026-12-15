@@ -31,7 +31,8 @@ import { XPManager } from './world/xp.js';
 import { initCustomTooltip } from './ui/tooltip.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
-import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture, updatePlayerRig } from './core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig } from './core/skins.js';
+import { SignManager } from './world/signs.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
 const BUILD = 'v20';
@@ -242,6 +243,8 @@ const stairMap = new Map(); // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
 const bedMap = new Map();   // "x,y,z" -> face (0:+z 1:-z 2:+x 3:-x)
 const ladderMap = new Map(); // "x,y,z" -> face (0:+z wall, 1:-z wall, 2:+x wall, 3:-x wall)
 const gateMap = new Map();   // "x,y,z" -> { face, open }
+const playerInsideGates = new Set(); // Kendi üstüne kapatılan çit kapılarından fırlatılmayı önler (inside-overlap istisnası)
+let signMgr = null;
 const dirBlockMap = new Map(); // "x,y,z" -> face (oyulmuş bal kabağı / balkabağı feneri)
 let IS_HARDCORE = false;
 let IS_SPECTATOR = false;
@@ -433,9 +436,12 @@ function blockTopHeight(bx, by, bz, wx, wz) {
     return 1.5;
   }
   if (b.gate) {
-    const st = gateMap.get(tkey(bx, by, bz));
+    const gk = tkey(bx, by, bz);
+    if (playerInsideGates.has(gk)) return 0;
+    const st = gateMap.get(gk);
     return (st && st.open) ? 0 : 1.5;
   }
+  if (b.sign) return 0;
   if (b.slab) return 0.5;
   if (b.bed) return 9 / 16;
   if (b.stair) {
@@ -461,7 +467,7 @@ function solidAt(x, y, z) {
   const id = getBlock(bx, by, bz);
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
-  if (id === 21 || id === 86 || id === 197) return false; // meşale, ateş, merdiven katı değil
+  if (id === 21 || id === 86 || id === 197 || BLOCKS[id]?.sign) return false; // meşale, ateş, merdiven, tabela katı değil
   if (id === 25 || id === 26) { // MC 1.21.1 kapı: kapalı ve açık konumda tam 3/16 dikey kanat çarpışma kutusu!
     const doorBaseY = id === 25 ? by : by - 1;
     try {
@@ -507,7 +513,8 @@ function currentPlayerHeight() {
 function collides(px, py, pz, customH = null) {
   const h = customH ?? currentPlayerHeight();
   const samples = h <= 0.7 ? [0.005, h * 0.5, h - 0.05] : [0.005, 0.45, 0.95, 1.40, h - 0.05];
-  for (const dx of [-PW, PW]) for (const dz of [-PW, PW]) for (const dy of samples) {
+  // 3x3 ayak izi (köşeler + orta kenar + merkez): Merdiven L-şekilli AABB ve açık kapı ince kanadı asla aradan kaçmaz!
+  for (const dx of [-PW, 0, PW]) for (const dz of [-PW, 0, PW]) for (const dy of samples) {
     if (solidAt(px + dx, py + dy, pz + dz)) return true;
   }
   return false;
@@ -819,8 +826,8 @@ function movePlayer(dt, allowInput = true) {
   if (player.vel.y <= 0) {
     // Aşağı düşüş veya zeminde durma: altındaki 1.5 blokluk çitler dahil (by1 = floor(ny)-1) gerçek üst yüzeyi bul!
     let maxFloor = -Infinity;
-    for (const cdx of [-PW, PW]) {
-      for (const cdz of [-PW, PW]) {
+    for (const cdx of [-PW, 0, PW]) {
+      for (const cdz of [-PW, 0, PW]) {
         const bx = Math.floor(player.pos.x + cdx);
         const bz = Math.floor(player.pos.z + cdz);
         const by1 = Math.floor(ny) - 1;
@@ -875,6 +882,15 @@ function movePlayer(dt, allowInput = true) {
     }
   }
 
+  if (playerInsideGates.size) {
+    for (const gk of [...playerInsideGates]) {
+      const [gx, gy, gz] = gk.split(',').map(Number);
+      const overlap = (player.pos.x + PW > gx && player.pos.x - PW < gx + 1) &&
+        (player.pos.z + PW > gz && player.pos.z - PW < gz + 1) &&
+        (player.pos.y + currentPlayerHeight() > gy && player.pos.y < gy + 1.5);
+      if (!overlap) playerInsideGates.delete(gk);
+    }
+  }
   if (player.pos.y < MIN_Y - 20) { // void
     if (GAMEMODE === 'survival' && !player.dead) { kill(t('msg.edgeOfWorld')); }
     else { player.pos.copy(spawnPos()); player.vel.set(0, 0, 0); }
@@ -1487,6 +1503,7 @@ async function saveAll() {
       dirBlocks: (() => { try { const o = {}; for (const [k, f] of dirBlockMap) o[k] = f; return o; } catch { return null; } })(),
       stairs: (() => { try { const o = {}; for (const [k, f] of stairMap) o[k] = f; return o; } catch { return null; } })(),
       beds: (() => { try { const o = {}; for (const [k, f] of bedMap) o[k] = f; return o; } catch { return null; } })(),
+      signs: signMgr ? signMgr.serialize() : null,
       persistentLeaves: (() => { try { return [...persistentLeaves].slice(0, 4000); } catch { return []; } })(),
       chests: chestMgr ? chestMgr.serialize() : null,
       tnt: (() => { try { return tntSim.serialize(); } catch { return null; } })(),
@@ -1614,6 +1631,15 @@ function tntHooks() {
     scene, player,
     getBlock: simGet,
     setBlock: (x, y, z, id) => chunkManager.setBlock(x, y, z, id),
+    setBlocksBatch: (edits) => {
+      if (!chunkManager) return;
+      chunkManager.setBlocksBatch(edits);
+      if (mpMgr?.active && mpMgr.isHost) {
+        for (const [x, y, z, id] of edits) {
+          if (mpSessionEdits.size < 12000) mpSessionEdits.set(tkey(x, y, z), id);
+        }
+      }
+    },
     isLoaded: (x, y, z) => {
       try { return chunkManager.chunks.has(Math.floor(x / 16) + ',' + Math.floor(z / 16)); }
       catch { return true; }
@@ -1621,6 +1647,16 @@ function tntHooks() {
     spawnDrop: (id, x, y, z) => effects?.spawnDrop(id, x, y, z),
     dropLoot: (id, x, y, z) => dropBlockLoot(id, x, y, z),
     damagePlayer: (n, reason) => damage(n, reason),
+    damageEntitiesInRadius: (ex, ey, ez, radius) => {
+      if (!mobMgr) return;
+      mobMgr.damageInRadius(ex, ey, ez, radius, {
+        spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
+        onMobKill: (m) => { const xp = xpForMobKill(m); if (xp > 0) spawnXpAt(m.pos.x, m.pos.y + 0.5, m.pos.z, xp); },
+      });
+    },
+    onExplosion: (payload) => {
+      if (mpMgr?.active && mpMgr.isHost) mpMgr.sendExplosion(payload);
+    },
     tileMaterial: fallTileMaterial,
     faceMaterial: fallFaceMaterial,
     onIgniteChain: (x, y, z, fuse) => { try { tntSim.spawn(x, y, z, scene, fallTileMaterial, fallFaceMaterial, fuse); } catch {} },
@@ -2144,9 +2180,16 @@ function renderTabPlayerList() {
       const cls = bars >= 4 ? '' : (bars >= 2 ? ' med' : ' bad');
       const barHtml = [4, 6, 8, 10, 12].map((h, i) => `<i style="height:${h}px" class="${i < bars ? 'on' : ''}"></i>`).join('');
       const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const roleBadge = p.isHost
+        ? '<span class="tab-pl-host">HOST</span>'
+        : p.role === 'op' ? '<span class="tab-pl-role op">OP</span>'
+        : p.role === 'mod' ? '<span class="tab-pl-role mod">MOD</span>' : '';
+      const pingText = p.isHost
+        ? (p.avgClientPing > 0 ? `0 ms (ort. ${p.avgClientPing} ms)` : '0 ms')
+        : `${ms} ms`;
       return `<div class="tab-pl-row">` +
-        `<span class="tab-pl-name">${esc(p.name)}${p.isHost ? '<span class="tab-pl-host">HOST</span>' : ''}</span>` +
-        `<span class="tab-pl-ping-wrap"><span>${ms} ms</span><span class="tab-ping-bars${cls}">${barHtml}</span></span>` +
+        `<span class="tab-pl-name">${esc(p.name)}${roleBadge}</span>` +
+        `<span class="tab-pl-ping-wrap"><span>${pingText}</span><span class="tab-ping-bars${cls}">${barHtml}</span></span>` +
       `</div>`;
     }).join('');
   }
@@ -2169,6 +2212,7 @@ function ensureLocalPlayerModel() {
       try { localPlayerModel.dispose(); } catch {}
     }
     localPlayerModel = buildPlayerModel(url, wantSlim);
+    localPlayerModel.setCape(getActiveCapeUrl());
     localPlayerSlim = wantSlim;
     localHeldKey = '';
     localPlayerModel.root.visible = false;
@@ -2176,6 +2220,9 @@ function ensureLocalPlayerModel() {
   }
   return localPlayerModel;
 }
+window.addEventListener('mc-cape-change', (ev) => {
+  if (localPlayerModel) localPlayerModel.setCape(ev.detail?.url || getActiveCapeUrl());
+});
 window.addEventListener('mc-skin-change', (ev) => {
   if (!localPlayerModel) return;
   const url = ev.detail?.url || getActiveSkinUrl();
@@ -2862,10 +2909,10 @@ function tryPlaceFromCross() {
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
   const eye = player.pos.clone(); eye.y += EYE;
-  // Kova eldeyken sıvıları da hedefle (MC: kova ile su/lav kapılır)
+  // Kova eldeyken: YALNIZCA BOŞ KOVA (139) sıvıları hedefler; dolu Su/Lav kovası (140/141) katı yüzeyi hedefler ki havuz dışına taşmasın!
   const heldItem = inventory?.selectedSlot();
-  const heldBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && (heldItem.id === 139 || heldItem.id === 140 || heldItem.id === 141));
-  const hit = raycastVoxel(eye, dir, REACH, { includeFluids: heldBucket });
+  const heldEmptyBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && heldItem.id === 139);
+  const hit = raycastVoxel(eye, dir, REACH, { includeFluids: heldEmptyBucket });
   // ===== MAKAS İLE KOYUN KIRKMA (MC 1.21.1) =====
   const selSlot = inventory?.selectedSlot();
   const selKind = selSlot ? (selSlot.kind || defaultKindOf(selSlot.id)) : null;
@@ -2922,26 +2969,45 @@ function tryPlaceFromCross() {
       const gst = gateMap.get(gk) || { face: 0, open: false };
       gst.open = !gst.open;
       gateMap.set(gk, gst);
+      // Çit kapısı oyuncunun tam üstüne kapatıldıysa inside-overlap istisnası ekle (fırlatma/sıkışma yok!)
+      if (!gst.open) {
+        const overlap = (player.pos.x + PW > hit.x && player.pos.x - PW < hit.x + 1) &&
+          (player.pos.z + PW > hit.z && player.pos.z - PW < hit.z + 1) &&
+          (player.pos.y + currentPlayerHeight() > hit.y && player.pos.y < hit.y + 1.5);
+        if (overlap) playerInsideGates.add(gk);
+      } else {
+        playerInsideGates.delete(gk);
+      }
       try { playFenceGate(gst.open); } catch {}
       chunkManager.enqueueMesh(Math.floor(hit.x / 16), Math.floor(hit.z / 16));
       return 'door';
+    }
+    if (BLOCKS[hit.id]?.sign && signMgr) {
+      signMgr.openEditor(hit.x, hit.y, hit.z, (signData) => {
+        if (mpMgr?.active) mpMgr.sendSignUpdate(signData);
+      });
+      return 'table';
     }
     if (hit.id === 27) { openChest(hit.x, hit.y, hit.z, false); return 'chest'; } // sandık
     if (hit.id === 217) { openChest(hit.x, hit.y, hit.z, true); return 'chest'; } // fıçı (27 slot)
     if (hit.id === 168) { openCommandBlock(hit.x, hit.y, hit.z); return 'cmdblock'; } // komut bloğu
     if (hit.id === 190 || hit.id === 191) { trySleepInBed(hit.x, hit.y, hit.z); return 'bed'; } // kırmızı yatak
   }
-  // ===== SPAWN YUMURTASI (SAĞ TIKLA CANAVAR/HAYVAN DOĞURMA + ÇOK OYUNCULU HOST SENKRONU, MC 1.21.1) =====
+  // ===== SPAWN YUMURTASI (SAĞ TIKLA GÜVENLİ DOĞURMA + ÇOK OYUNCULU HOST SENKRONU, MC 1.21.1) =====
   if (selSlot && selKind === 'item' && ITEMS[selSlot.id]?.spawnMob && mobMgr) {
-    const sx = hit.x + hit.nx + 0.5;
-    const sy = hit.y + hit.ny + 0.05;
-    const sz = hit.z + hit.nz + 0.5;
+    const rawX = hit.x + hit.nx + 0.5;
+    const rawY = hit.y + hit.ny + 0.05;
+    const rawZ = hit.z + hit.nz + 0.5;
     const mobType = ITEMS[selSlot.id].spawnMob;
+    const safe = mobMgr.findSafeSpawnPos(mobType, rawX, rawY, rawZ, hit.nx, hit.ny, hit.nz, simGet);
+    if (!safe) {
+      toast('Burada canlı doğurmak için yeterli boş alan yok!');
+      return 'none';
+    }
     if (mpMgr?.active && !mpMgr.isHost) {
-      // Client -> Host'a otoriter spawn isteği gönder; Host doğurup herkese yayınlar!
-      mpMgr.sendMobEvent({ op: 'spawn_req', type: mobType, x: sx, y: sy, z: sz });
+      mpMgr.sendMobEvent({ op: 'spawn_req', type: mobType, x: safe.x, y: safe.y, z: safe.z });
     } else {
-      mobMgr.summon(mobType, sx, sy, sz);
+      mobMgr.summon(mobType, safe.x, safe.y, safe.z);
     }
     if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
     return 'spawned';
@@ -3101,6 +3167,20 @@ function tryPlaceFromCross() {
     decayingLeaves.delete(lk);
   }
   chunkManager.setBlock(px, py, pz, id);
+  // Tabela (Sign 200-203): 3D prizma + 4 satırlı düzenleme modalını otomatik aç + MP senkronu
+  if (BLOCKS[id]?.sign && signMgr) {
+    const isWall = hit.ny === 0;
+    const wallRot = hit.nz === 1 ? 0 : hit.nz === -1 ? 1 : hit.nx === 1 ? 2 : 3;
+    const groundRot = ((Math.round((player.yaw / (Math.PI * 2)) * 16) % 16) + 16) % 16;
+    const signData = { x: px, y: py, z: pz, id, wall: isWall, rot: isWall ? wallRot : groundRot, lines: ['', '', '', ''] };
+    signMgr.setSign(px, py, pz, signData);
+    if (mpMgr?.active) mpMgr.sendSignUpdate(signData);
+    signMgr.openEditor(px, py, pz, (updated) => {
+      if (mpMgr?.active) mpMgr.sendSignUpdate(updated);
+    });
+    renderHotbar();
+    return 'table';
+  }
   // Golem Spawn Yapısı Kontrolü (MC 1.21.1 — Survival & Yaratıcı):
   if (id === 199 && mobMgr) {
     const b1 = chunkManager.getBlock(px, py - 1, pz);
@@ -3141,13 +3221,43 @@ function tryPlaceFromCross() {
   renderHotbar();
   return 'placed';
 }
-// MC 1.21.1: orta tık (tekerlek düğmesi) — baktığın bloğu elindeki slota al.
+// MC 1.21.1: orta tık (tekerlek düğmesi) — Yaratıcıda canlıya bakıyorsan Çağırma Yumurtası, yoksa bloğu al!
 function pickBlockFromCross() {
   if (!chunkManager || player.dead) return;
   if (!inventory) return;
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
   const eye = player.pos.clone(); eye.y += EYE;
+  // 1) Yaratıcı Modda Mob/Hayvan Orta Tık (Pick Entity -> Spawn Egg)
+  if (GAMEMODE === 'creative' && mobMgr) {
+    const hitMob = mobMgr.raycastMob(eye, dir, 8.0);
+    if (hitMob && hitMob.type) {
+      let eggId = 0;
+      for (const [iid, def] of Object.entries(ITEMS)) {
+        if (def.spawnMob === hitMob.type) { eggId = Number(iid); break; }
+      }
+      if (eggId) {
+        const existingIdx = inventory.hotbar.findIndex((s) => s && (s.kind || defaultKindOf(s.id)) === 'item' && s.id === eggId);
+        if (existingIdx >= 0) {
+          inventory.sel = existingIdx;
+        } else if (!inventory.hotbar[inventory.sel]) {
+          inventory.hotbar[inventory.sel] = { kind: 'item', id: eggId, count: 64 };
+        } else {
+          const emptyIdx = inventory.hotbar.findIndex((s) => !s);
+          if (emptyIdx >= 0) {
+            inventory.hotbar[emptyIdx] = { kind: 'item', id: eggId, count: 64 };
+            inventory.sel = emptyIdx;
+          } else {
+            inventory.hotbar[inventory.sel] = { kind: 'item', id: eggId, count: 64 };
+          }
+        }
+        try { inventory.renderHot(); inventory.onChange(); } catch {}
+        renderHotbar();
+        showSelectedName();
+        return;
+      }
+    }
+  }
   const hit = raycastVoxel(eye, dir, REACH);
   if (!hit) return;
   const raw = hit.id;
@@ -3592,6 +3702,7 @@ function animate() {
         moveDX,
         moveDZ,
         moveSpd,
+        vy: player.vel.y,
         sneaking: !!player.sneaking,
         sprinting: !!player.sprinting,
         inWater: !!player.inWater,
@@ -3982,6 +4093,7 @@ function animate() {
           try { explosionEffect(ex, ey, ez); } catch {}
           const r = Math.ceil(power);
           const cx0 = Math.floor(ex), cy0 = Math.floor(ey), cz0 = Math.floor(ez);
+          const batch = [];
           for (let dx = -r; dx <= r; dx++) {
             for (let dy = -r; dy <= r; dy++) {
               for (let dz = -r; dz <= r; dz++) {
@@ -3990,15 +4102,34 @@ function animate() {
                 const bid = chunkManager.getBlock(bx, by, bz);
                 if (!bid || bid === 10 || bid === 16 || bid === 87 || bid === 98) continue;
                 const blast = BLOCKS[bid]?.blast ?? 1;
-                if (blast < 18) chunkManager.setBlock(bx, by, bz, 0);
+                if (blast < 18) batch.push([bx, by, bz, 0]);
               }
             }
           }
+          if (batch.length) {
+            chunkManager.setBlocksBatch(batch);
+            if (mpMgr?.active && mpMgr.isHost) {
+              for (const [bx, by, bz] of batch) {
+                if (mpSessionEdits.size < 12000) mpSessionEdits.set(tkey(bx, by, bz), 0);
+              }
+              mpMgr.sendExplosion({ cx: cx0, cy: cy0, cz: cz0, r: power, blocks: batch.map(([bx, by, bz]) => [bx, by, bz]) });
+            }
+          }
+          // Creeper patlaması menzildeki tüm moblara/hayvanlara da hasar + knockback verir!
+          mobMgr?.damageInRadius(ex, ey, ez, power * 2.2, {
+            spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
+            onMobKill: (m) => { const xp = xpForMobKill(m); if (xp > 0) spawnXpAt(m.pos.x, m.pos.y + 0.5, m.pos.z, xp); },
+          });
           const d = Math.hypot(player.pos.x - ex, player.pos.y + 0.9 - ey, player.pos.z - ez);
           if (d < power * 2.2) {
+            const impact = Math.max(0, 1 - d / (power * 2.2));
             const baseCreep = (IS_HARDCORE || DIFFICULTY === 'hard') ? 28 : 18;
-            const dmg = Math.max(2, Math.round((1 - d / (power * 2.2)) * baseCreep));
+            const dmg = Math.max(2, Math.round(impact * baseCreep));
             damage(dmg, 'Creeper');
+            const inv = 1 / Math.max(0.4, d);
+            player.vel.x += (player.pos.x - ex) * inv * impact * 10;
+            player.vel.z += (player.pos.z - ez) * inv * impact * 10;
+            player.vel.y += Math.max(2.2, impact * 6.5);
           }
         },
       });
@@ -4226,6 +4357,8 @@ function resetWorldSessionState() {
   lavaSet.clear();
   ladderMap.clear();
   gateMap.clear();
+  playerInsideGates.clear();
+  try { signMgr?.clearAll?.(); } catch {}
   dirBlockMap.clear();
   stairMap.clear();
   bedMap.clear();
@@ -4341,7 +4474,10 @@ async function enterWorld(id, opts = null) {
     chunkManager = new ChunkManager(scene, atlas, WORLD_ID, SEED_STR, SEED_NUM, {
       opaque: matOpaque, transparent: matTransparent, emissive: matEmissive,
     }, WORLD_TYPE);
-    chunkManager.onEdit = handleBlockEdit;
+    chunkManager.onEdit = (x, y, z, id) => {
+      if (id === 0 && signMgr) signMgr.removeSign(x, y, z);
+      handleBlockEdit(x, y, z, id);
+    };
     // Lav ışık registrisini chunk yükleme/çıkarmasıyla senkron tut (sonradan akan chunk'lar karanlık kalmasın)
     chunkManager.onChunkLoaded = (c) => {
       try {
@@ -4669,6 +4805,8 @@ async function enterWorld(id, opts = null) {
       try { dirBlockMap.clear(); if (saved?.dirBlocks) { for (const [k, f] of Object.entries(saved.dirBlocks)) dirBlockMap.set(k, (f | 0) & 3); } } catch {}
       try { stairMap.clear(); if (saved?.stairs) { for (const [k, f] of Object.entries(saved.stairs)) stairMap.set(k, (f | 0) & 3); } } catch {}
       try { bedMap.clear(); if (saved?.beds) { for (const [k, f] of Object.entries(saved.beds)) bedMap.set(k, (f | 0) & 3); } } catch {}
+      try { if (!signMgr) signMgr = new SignManager(scene); signMgr.load(saved?.signs || null); } catch {}
+      try { playerInsideGates.clear(); } catch {}
       try { persistentLeaves.clear(); if (Array.isArray(saved?.persistentLeaves)) { for (const k of saved.persistentLeaves) persistentLeaves.add(String(k)); } } catch {}
       try { chestMgr.clear(); if (saved?.chests) chestMgr.load(saved.chests); } catch {}
       try { tntSim.clear(); if (saved?.tnt) tntSim.load(saved.tnt, scene, fallFaceMaterial); } catch {}
@@ -4843,16 +4981,20 @@ async function enterWorld(id, opts = null) {
             name: getPlayerName(),
           };
         },
-        // Host -> Yeni katılan istemciye parçalı tam dünya durumu (zaman, bloklar, moblar, XP küreleri)
+        // Host -> Yeni katılan / tekrar giren (Rejoin) istemciye otoriter tam dünya durumu
         getFullWorldSnapshot: () => {
           const blocks = [];
           for (const [k, bid] of mpSessionEdits.entries()) {
             const [bx, by, bz] = k.split(',').map(Number);
             blocks.push([bx, by, bz, bid]);
           }
+          const gates = {};
+          for (const [k, st] of gateMap) gates[k] = st;
           return {
             meta: { timeOfDay: Math.floor(timeOfDay), weather: 'clear', difficulty: DIFFICULTY, hardcore: IS_HARDCORE },
             blocks,
+            gates,
+            signs: signMgr ? signMgr.serialize() : {},
             mobs: mobMgr ? mobMgr.exportMobs() : [],
             orbs: xpMgr ? xpMgr.exportOrbs() : [],
           };
@@ -4860,13 +5002,15 @@ async function enterWorld(id, opts = null) {
         onFullWorldSync: (snap) => {
           if (!snap) return;
           if (typeof snap.meta?.timeOfDay === 'number') timeOfDay = ((snap.meta.timeOfDay % 24000) + 24000) % 24000;
+          if (snap.gates && typeof snap.gates === 'object') {
+            for (const [k, st] of Object.entries(snap.gates)) gateMap.set(k, { face: (st?.face | 0) & 3, open: !!st?.open });
+          }
+          if (snap.signs && signMgr) signMgr.load(snap.signs);
           if (Array.isArray(snap.blocks) && chunkManager) {
             mpApplyingRemote = true;
             try {
-              for (const [bx, by, bz, bid] of snap.blocks) {
-                chunkManager.setBlock(bx, by, bz, bid);
-                trackTorch(bx, by, bz, bid);
-              }
+              chunkManager.setBlocksBatch(snap.blocks, { silent: true });
+              for (const [bx, by, bz, bid] of snap.blocks) trackTorch(bx, by, bz, bid);
             } finally { mpApplyingRemote = false; }
           }
           if (mobMgr && Array.isArray(snap.mobs)) {
@@ -4875,6 +5019,59 @@ async function enterWorld(id, opts = null) {
           }
           if (xpMgr && Array.isArray(snap.orbs)) {
             for (const [oid, val, ox, oy, oz] of snap.orbs) xpMgr.spawnOrb(ox, oy, oz, val, oid);
+          }
+        },
+        onRemoteSign: (data) => {
+          if (!data || !signMgr) return;
+          signMgr.setSign(data.x, data.y, data.z, data);
+        },
+        onRemoteExplosion: (data) => {
+          if (!data || !chunkManager) return;
+          try { explosionEffect((data.cx || 0) + 0.5, (data.cy || 0) + 0.5, (data.cz || 0) + 0.5); } catch {}
+          if (Array.isArray(data.blocks) && data.blocks.length) {
+            mpApplyingRemote = true;
+            try {
+              chunkManager.setBlocksBatch(data.blocks.map(([x, y, z]) => [x, y, z, 0]), { silent: true });
+            } finally { mpApplyingRemote = false; }
+          }
+          const ex = (data.cx || 0) + 0.5, ey = (data.cy || 0) + 0.5, ez = (data.cz || 0) + 0.5;
+          const rad = (data.r || 4) * 2;
+          const d = Math.hypot(player.pos.x - ex, player.pos.y + 0.9 - ey, player.pos.z - ez);
+          if (d < rad && GAMEMODE === 'survival' && !player.dead && !IS_SPECTATOR) {
+            const impact = Math.max(0, 1 - d / rad);
+            const dmg = Math.round(((impact * impact + impact) * 0.5) * 7 * rad + 1);
+            if (dmg > 0) damage(dmg, 'Patlama');
+            const inv = 1 / Math.max(0.4, d);
+            player.vel.x += (player.pos.x - ex) * inv * impact * 11;
+            player.vel.z += (player.pos.z - ez) * inv * impact * 11;
+            player.vel.y += Math.max(2.5, impact * 7);
+          }
+        },
+        onAdminAction: (act) => {
+          if (!act) return;
+          if (act.cmd === 'gamemode' && act.mode) {
+            setGamemode(act.mode);
+            toast(`Oyun modun ${act.by} tarafından ${act.mode} yapıldı.`);
+          } else if (act.cmd === 'give' && act.itemId) {
+            inventory?.addItem(act.itemId, act.count || 1, act.kind || null);
+            renderHotbar();
+            toast(`${act.by} sana eşya verdi!`);
+          } else if (act.cmd === 'clear') {
+            inventory?.clearAll();
+            renderHotbar();
+            toast(`Envanterin ${act.by} tarafından temizlendi.`);
+          } else if (act.cmd === 'heal') {
+            player.health = 20; player.hunger = 20; player.saturation = 20;
+            updateHearts(); updateHungerUI();
+            toast(`${act.by} seni iyileştirdi.`);
+          } else if (act.cmd === 'kill') {
+            kill(`${act.by} tarafından öldürüldü`);
+          } else if (act.cmd === 'effect' && act.effect) {
+            if (act.effect === 'clear') statusEffects.clear();
+            else statusEffects.apply(act.effect, act.duration || 30, act.level || 1);
+            toast(`${act.by} sana efekt uyguladı.`);
+          } else if (act.cmd === 'time' && typeof act.time === 'number') {
+            timeOfDay = act.time;
           }
         },
         onWorldTime: (d) => {

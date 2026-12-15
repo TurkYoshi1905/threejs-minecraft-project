@@ -116,6 +116,22 @@ export const ITEMS = {
   309: { ad: 'Enderman Yumurtası', adEn: 'Enderman Spawn Egg', tex: 'eggs/enderman_spawn_egg', max: 64, spawnMob: 'enderman' },
   310: { ad: 'Slime Yumurtası', adEn: 'Slime Spawn Egg', tex: 'eggs/slime_spawn_egg', max: 64, spawnMob: 'slime' },
   311: { ad: 'Boğulmuş Yumurtası', adEn: 'Drowned Spawn Egg', tex: 'eggs/drowned_spawn_egg', max: 64, spawnMob: 'drowned' },
+  // --- Zırh: Deri (MC 1.21.1, ID 312-315) ---
+  312: { ad: 'Deri Kask', adEn: 'Leather Cap', tex: 'leather_helmet', max: 1, armorPts: 1, maxDur: 55, armorSlot: 'head' },
+  313: { ad: 'Deri Göğüslük', adEn: 'Leather Tunic', tex: 'leather_chestplate', max: 1, armorPts: 3, maxDur: 80, armorSlot: 'chest' },
+  314: { ad: 'Deri Pantolon', adEn: 'Leather Pants', tex: 'leather_leggings', max: 1, armorPts: 2, maxDur: 75, armorSlot: 'legs' },
+  315: { ad: 'Deri Bot', adEn: 'Leather Boots', tex: 'leather_boots', max: 1, armorPts: 1, maxDur: 65, armorSlot: 'feet' },
+  // --- Netherite Külçesi, Zırh ve Aletler (MC 1.21.1, ID 317-326) ---
+  317: { ad: 'Netherite Külçesi', adEn: 'Netherite Ingot', tex: 'netherite_ingot', max: 64 },
+  318: { ad: 'Netherite Miğfer', adEn: 'Netherite Helmet', tex: 'netherite_helmet', max: 1, armorPts: 3, toughness: 3, kbRes: 0.1, maxDur: 407, armorSlot: 'head' },
+  319: { ad: 'Netherite Göğüslük', adEn: 'Netherite Chestplate', tex: 'netherite_chestplate', max: 1, armorPts: 8, toughness: 3, kbRes: 0.1, maxDur: 592, armorSlot: 'chest' },
+  320: { ad: 'Netherite Pantolon', adEn: 'Netherite Leggings', tex: 'netherite_leggings', max: 1, armorPts: 6, toughness: 3, kbRes: 0.1, maxDur: 555, armorSlot: 'legs' },
+  321: { ad: 'Netherite Bot', adEn: 'Netherite Boots', tex: 'netherite_boots', max: 1, armorPts: 3, toughness: 3, kbRes: 0.1, maxDur: 481, armorSlot: 'feet' },
+  322: { ad: 'Netherite Kılıç', adEn: 'Netherite Sword', tex: 'netherite_sword', tool: 'sword', tier: 5, speed: 1.5, damage: 8, maxDur: 2031, max: 1 },
+  323: { ad: 'Netherite Kazma', adEn: 'Netherite Pickaxe', tex: 'netherite_pickaxe', tool: 'pickaxe', tier: 5, speed: 9, damage: 6, maxDur: 2031, max: 1 },
+  324: { ad: 'Netherite Balta', adEn: 'Netherite Axe', tex: 'netherite_axe', tool: 'axe', tier: 5, speed: 9, damage: 10, maxDur: 2031, max: 1 },
+  325: { ad: 'Netherite Kürek', adEn: 'Netherite Shovel', tex: 'netherite_shovel', tool: 'shovel', tier: 5, speed: 9, damage: 6.5, maxDur: 2031, max: 1 },
+  326: { ad: 'Netherite Çapa', adEn: 'Netherite Hoe', tex: 'netherite_hoe', tool: 'hoe', tier: 5, speed: 9, damage: 1, maxDur: 2031, max: 1 },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

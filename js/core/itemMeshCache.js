@@ -168,3 +168,37 @@ export function createLanternMesh(scale = 1.0) {
 
   return grp;
 }
+
+// Paylaşılan 3D piksel kalınlıklı Meşale (Torch) modeli — hem 1. şahıs hem 3. şahıs/MP elde gerçekçi görünüm
+let _torchWoodMat = null;
+let _torchCharMat = null;
+let _torchFlameOuterMat = null;
+let _torchFlameCoreMat = null;
+
+export function createTorchMesh(scale = 1.0) {
+  if (!_torchWoodMat) {
+    _torchWoodMat = new THREE.MeshLambertMaterial({ color: 0x8b6236 });
+    _torchCharMat = new THREE.MeshLambertMaterial({ color: 0x3b2c1d });
+    _torchFlameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, opacity: 0.92 });
+    _torchFlameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff08a });
+  }
+  const grp = new THREE.Group();
+  const S = (1 / 16) * scale;
+
+  const add = (w, h, d, y, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat);
+    m.position.y = y * S;
+    m.userData.sharedMat = true;
+    grp.add(m);
+    return m;
+  };
+
+  // Ahşap sap (2x8x2 px)
+  add(2.0, 8.0, 2.0, -1.0, _torchWoodMat);
+  // Kömürlü uç (2.1x1.4x2.1 px)
+  add(2.1, 1.4, 2.1, 3.6, _torchCharMat);
+  // Parlayan alev (2.2x2.2x2.2 px dış + 1.3x1.3x1.3 px sıcak çekirdek)
+  add(2.2, 2.2, 2.2, 5.0, _torchFlameOuterMat);
+  add(1.3, 1.3, 1.3, 5.2, _torchFlameCoreMat);
+  return grp;
+}

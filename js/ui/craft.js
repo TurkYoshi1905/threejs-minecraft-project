@@ -138,6 +138,41 @@ export const RECIPES = [
     { out: { id: outId, count: 4 }, p: [[m, 0, 0], [m, m, 0], [m, m, m]] },
     { out: { id: outId, count: 4 }, p: [[0, 0, m], [0, m, m], [m, m, m]] },
   ]),
+
+  // ============ DERİ ZIRH (MC 1.21.1: Deri 225 -> 312..315) ============
+  { out: { id: 312, count: 1 }, p: [[225, 225, 225], [225, 0, 225]] },
+  { out: { id: 313, count: 1 }, p: [[225, 0, 225], [225, 225, 225], [225, 225, 225]] },
+  { out: { id: 314, count: 1 }, p: [[225, 225, 225], [225, 0, 225], [225, 0, 225]] },
+  { out: { id: 315, count: 1 }, p: [[225, 0, 225], [225, 0, 225]] },
+
+  // ============ NETHERITE KÜLÇESİ & YÜKSELTME (MC 1.21.1) ============
+  { out: { id: 317, count: 1 }, p: [[103, 98, 103], [98, 0, 98], [103, 98, 103]] },
+  ...[
+    [158, 318], // Elmas Miğfer -> Netherite Miğfer
+    [159, 319], // Elmas Gömlek -> Netherite Göğüslük
+    [160, 320], // Elmas Bacak -> Netherite Pantolon
+    [161, 321], // Elmas Bot -> Netherite Bot
+    [129, 322], // Elmas Kılıç -> Netherite Kılıç
+    [114, 323], // Elmas Kazma -> Netherite Kazma
+    [124, 324], // Elmas Balta -> Netherite Balta
+    [119, 325], // Elmas Kürek -> Netherite Kürek
+  ].flatMap(([diaId, nethId]) => [
+    { out: { id: nethId, count: 1 }, p: [[diaId, 317]] },
+    { out: { id: nethId, count: 1 }, p: [[317, diaId]] },
+  ]),
+  { out: { id: 326, count: 1 }, p: [[317, 317], [0, 100], [0, 100]] },
+  { out: { id: 326, count: 1 }, p: [[317, 317], [100, 0], [100, 0]] },
+
+  // ============ TABELALAR (MC 1.21.1: 6 aynı tür tahta + 1 çubuk -> 3 Tabela) ============
+  ...[
+    [7, 200],   // Meşe Tabelası
+    [66, 201],  // Huş Tabelası
+    [69, 202],  // Ladin Tabelası
+    [179, 203], // Koyu Meşe Tabelası
+  ].map(([plank, signId]) => ({
+    out: { id: signId, count: 3 },
+    p: [[plank, plank, plank], [plank, plank, plank], [0, 100, 0]],
+  })),
 ];
 
 // Maden blokları: 9 malzeme -> blok, blok -> 9 malzeme (MC 1.21.1, çift yönlü)

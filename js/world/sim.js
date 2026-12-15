@@ -276,28 +276,108 @@ export class FluidSim {
     return n;
   }
 
-  /** Hava hücresi: komşu sıvıdan dolar (MC: kazılan boşluk suyu çeker) */
+  /** Hava hücresi: komşu sıvıdan dolar (MC 1.21.1: 2x2 sınırsız su + yatay akış) */
   tryFill(x, y, z, type, hooks) {
-    // SADECE hava hücresi dolar; katı blokların üstüne sıvı yazılmaz
     if (hooks.getBlock(x, y, z) !== 0) return;
+    if (hooks.isLoaded && !hooks.isLoaded(x, y, z)) return;
     const maxL = fluidMaxLevel(type);
+    // 2x2 Sınırsız Su Kaynağı: en az 2 yatay su kaynağı komşusu + altta katı veya su kaynağı
+    if (type === FLUID_WATER) {
+      let srcCount = 0;
+      for (const [dx, dz] of DIRS4) {
+        const ni = fluidInfo(hooks.getBlock(x + dx, y, z + dz));
+        if (ni && ni.t === FLUID_WATER && ni.l === 0) srcCount++;
+      }
+      if (srcCount >= 2) {
+        const belowId = hooks.getBlock(x, y - 1, z);
+        const bi = fluidInfo(belowId);
+        const solidOrWater = (belowId !== 0 && !bi) || (bi && bi.t === FLUID_WATER && bi.l === 0);
+        if (solidOrWater) {
+          this.write(hooks, x, y, z, WATER_SOURCE_ID);
+          this.stats.filled++;
+          return;
+        }
+      }
+    }
     let best = null;
-    // MC: sıvı yalnızca YANINA kazılan boşluğu doldurur (üstüne tırmanmaz)
     for (const [dx, dz] of DIRS4) {
       const nid = hooks.getBlock(x + dx, y, z + dz);
       const ni = fluidInfo(nid);
       if (!ni || ni.t !== type) continue;
+      // Komşunun altı boşsa düşüyordur; düşen komşudan yatay çekme
+      const nBelow = hooks.getBlock(x + dx, y - 1, z + dz);
+      if (nBelow === 0) continue;
       if (best === null || ni.l < best) best = ni.l;
     }
     if (best === null) return;
     const level = best + 1;
     if (level > maxL) return;
-    if (hooks.isLoaded && !hooks.isLoaded(x, y, z)) return;
     this.write(hooks, x, y, z, fluidIdFor(type, level));
     this.stats.filled++;
   }
 
-  /** Sıvı hücresini MC kurallarıyla güncelle */
+  /** MC 1.21.1: 5 blok BFS ile en yakın çukura/aşağı inişe yönelen yönleri bul */
+  findSlopeDirs(x, y, z, type, hooks) {
+    const canPass = (bx, by, bz) => {
+      const id = hooks.getBlock(bx, by, bz);
+      if (id === 0) return true;
+      const fi = fluidInfo(id);
+      return !!(fi && fi.t === type);
+    };
+    const isDrop = (bx, by, bz) => {
+      const below = hooks.getBlock(bx, by - 1, bz);
+      if (below === 0) return true;
+      const fi = fluidInfo(below);
+      return !!(fi && fi.t === type);
+    };
+    const MAX_DIST = 5;
+    let bestDist = Infinity;
+    const dirDist = [Infinity, Infinity, Infinity, Infinity];
+
+    for (let di = 0; di < 4; di++) {
+      const [dx0, dz0] = DIRS4[di];
+      const sx = x + dx0, sz = z + dz0;
+      if (!canPass(sx, y, sz)) continue;
+      if (isDrop(sx, y, sz)) {
+        dirDist[di] = 1;
+        if (1 < bestDist) bestDist = 1;
+        continue;
+      }
+      // 2..5 adım BFS
+      const visited = new Set([`${x},${z}`, `${sx},${sz}`]);
+      const q = [[sx, sz, 1]];
+      let qi = 0;
+      while (qi < q.length) {
+        const [cx, cz, dist] = q[qi++];
+        if (dist >= MAX_DIST || dist >= bestDist) continue;
+        for (const [dx, dz] of DIRS4) {
+          const nx = cx + dx, nz = cz + dz;
+          const k = `${nx},${nz}`;
+          if (visited.has(k)) continue;
+          visited.add(k);
+          if (!canPass(nx, y, nz)) continue;
+          const nd = dist + 1;
+          if (isDrop(nx, y, nz)) {
+            if (nd < dirDist[di]) dirDist[di] = nd;
+            if (nd < bestDist) bestDist = nd;
+            break;
+          }
+          if (nd < MAX_DIST) q.push([nx, nz, nd]);
+        }
+      }
+    }
+
+    if (bestDist <= MAX_DIST) {
+      const out = [];
+      for (let di = 0; di < 4; di++) {
+        if (dirDist[di] === bestDist) out.push(DIRS4[di]);
+      }
+      return out;
+    }
+    return DIRS4;
+  }
+
+  /** Sıvı hücresini MC 1.21.1 kurallarıyla güncelle */
   updateCell(x, y, z, id, info, hooks) {
     const type = info.t;
     const maxL = fluidMaxLevel(type);
@@ -307,10 +387,23 @@ export class FluidSim {
     const below = hooks.getBlock(x, y - 1, z);
     const belowInfo = fluidInfo(below);
     const belowSame = !!belowInfo && belowInfo.t === type;
-    const belowIsSource = belowSame && belowInfo.l === 0;
-    const falling = aboveSame && below === 0; // düşüyor (altı boş)
+    const falling = aboveSame && below === 0;
 
     let level = info.l;
+
+    // 2x2 Sınırsız Su Kaynağı: akan su 2+ kaynak komşusu ve katı/kaynak tabanla kaynağa dönüşür
+    if (type === FLUID_WATER && level > 0) {
+      let srcCount = 0;
+      for (const [dx, dz] of DIRS4) {
+        const ni = fluidInfo(hooks.getBlock(x + dx, y, z + dz));
+        if (ni && ni.t === FLUID_WATER && ni.l === 0) srcCount++;
+      }
+      const solidOrWater = (below !== 0 && !belowInfo) || (belowSame && belowInfo.l === 0);
+      if (srcCount >= 2 && solidOrWater) {
+        this.write(hooks, x, y, z, WATER_SOURCE_ID);
+        return;
+      }
+    }
 
     if (level > 0) {
       // Yatay komşulardaki en iyi (en düşük seviyeli) kaynak yolu
@@ -321,26 +414,21 @@ export class FluidSim {
         if (!ni || ni.t !== type) continue;
         if (best === null || ni.l < best) best = ni.l;
       }
-      // MC: geçerli sıvı hücresi kendisinden DAHA DÜŞÜK seviyeli bir komşuya (kaynak yoluna)
-      // sahip olmalıdır. Kaynak kalkınca bu dal kırılır ve hücre geri çekilir.
       const hasPath = best !== null && best < level;
-      const supported = hasPath || belowIsSource || aboveSame;
+      const supported = hasPath || aboveSame;
       if (!supported) {
-        // Kaynak kalmadı -> sıvı geri çekilir (MC)
         this.write(hooks, x, y, z, 0);
         this.stats.removed++;
         return;
       }
-      if (hasPath) {
+      if (!aboveSame && hasPath) {
         const desired = best + 1;
         if (desired > maxL) {
-          // Yayılma sınırı aşıldı -> hücre kaybolur (MC)
           this.write(hooks, x, y, z, 0);
           this.stats.removed++;
           return;
         }
         if (desired !== level) {
-          // Daha kısa yol (tazeleme) veya zayıflama (kaynak uzaklaştı)
           level = desired;
           this.write(hooks, x, y, z, fluidIdFor(type, level));
         }
@@ -350,32 +438,31 @@ export class FluidSim {
     // Lav + su karışımı: lav kaynağı -> obsidyen, akan lav -> çakıltaşı (MC)
     if (this.handleMix(x, y, z, type, level, hooks)) return;
 
-    // Aşağı akış (yerçekimi): alt hücre boşsa sıvı düşer
+    // Aşağı akış (yerçekimi): alt hücre boşsa veya aynı sıvıysa önce dikey akar
     if (below === 0) {
-      if (hooks.isLoaded && !hooks.isLoaded(x, y - 1, z)) return; // yüklü olmayan chunk'a yazma
+      if (hooks.isLoaded && !hooks.isLoaded(x, y - 1, z)) return;
       this.write(hooks, x, y - 1, z, fluidIdFor(type, 1));
+      // Kaynak/akan sıvı doğrudan boşluğa düşerken yatayda saçma şekilde yayılmaz (MC)
       return;
     }
+    if (falling || (belowSame && level > 0)) return;
 
-    // Düşerken yatay yayılmaz (MC)
-    if (falling) return;
-
-    // Yatay yayılım (seviye + 1)
+    // Yatay yayılım (seviye + 1) — 5 blokluk BFS çukur yönelimi ile!
     const spread = level + 1;
     if (spread > maxL) return;
-    for (const [dx, dz] of DIRS4) {
+    const dirs = this.findSlopeDirs(x, y, z, type, hooks);
+    for (const [dx, dz] of dirs) {
       const nx = x + dx, nz = z + dz;
       const nid = hooks.getBlock(nx, y, nz);
       const ni = fluidInfo(nid);
       if (ni) {
         if (ni.t === type && ni.l > spread) {
-          // Bayat (uzaktan gelen) sıvı -> tazele (sadece gerçekten daha tazese yaz)
           this.write(hooks, nx, y, nz, fluidIdFor(type, spread));
         }
         continue;
       }
-      if (nid !== 0) continue; // değiştirilemez blok
-      if (hooks.isLoaded && !hooks.isLoaded(nx, y, nz)) continue; // yüklü olmayan chunk'a yayılma
+      if (nid !== 0) continue;
+      if (hooks.isLoaded && !hooks.isLoaded(nx, y, nz)) continue;
       this.write(hooks, nx, y, nz, fluidIdFor(type, spread));
     }
   }

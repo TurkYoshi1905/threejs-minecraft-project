@@ -769,9 +769,9 @@ export class MobManager {
       for (let bz = minZ; bz <= maxZ; bz++) {
         for (let bx = minX; bx <= maxX; bx++) {
           if (this._isSolid(getBlock, bx, by, bz)) return true;
-          // MC 1.21.1 Çit 1.5 blok çarpışma kuralı (üstünde halı yoksa moblar da çitin üstünden atlayamaz!)
+          // MC 1.21.1 Çit & Çit Kapısı 1.5 blok çarpışma kuralı
           const below = getBlock(bx, by - 1, bz);
-          if (below && BLOCKS[below]?.fence) {
+          if (below && (BLOCKS[below]?.fence || BLOCKS[below]?.gate)) {
             const above = getBlock(bx, by, bz);
             if (!(above && BLOCKS[above]?.carpet) && (y - (by - 1)) < 1.5) return true;
           }
@@ -779,6 +779,66 @@ export class MobManager {
       }
     }
     return false;
+  }
+
+  _hitsFenceOrGate(getBlock, x, y, z, r) {
+    const minX = Math.floor(x - r - 0.08), maxX = Math.floor(x + r + 0.08);
+    const minZ = Math.floor(z - r - 0.08), maxZ = Math.floor(z + r + 0.08);
+    const baseY = Math.floor(y);
+    for (let by = baseY - 1; by <= baseY + 1; by++) {
+      for (let bz = minZ; bz <= maxZ; bz++) {
+        for (let bx = minX; bx <= maxX; bx++) {
+          const id = getBlock(bx, by, bz);
+          if (id && (BLOCKS[id]?.fence || BLOCKS[id]?.gate)) {
+            const above = getBlock(bx, by + 1, bz);
+            if (!(above && BLOCKS[above]?.carpet)) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // Çağırma Yumurtası için güvenli doğma koordinatı (çit, kapı ve katı blokların içine gömülmez)
+  findSafeSpawnPos(type, x, y, z, nx, ny, nz, getBlock) {
+    const spec = MOB_SPECS[type] || MOB_SPECS.zombie;
+    const r = (spec.radius || 0.35) + 0.04;
+    const h = spec.height || 1.8;
+    const ok = (px, py, pz) => !this._collides(getBlock, px, py, pz, r, h);
+    if (ok(x, y, z)) return { x, y, z };
+    // Tıklanan yüz normali yönünde hafifçe it
+    if (ok(x + nx * 0.45, y + Math.max(0, ny * 0.25), z + nz * 0.45)) {
+      return { x: x + nx * 0.45, y: y + Math.max(0, ny * 0.25), z: z + nz * 0.45 };
+    }
+    // 8 komşu güvenli ofset tara
+    const offsets = [
+      [0, 0.5, 0], [0, 1.0, 0],
+      [0.65, 0, 0], [-0.65, 0, 0], [0, 0, 0.65], [0, 0, -0.65],
+      [0.65, 0, 0.65], [-0.65, 0, -0.65], [0.65, 0, -0.65], [-0.65, 0, 0.65],
+    ];
+    for (const [ox, oy, oz] of offsets) {
+      if (ok(x + ox, y + oy, z + oz)) return { x: x + ox, y: y + oy, z: z + oz };
+    }
+    return null;
+  }
+
+  // TNT & Creeper patlama hasarı + savrulma (tüm düşman moblar ve pasif hayvanlar)
+  damageInRadius(ex, ey, ez, radius, hooks) {
+    const r2 = radius * radius;
+    for (let i = this.mobs.length - 1; i >= 0; i--) {
+      const m = this.mobs[i];
+      if (!m || m.dead) continue;
+      const dx = m.pos.x - ex, dy = (m.pos.y + m.spec.height * 0.5) - ey, dz = m.pos.z - ez;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= r2) continue;
+      const dist = Math.max(0.35, Math.sqrt(d2));
+      const impact = Math.max(0, 1 - dist / radius);
+      const dmg = Math.round(((impact * impact + impact) * 0.5) * 7 * radius + 1);
+      if (dmg > 0) {
+        this.hitMob(m, dmg, { x: dx / dist, z: dz / dist }, hooks, { ignoreIFrame: true, sprinting: impact > 0.45 });
+        m.vel.y = Math.max(m.vel.y, 4.5 + impact * 5.0);
+      }
+    }
   }
 
   _hasOpenSky(getBlock, x, y, z) {
@@ -1388,17 +1448,36 @@ export class MobManager {
       }
 
       let hitWall = false;
+      let hitFence = false;
       const nx = m.pos.x + m.vel.x * dt;
       if (!this._collides(getBlock, nx, m.pos.y, m.pos.z, m.spec.radius, m.spec.height)) m.pos.x = nx;
-      else { hitWall = true; m.vel.x = 0; }
+      else {
+        hitWall = true;
+        if (this._hitsFenceOrGate(getBlock, nx, m.pos.y, m.pos.z, m.spec.radius)) hitFence = true;
+        m.vel.x = 0;
+      }
 
       const nz = m.pos.z + m.vel.z * dt;
       if (!this._collides(getBlock, m.pos.x, m.pos.y, nz, m.spec.radius, m.spec.height)) m.pos.z = nz;
-      else { hitWall = true; m.vel.z = 0; }
+      else {
+        hitWall = true;
+        if (this._hitsFenceOrGate(getBlock, m.pos.x, m.pos.y, nz, m.spec.radius)) hitFence = true;
+        m.vel.z = 0;
+      }
 
       if (hitWall) {
-        if (m.type === 'spider') m.vel.y = 4.2;
-        else if (m.onGround || inWat) { m.vel.y = inWat ? 5.2 : 8.4; m.onGround = false; }
+        if (hitFence) {
+          // Çitli alanda zıplama döngüsünü bitir: sakinçe yön değiştir, asla çite yapışıp zıplama!
+          m.wanderTarget = null;
+          m.aiState = 'idle';
+          m.aiTimer = 1.4 + Math.random() * 1.8;
+          m.yaw += (Math.random() < 0.5 ? 1 : -1) * (1.7 + Math.random() * 1.1);
+        } else if (m.type === 'spider') {
+          m.vel.y = 4.2;
+        } else if (m.onGround || inWat) {
+          m.vel.y = inWat ? 5.2 : 8.4;
+          m.onGround = false;
+        }
       }
 
       const wasOnGround = m.onGround;
@@ -1423,12 +1502,34 @@ export class MobManager {
         m.vel.y = 0;
       }
 
-      // Model & animasyonlar
+      // Model & animasyonlar + Pasif Hayvan Yaklaşınca Oyuncuya Bakma (Look-At AI, MC 1.21.1)
       m.model.root.position.copy(m.pos);
       m.model.root.rotation.y = m.yaw;
       if (m.model.head) {
-        m.headYaw += (m.targetHeadYaw - m.headYaw) * Math.min(1, dt * 6);
+        let targetPitch = 0;
+        if (!m.spec.hostile && !m.angry && !playerDead && dist < 7.5) {
+          m.lookCd = (m.lookCd || 0) - dt;
+          if ((m.lookTimer || 0) > 0) {
+            m.lookTimer -= dt;
+            const toPlYaw = Math.atan2(dx, dz);
+            let relY = toPlYaw - m.yaw;
+            while (relY > Math.PI) relY -= Math.PI * 2;
+            while (relY < -Math.PI) relY += Math.PI * 2;
+            m.targetHeadYaw = Math.max(-1.05, Math.min(1.05, relY));
+            // Kısa hayvanlar (tavuk, tavşan, tilki, kurt, domuz) kafalarını oyuncunun gözüne doğru yukarı kaldırır!
+            const mobEyeY = m.pos.y + m.spec.height * 0.72;
+            const plEyeY = playerPos.y + 1.62;
+            const rawPitch = Math.atan2(plEyeY - mobEyeY, Math.max(0.55, Math.hypot(dx, dz)));
+            targetPitch = -Math.max(-0.65, Math.min(0.85, rawPitch));
+          } else if (m.lookCd <= 0) {
+            m.lookTimer = 2.6 + Math.random() * 2.2;
+            m.lookCd = 5.5 + Math.random() * 4.5;
+          }
+        }
+        m.headYaw = (m.headYaw || 0) + ((m.targetHeadYaw || 0) - (m.headYaw || 0)) * Math.min(1, dt * 6);
+        m.headPitch = (m.headPitch || 0) + (targetPitch - (m.headPitch || 0)) * Math.min(1, dt * 6);
         m.model.head.rotation.y = m.headYaw;
+        m.model.head.rotation.x = m.headPitch;
       }
       const spd = Math.hypot(m.vel.x, m.vel.z);
       if (spd > 0.15) {

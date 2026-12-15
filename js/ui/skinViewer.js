@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildPlayerModel, getActiveSkinUrl } from '../core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl } from '../core/skins.js';
 
 export class SkinViewer3D {
   constructor(container, width = 190, height = 250) {
@@ -19,6 +19,7 @@ export class SkinViewer3D {
     this.scene.add(hemi, dir);
 
     this.model = buildPlayerModel(getActiveSkinUrl());
+    this.model.setCape(getActiveCapeUrl());
     this.model.root.rotation.y = 0.35;
     this.scene.add(this.model.root);
 
@@ -45,11 +46,13 @@ export class SkinViewer3D {
     };
     this._onUp = () => { this.dragging = false; };
     this._onSkin = (e) => { this.setSkin(e.detail?.url || getActiveSkinUrl()); };
+    this._onCape = (e) => { this.model?.setCape(e.detail?.url || getActiveCapeUrl()); };
 
     this.canvas.addEventListener('pointerdown', this._onDown);
     window.addEventListener('pointermove', this._onMove);
     window.addEventListener('pointerup', this._onUp);
     window.addEventListener('mc-skin-change', this._onSkin);
+    window.addEventListener('mc-cape-change', this._onCape);
 
     this._raf = requestAnimationFrame(() => this._loop());
   }
@@ -62,6 +65,7 @@ export class SkinViewer3D {
       this.scene.remove(this.model.root);
       try { this.model.dispose(); } catch {}
       this.model = buildPlayerModel(resolved, wantSlim);
+      this.model.setCape(getActiveCapeUrl());
       this.model.root.rotation.y = prevYaw;
       this.scene.add(this.model.root);
       this._isSlim = wantSlim;
@@ -97,6 +101,7 @@ export class SkinViewer3D {
     window.removeEventListener('pointermove', this._onMove);
     window.removeEventListener('pointerup', this._onUp);
     window.removeEventListener('mc-skin-change', this._onSkin);
+    window.removeEventListener('mc-cape-change', this._onCape);
     try { this.model.dispose(); } catch {}
     try { this.renderer.dispose(); } catch {}
   }

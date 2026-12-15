@@ -2,10 +2,151 @@ import * as THREE from 'three';
 import { getCachedTexture } from './textureCache.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
-import { createExtrudedItemMesh, createLanternMesh } from './itemMeshCache.js';
+import { createExtrudedItemMesh, createLanternMesh, createTorchMesh } from './itemMeshCache.js';
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
+const KEY_CAPE_ID = 'mc_cape_id_v1';    // '' | preset id | 'custom'
+const KEY_CAPE_DATA = 'mc_cape_data_v1'; // data:image/png;base64,...
+
+// Yerel, %100 offline + CORS-sorunsuz yüksek kaliteli 64x32 Minecraft Pelerin kataloğu
+export const CAPE_CATALOG = [
+  { id: 'migrator', name: 'Göçmen Pelerini', cat: 'Efsanevi', bg: '#b81d24', border: '#e5b82e', emblem: 'migrator' },
+  { id: 'creeper_2011', name: 'MineCon 2011 Creeper', cat: 'Klasik', bg: '#a81c1c', border: '#242424', emblem: 'creeper' },
+  { id: 'pickaxe_2012', name: 'MineCon 2012 Altın Kazma', cat: 'Klasik', bg: '#1e4ea8', border: '#143370', emblem: 'pickaxe' },
+  { id: 'piston_2013', name: 'MineCon 2013 Kızıltaş', cat: 'Klasik', bg: '#1e7a34', border: '#124a1f', emblem: 'piston' },
+  { id: 'enderman_2016', name: 'Enderman Pelerini', cat: 'Mob', bg: '#18141e', border: '#8c2be2', emblem: 'enderman' },
+  { id: 'cherry', name: 'Kiraz Çiçeği Pelerini', cat: 'Estetik', bg: '#f2a7c3', border: '#d9729a', emblem: 'cherry' },
+  { id: 'pan', name: '15. Yıl Creeper (Pan)', cat: 'Efsanevi', bg: '#3c9a3c', border: '#1f5e1f', emblem: 'pan' },
+  { id: 'founder', name: 'Kurucu Pelerini', cat: 'PvP', bg: '#c98a18', border: '#5c3b07', emblem: 'founder' },
+  { id: 'netherite', name: 'Netherite Savaşçı', cat: 'PvP', bg: '#3b3438', border: '#d95b26', emblem: 'netherite' },
+  { id: 'amethyst', name: 'Ametist Kristali', cat: 'Estetik', bg: '#5a2d8c', border: '#b37cf0', emblem: 'amethyst' },
+];
+
+const capeDataUrlCache = new Map();
+
+export function generateCapeDataUrl(capeId) {
+  if (!capeId) return '';
+  if (capeId.startsWith('data:image/') || capeId.startsWith('http')) return capeId;
+  if (capeDataUrlCache.has(capeId)) return capeDataUrlCache.get(capeId);
+  const def = CAPE_CATALOG.find((c) => c.id === capeId) || CAPE_CATALOG[0];
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  // MC 64x32 pelerin düzeni: ön yüz (1,1,10,16), arka yüz (12,1,10,16), kenarlar (0,1,1,16), (11,1,1,16), üst (1,0,10,1), alt (11,0,10,1)
+  const paintFace = (ox, oy) => {
+    ctx.fillStyle = def.bg;
+    ctx.fillRect(ox, oy, 10, 16);
+    // Doku derinliği (hafif piksel gürültüsü)
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 10; x++) {
+        if (((x * 7 + y * 13) % 5) === 0) ctx.fillRect(ox + x, oy + y, 1, 1);
+      }
+    }
+    // Kenarlık
+    ctx.fillStyle = def.border;
+    ctx.fillRect(ox, oy, 10, 1);
+    ctx.fillRect(ox, oy + 15, 10, 1);
+    ctx.fillRect(ox, oy, 1, 16);
+    ctx.fillRect(ox + 9, oy, 1, 16);
+
+    // Amblem
+    if (def.emblem === 'migrator') {
+      ctx.fillStyle = '#f5d245';
+      ctx.fillRect(ox + 2, oy + 3, 6, 2);
+      ctx.fillRect(ox + 2, oy + 11, 6, 2);
+      ctx.fillRect(ox + 4, oy + 5, 2, 6);
+    } else if (def.emblem === 'creeper' || def.emblem === 'pan') {
+      ctx.fillStyle = '#111111';
+      ctx.fillRect(ox + 2, oy + 4, 2, 2);
+      ctx.fillRect(ox + 6, oy + 4, 2, 2);
+      ctx.fillRect(ox + 4, oy + 6, 2, 3);
+      ctx.fillRect(ox + 3, oy + 8, 1, 3);
+      ctx.fillRect(ox + 6, oy + 8, 1, 3);
+    } else if (def.emblem === 'pickaxe') {
+      ctx.fillStyle = '#ffd93b';
+      ctx.fillRect(ox + 2, oy + 3, 6, 2);
+      ctx.fillRect(ox + 2, oy + 5, 1, 1);
+      ctx.fillRect(ox + 7, oy + 5, 1, 1);
+      ctx.fillStyle = '#7a4b21';
+      ctx.fillRect(ox + 4, oy + 5, 2, 8);
+    } else if (def.emblem === 'enderman') {
+      ctx.fillStyle = '#d86bff';
+      ctx.fillRect(ox + 2, oy + 6, 2, 1);
+      ctx.fillRect(ox + 6, oy + 6, 2, 1);
+      ctx.fillStyle = '#f5d0ff';
+      ctx.fillRect(ox + 3, oy + 6, 1, 1);
+      ctx.fillRect(ox + 6, oy + 6, 1, 1);
+    } else if (def.emblem === 'cherry') {
+      ctx.fillStyle = '#fff0f6';
+      ctx.fillRect(ox + 4, oy + 4, 2, 2);
+      ctx.fillRect(ox + 2, oy + 6, 2, 2);
+      ctx.fillRect(ox + 6, oy + 6, 2, 2);
+      ctx.fillRect(ox + 4, oy + 8, 2, 2);
+      ctx.fillStyle = '#ff6699';
+      ctx.fillRect(ox + 4, oy + 6, 2, 2);
+    } else if (def.emblem === 'netherite') {
+      ctx.fillStyle = '#ff7b29';
+      ctx.fillRect(ox + 4, oy + 3, 2, 10);
+      ctx.fillRect(ox + 2, oy + 5, 6, 2);
+    } else if (def.emblem === 'amethyst') {
+      ctx.fillStyle = '#e2b8ff';
+      ctx.fillRect(ox + 4, oy + 3, 2, 2);
+      ctx.fillRect(ox + 3, oy + 5, 4, 6);
+      ctx.fillRect(ox + 4, oy + 11, 2, 2);
+    } else {
+      ctx.fillStyle = '#ffe270';
+      ctx.fillRect(ox + 3, oy + 5, 4, 6);
+      ctx.fillStyle = def.bg;
+      ctx.fillRect(ox + 4, oy + 6, 2, 4);
+    }
+  };
+
+  ctx.fillStyle = def.border;
+  ctx.fillRect(0, 0, 22, 17);
+  paintFace(1, 1);
+  paintFace(12, 1);
+
+  const url = c.toDataURL('image/png');
+  capeDataUrlCache.set(capeId, url);
+  return url;
+}
+
+export function getCapeState() {
+  try {
+    const id = localStorage.getItem(KEY_CAPE_ID) || '';
+    const custom = localStorage.getItem(KEY_CAPE_DATA) || '';
+    return { id, custom };
+  } catch {
+    return { id: '', custom: '' };
+  }
+}
+
+export function getActiveCapeUrl() {
+  const st = getCapeState();
+  if (!st.id) return '';
+  if (st.id === 'custom' && st.custom) return st.custom;
+  return generateCapeDataUrl(st.id);
+}
+
+export function setActiveCape(capeId, customDataUrl = '') {
+  try {
+    if (!capeId) {
+      localStorage.removeItem(KEY_CAPE_ID);
+      localStorage.removeItem(KEY_CAPE_DATA);
+    } else if (capeId === 'custom' && customDataUrl) {
+      localStorage.setItem(KEY_CAPE_ID, 'custom');
+      localStorage.setItem(KEY_CAPE_DATA, customDataUrl);
+    } else {
+      localStorage.setItem(KEY_CAPE_ID, capeId);
+      localStorage.removeItem(KEY_CAPE_DATA);
+    }
+  } catch {}
+  window.dispatchEvent(new CustomEvent('mc-cape-change', { detail: { id: capeId || '', url: getActiveCapeUrl() } }));
+}
 
 export function getSkinState() {
   try {
@@ -128,6 +269,16 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   torsoPivot.add(body, jacket);
   root.add(torsoPivot);
 
+  // ===== 3D PELERİN (CAPE — MC 1.21.1: 10×16×1 px, sırt üst pivotu, doğal dalgalanma) =====
+  const capePivot = new THREE.Group();
+  capePivot.position.set(0, 11.8 * S, -2.25 * S);
+  const capeMat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const capeMesh = new THREE.Mesh(mcBoxGeo(10, 16, 1, 0, 0, 64, 32, S, 0), capeMat);
+  capeMesh.position.set(0, -8 * S, -0.5 * S);
+  capePivot.add(capeMesh);
+  capePivot.visible = false;
+  torsoPivot.add(capePivot);
+
   const armW = slim ? 3 : 4;
   const armX = slim ? 5.5 : 6;
 
@@ -246,6 +397,7 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
 
     if (mC) { aChestMat.map = loadPixelTexture(`textures/models/armor/${mC}_layer_1.png`); aChestMat.needsUpdate = true; }
     aChestBody.visible = aChestR.visible = aChestL.visible = !!mC;
+    capePivot.position.z = mC ? -2.95 * S : -2.25 * S;
 
     if (mL) { aLegsMat.map = loadPixelTexture(`textures/models/armor/${mL}_layer_2.png`); aLegsMat.needsUpdate = true; }
     aLegsWaist.visible = aLegsR.visible = aLegsL.visible = !!mL;
@@ -292,6 +444,18 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       const lantern = createLanternMesh(0.75);
       lantern.position.set(0, -0.02, 0.12);
       heldSlot.add(lantern);
+    } else if (id === 21) {
+      // 3D piksel kalınlıklı Meşale modeli (3. şahıs / MP)
+      const torch = createTorchMesh(0.82);
+      torch.position.set(0, 0.06, 0.14);
+      torch.rotation.set(0.28, 0, 0);
+      heldSlot.add(torch);
+    } else if (BLOCKS[id]?.sign) {
+      const signTex = `textures/${BLOCKS[id].icon || 'oak_sign'}.png`;
+      const mesh = createExtrudedItemMesh(signTex, 0.42);
+      mesh.rotation.set(0.12, -Math.PI * 0.5, 0);
+      mesh.position.set(0, 0.04, 0.16);
+      heldSlot.add(mesh);
     } else {
       const b = BLOCKS[id];
       const sideName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';
@@ -306,6 +470,27 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
     }
   };
 
+  let lastCapeKey = '';
+  const setCape = (capeIdOrUrl) => {
+    const key = capeIdOrUrl || '';
+    if (key === lastCapeKey) return;
+    lastCapeKey = key;
+    if (!key) {
+      capePivot.visible = false;
+      return;
+    }
+    const url = (key.startsWith('data:') || key.startsWith('http') || key.startsWith('textures/'))
+      ? key
+      : generateCapeDataUrl(key);
+    if (!url) {
+      capePivot.visible = false;
+      return;
+    }
+    capeMat.map = loadPixelTexture(url);
+    capeMat.needsUpdate = true;
+    capePivot.visible = true;
+  };
+
   const setSkin = (newUrl) => {
     const nt = loadPixelTexture(newUrl || 'textures/entity/steve.png');
     baseMat.map = nt;
@@ -318,20 +503,23 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
     const hex = active ? 0xaa1818 : 0x000000;
     baseMat.emissive.setHex(hex);
     overMat.emissive.setHex(hex);
+    capeMat.emissive.setHex(hex);
     for (const am of armorMats) am.emissive.setHex(hex);
   };
 
   return {
     root,
     slim,
-    parts: { head: headPivot, torso: torsoPivot, rightArm: rightArmPivot, leftArm: leftArmPivot, rightLeg: rightLegPivot, leftLeg: leftLegPivot, heldSlot },
+    parts: { head: headPivot, torso: torsoPivot, cape: capePivot, rightArm: rightArmPivot, leftArm: leftArmPivot, rightLeg: rightLegPivot, leftLeg: leftLegPivot, heldSlot },
     setSkin,
+    setCape,
     setHurt,
     setArmor,
     setHeldItem,
     dispose() {
       baseMat.dispose();
       overMat.dispose();
+      capeMat.dispose();
       for (const am of armorMats) am.dispose();
     },
   };
@@ -423,11 +611,15 @@ export function updatePlayerRig(model, st, dt) {
   } else {
     parts.leftArm.rotation.z = 0;
     if (moving || inWaterTread) {
-      st.walkPhase = (st.walkPhase || 0) + dt * (inWaterTread ? 5.5 : Math.min(14, moveSpd * (sprint ? 2.4 : 2.0)));
+      // Sprint-Jump sürekliliği: koşarken zıpladığında havada koşma adımı devam eder
+      const airRate = (!st.onGround && sprint) ? 0.88 : 1.0;
+      st.walkPhase = (st.walkPhase || 0) + dt * (inWaterTread ? 5.5 : Math.min(14, moveSpd * (sprint ? 2.45 : 2.0) * airRate));
     }
     const targetAmp = inWaterTread
       ? (moving ? 0.48 : 0.22)
-      : (moving ? (!st.onGround ? 0.32 : (sprint ? 0.92 : (sneak ? 0.38 : 0.65))) : (!st.onGround ? 0.20 : 0));
+      : (moving
+        ? (!st.onGround ? (sprint ? 0.84 : 0.42) : (sprint ? 0.92 : (sneak ? 0.38 : 0.65)))
+        : (!st.onGround ? 0.20 : 0));
     st.limbAmp = THREE.MathUtils.lerp(st.limbAmp || 0, targetAmp, Math.min(1, dt * 11));
     const sw = Math.sin(st.walkPhase || 0) * st.limbAmp;
     parts.leftLeg.rotation.x = sw;
@@ -442,5 +634,16 @@ export function updatePlayerRig(model, st, dt) {
       parts.rightArm.rotation.x = (sneak ? 0.18 : 0) + (st.hasHeld ? -0.28 : 0) + sw * 0.82;
       parts.rightArm.rotation.z = 0;
     }
+  }
+
+  // 4) 3D Pelerin (Cape) Doğal Dalgalanma Fiziği (hız + düşüş + sprint-jump + eğilme)
+  if (parts.cape && parts.cape.visible) {
+    const vy = st.vy || 0;
+    const fallBoost = !st.onGround && vy < -0.5 ? Math.min(0.62, (-vy) * 0.055) : (!st.onGround && sprint ? 0.22 : 0);
+    const speedLift = Math.min(0.82, moveSpd * (sprint ? 0.135 : 0.095));
+    const sneakTilt = sneak ? 0.18 : 0;
+    const flutter = moving ? Math.sin((st.walkPhase || 0) * 2.0) * Math.min(0.065, moveSpd * 0.012) : Math.sin(performance.now() * 0.0022) * 0.015;
+    const targetCapeX = THREE.MathUtils.clamp(0.08 + speedLift + fallBoost + sneakTilt + flutter, 0.06, 1.25);
+    parts.cape.rotation.x = THREE.MathUtils.lerp(parts.cape.rotation.x, targetCapeX, Math.min(1, dt * 10));
   }
 }

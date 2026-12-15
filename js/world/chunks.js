@@ -213,6 +213,40 @@ export class ChunkManager {
     return true;
   }
 
+  // Sıfır donmalı toplu blok yazımı (TNT patlamaları + MP Rejoin tam dünya senkronu):
+  // Tüm blokları tek döngüde Uint8Array'e yazar ve etkilenen her chunk'ı YALNIZCA 1 KEZ re-mesh eder!
+  setBlocksBatch(edits, opts = {}) {
+    if (!Array.isArray(edits) || !edits.length) return 0;
+    const touched = new Set();
+    let applied = 0;
+    for (let i = 0; i < edits.length; i++) {
+      const e = edits[i];
+      const x = e[0], y = e[1], z = e[2], id = e[3];
+      if (y < MIN_Y || y > MAX_Y) continue;
+      const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+      const ck = key(cx, cz);
+      const c = this.chunks.get(ck);
+      if (!c) continue;
+      const lx = x - cx * 16, lz = z - cz * 16;
+      c.blocks[(y - MIN_Y) * 256 + lz * 16 + lx] = id;
+      c.dirty = true;
+      touched.add(ck);
+      if (lx === 0) touched.add(key(cx - 1, cz));
+      if (lx === 15) touched.add(key(cx + 1, cz));
+      if (lz === 0) touched.add(key(cx, cz - 1));
+      if (lz === 15) touched.add(key(cx, cz + 1));
+      applied++;
+    }
+    for (const ck of touched) {
+      const [cx, cz] = ck.split(',').map(Number);
+      this.enqueueMesh(cx, cz, true);
+    }
+    if (!opts.silent && this.onBatchEdit) {
+      try { this.onBatchEdit(edits); } catch {}
+    }
+    return applied;
+  }
+
   enqueueMesh(cx, cz, urgent = false) {
     const k = key(cx, cz);
     const c = this.chunks.get(k);

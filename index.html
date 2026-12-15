@@ -505,6 +505,23 @@
   </div>
 
 
+  <!-- Tabela (Sign) 4 Satırlı Düzenleme Modalı (MC 1.21.1) -->
+  <div id="signEditModal" class="hidden">
+    <div class="sign-edit-box" role="dialog" aria-modal="true" aria-label="Tabela Yazısını Düzenle">
+      <div class="sign-edit-title">Tabela Yazısını Düzenle</div>
+      <div class="sign-board-bg">
+        <input id="signLine0" class="sign-line-input" maxlength="16" placeholder="1. satır..." autocomplete="off" />
+        <input id="signLine1" class="sign-line-input" maxlength="16" placeholder="2. satır..." autocomplete="off" />
+        <input id="signLine2" class="sign-line-input" maxlength="16" placeholder="3. satır..." autocomplete="off" />
+        <input id="signLine3" class="sign-line-input" maxlength="16" placeholder="4. satır..." autocomplete="off" />
+      </div>
+      <div class="sign-edit-actions">
+        <button id="signSaveBtn" class="mc-btn green" type="button">✔ Tamam</button>
+        <button id="signCancelBtn" class="mc-btn" type="button">✕ İptal</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Ölüm ekranı -->
   <div id="deathScreen" class="hidden">
     <h1 id="deathTitle" data-i18n="death.title">💀 Öldün!</h1>
@@ -548,7 +565,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=37"></script>
-  <script type="module" src="js/ui/menu.js?v=37"></script>
+  <script type="module" src="js/main.js?v=38"></script>
+  <script type="module" src="js/ui/menu.js?v=38"></script>
 </body>
 </html>

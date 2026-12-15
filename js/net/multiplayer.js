@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getSupabaseConfig, hasSupabaseConfig } from './supabaseConfig.js';
-import { buildPlayerModel, getActiveSkinUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js';
 import { getPlayerName } from '../core/i18n.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
@@ -148,6 +148,9 @@ export class MultiplayerManager {
     this.onWorldTime = opts.onWorldTime || (() => {});
     this.onMobEvent = opts.onMobEvent || (() => {});
     this.onXpEvent = opts.onXpEvent || (() => {});
+    this.onRemoteSign = opts.onRemoteSign || (() => {});
+    this.onRemoteExplosion = opts.onRemoteExplosion || (() => {});
+    this.onAdminAction = opts.onAdminAction || (() => {});
 
     this.room = null;
     this.roomId = null;
@@ -157,8 +160,15 @@ export class MultiplayerManager {
     this.maxPlayers = 10;
     this.serverName = '';
     this.peers = new Map();
-    this._syncBufs = new Map(); // tid -> { total, parts, count }
+    this._syncBufs = new Map(); // tid -> { total, parts, count, timer, retries, peerKey, isP2P }
+    this._sentSyncs = new Map(); // tid -> { parts, peerKey, isP2P, ts }
+    this._gotFullSync = false;
     this._syncSeq = 1;
+    // Rol ve Moderasyon Sistemi (Host = kalıcı Kurucu OP)
+    this.roles = new Map(); // playerNameLower -> 'host' | 'op' | 'mod' | 'member'
+    this.bans = new Map();  // playerNameLower -> { name, reason, by }
+    this.muted = new Set(); // playerNameLower
+    this.selfRole = 'member';
     this._mobDeltaAcc = 0;
     this._mobTickNo = 0;
     this._timeSyncAcc = 0;
@@ -182,15 +192,24 @@ export class MultiplayerManager {
     this._sendWTime = null;
     this._sendMob = null;
     this._sendXp = null;
+    this._sendSign = null;
+    this._sendExplode = null;
+    this._sendCmd = null;
     this._stateAcc = 0;
     this._pingTimer = null;
     this._hbTimer = null;
     this._skinListener = (ev) => {
-      if (this._sendSkin) {
-        this._sendSkin({ name: getPlayerName(), skinUrl: ev.detail?.url || getActiveSkinUrl(), isHost: this.isHost });
-      }
+      const p = { name: getPlayerName(), skinUrl: ev.detail?.url || getActiveSkinUrl(), capeUrl: getActiveCapeUrl(), isHost: this.isHost };
+      if (this._sendSkin) this._sendSkin(p);
+      if (this._rtReady) this._rtBroadcast?.('skin', p);
+    };
+    this._capeListener = (ev) => {
+      const p = { name: getPlayerName(), skinUrl: getActiveSkinUrl(), capeUrl: ev.detail?.url || getActiveCapeUrl(), isHost: this.isHost };
+      if (this._sendSkin) this._sendSkin(p);
+      if (this._rtReady) this._rtBroadcast?.('skin', p);
     };
     window.addEventListener('mc-skin-change', this._skinListener);
+    window.addEventListener('mc-cape-change', this._capeListener);
     this._unloadHandler = () => {
       if (this.isHost && this.roomId) {
         try { this._sendShutdown?.({ reason: 'Host sunucuyu kapattı.' }); } catch {}
@@ -230,9 +249,10 @@ export class MultiplayerManager {
         }, 20_000);
         // İlk katılım & tekrarlı el sıkışma (geç katılanlar için %100 görünürlük)
         const announce = () => {
-          this._rtBroadcast('skin', { name: getPlayerName(), skinUrl: getActiveSkinUrl(), isHost: this.isHost });
+          this._rtBroadcast('skin', { name: getPlayerName(), skinUrl: getActiveSkinUrl(), capeUrl: getActiveCapeUrl(), isHost: this.isHost });
           const st = this.getLocalState();
           if (st) this._rtBroadcast('state', { ...st, isHost: this.isHost });
+          if (!this.isHost && !this._gotFullSync) this._rtBroadcast('sync', { op: 'req' });
           this._rtBroadcast('ping', { t: performance.now() });
         };
         announce();
@@ -258,23 +278,36 @@ export class MultiplayerManager {
   _handleIncomingEvent(ev, data, peerKey, isP2P) {
     if (!data) return;
     if (ev === 'skin') {
-      const p = this._ensurePeer(peerKey, data.name || 'Oyuncu', data.skinUrl || 'textures/entity/steve.png');
+      const pName = data.name || 'Oyuncu';
+      // Host Ban Kontrolü: yasaklı oyuncu odaya giremez!
+      if (this.isHost && this.bans.has(pName.toLowerCase())) {
+        const ban = this.bans.get(pName.toLowerCase());
+        const kickPkt = { op: 'kick', target: pName, reason: `Yasaklandın: ${ban.reason || 'Sunucu kuralı'}` };
+        if (isP2P && this._sendCmd) this._sendCmd(kickPkt, peerKey);
+        else this._rtBroadcast?.('cmd', kickPkt, peerKey.replace(/^rt:/, ''));
+        return;
+      }
+      const p = this._ensurePeer(peerKey, pName, data.skinUrl || 'textures/entity/steve.png');
       p.lastSeen = performance.now();
       if (isP2P) p.viaP2P = true;
-      if (data.isHost !== undefined) p.isHost = !!data.isHost;
+      if (data.isHost !== undefined) {
+        p.isHost = !!data.isHost;
+        if (p.isHost) this.roles.set(pName.toLowerCase(), 'host');
+      }
       if (data.name && data.name !== p.name) { p.name = data.name; this._updatePeerTag(p, p.name); }
       if (data.skinUrl && data.skinUrl !== p.skinUrl) { p.skinUrl = data.skinUrl; p.model.setSkin(data.skinUrl); }
+      if (data.capeUrl !== undefined && data.capeUrl !== p.capeUrl) { p.capeUrl = data.capeUrl; p.model.setCape(data.capeUrl); }
       if (!p.joinedAnnounced) {
         p.joinedAnnounced = true;
         this.onChat(`${p.name} oyuna katıldı`, 'ok');
-        // Karşılıklı el sıkışma: kendi bilgilerimizi hemen geri gönder
         if (!isP2P) {
-          this._rtBroadcast?.('skin', { name: getPlayerName(), skinUrl: getActiveSkinUrl(), isHost: this.isHost });
+          this._rtBroadcast?.('skin', { name: getPlayerName(), skinUrl: getActiveSkinUrl(), capeUrl: getActiveCapeUrl(), isHost: this.isHost });
           const st = this.getLocalState();
           if (st) this._rtBroadcast?.('state', { ...st, isHost: this.isHost });
         }
         if (this.isHost) {
           heartbeatServer(this.roomId, this.playerCount);
+          this._broadcastRoles();
           if (!p._synced) {
             p._synced = true;
             this._sendFullSnapshotTo(peerKey, isP2P);
@@ -284,6 +317,9 @@ export class MultiplayerManager {
       return;
     }
     if (ev === 'state') {
+      const existing = this.peers.get(peerKey);
+      // P2P zaten bağlıysa 170ms'lik yavaş Realtime WSS state paketini yoksay (sıfır rubber-banding!)
+      if (existing && existing.viaP2P && !isP2P) return;
       const p = this._ensurePeer(peerKey, data.name || 'Oyuncu', 'textures/entity/steve.png');
       p.lastSeen = performance.now();
       if (isP2P) p.viaP2P = true;
@@ -294,6 +330,7 @@ export class MultiplayerManager {
         this.onChat(`${p.name} oyuna katıldı`, 'ok');
         if (this.isHost) {
           heartbeatServer(this.roomId, this.playerCount);
+          this._broadcastRoles();
           if (!p._synced) {
             p._synced = true;
             this._sendFullSnapshotTo(peerKey, isP2P);
@@ -317,10 +354,21 @@ export class MultiplayerManager {
       if (hKey !== p.heldKey) { p.heldKey = hKey; p.model.setHeldItem(data.heldId, data.heldKind); }
       return;
     }
-    if (ev === 'sync' && !this.isHost) {
-      this._receiveSyncChunk(data);
+    if (ev === 'sync') {
+      if (this.isHost) {
+        if (data.op === 'req') {
+          this._sendFullSnapshotTo(peerKey, isP2P);
+        } else if (data.op === 'nack' && data.tid && Array.isArray(data.missing)) {
+          this._resendMissingSyncChunks(data.tid, data.missing, peerKey, isP2P);
+        }
+      } else {
+        this._receiveSyncChunk(data, peerKey, isP2P);
+      }
       return;
     }
+    if (ev === 'sign') { this.onRemoteSign(data); return; }
+    if (ev === 'explode') { this.onRemoteExplosion(data); return; }
+    if (ev === 'cmd') { this._handleAdminPacket(data, peerKey, isP2P); return; }
     if (ev === 'wtime' && !this.isHost) {
       this.onWorldTime(data);
       return;
@@ -345,7 +393,8 @@ export class MultiplayerManager {
     }
     if (ev === 'pong' && typeof data.t === 'number') {
       const p = this.peers.get(peerKey);
-      if (p) {
+      // P2P bağlıysa yavaş Realtime WSS pong'unun LAN pingini 170ms'e bozmasına izin verme!
+      if (p && !(p.viaP2P && !isP2P)) {
         const rtt = Math.max(1, Math.round(performance.now() - data.t));
         p.pingMs = p.pingMs ? Math.round(p.pingMs * 0.6 + rtt * 0.4) : rtt;
       }
@@ -373,6 +422,10 @@ export class MultiplayerManager {
     await this.leave();
     this.roomId = cfg.roomId;
     this.isHost = !!cfg.isHost;
+    this.selfRole = this.isHost ? 'host' : 'member';
+    this.roles.clear();
+    if (this.isHost) this.roles.set(getPlayerName().toLowerCase(), 'host');
+    this._gotFullSync = this.isHost;
     this.allowCheats = cfg.allowCheats !== false;
     this.maxPlayers = Math.max(2, Math.min(10, +cfg.maxPlayers || 10));
     this.serverName = cfg.serverName || 'Sunucu';
@@ -424,6 +477,9 @@ export class MultiplayerManager {
     const [sendWTime, getWTime] = this.room.makeAction('wtime');
     const [sendMob, getMob] = this.room.makeAction('mob');
     const [sendXp, getXp] = this.room.makeAction('xp');
+    const [sendSign, getSign] = this.room.makeAction('sign');
+    const [sendExplode, getExplode] = this.room.makeAction('explode');
+    const [sendCmd, getCmd] = this.room.makeAction('cmd');
 
     this._sendState = sendState;
     this._sendSkin = sendSkin;
@@ -439,17 +495,21 @@ export class MultiplayerManager {
     this._sendWTime = sendWTime;
     this._sendMob = sendMob;
     this._sendXp = sendXp;
+    this._sendSign = sendSign;
+    this._sendExplode = sendExplode;
+    this._sendCmd = sendCmd;
 
     this.room.onPeerJoin((peerId) => {
       if (this.peers.size + 1 >= this.maxPlayers) return;
       const peer = this._ensurePeer(peerId, 'Oyuncu', 'textures/entity/steve.png');
-      // Yeni gelene hemen kendi skin + adımızı gönder
-      sendSkin({ name: getPlayerName(), skinUrl: getActiveSkinUrl(), isHost: this.isHost }, peerId);
+      peer.viaP2P = true;
+      sendSkin({ name: getPlayerName(), skinUrl: getActiveSkinUrl(), capeUrl: getActiveCapeUrl(), isHost: this.isHost }, peerId);
       const st = this.getLocalState();
       if (st) sendState({ ...st, isHost: this.isHost }, peerId);
       sendPing({ t: performance.now() }, peerId);
       if (this.isHost) {
         heartbeatServer(this.roomId, this.playerCount);
+        this._broadcastRoles();
         if (!peer._synced) {
           peer._synced = true;
           this._sendFullSnapshotTo(peerId, true);
@@ -479,11 +539,19 @@ export class MultiplayerManager {
     getWTime((data, peerId) => this._handleIncomingEvent('wtime', data, peerId, true));
     getMob((data, peerId) => this._handleIncomingEvent('mob', data, peerId, true));
     getXp((data, peerId) => this._handleIncomingEvent('xp', data, peerId, true));
+    getSign((data, peerId) => this._handleIncomingEvent('sign', data, peerId, true));
+    getExplode((data, peerId) => this._handleIncomingEvent('explode', data, peerId, true));
+    getCmd((data, peerId) => this._handleIncomingEvent('cmd', data, peerId, true));
 
     this._pingTimer = setInterval(() => {
       const now = performance.now();
+      let hasNonP2P = false;
+      for (const p of this.peers.values()) {
+        if (!p.viaP2P) hasNonP2P = true;
+      }
+      // Doğrudan P2P ping (LAN'da 2-15ms!) — Realtime WSS ping sadece P2P olmayan peer varsa gider!
       if (this.room && this._sendPing && this.peers.size) this._sendPing({ t: now });
-      if (this._rtReady) this._rtBroadcast?.('ping', { t: now });
+      if (this._rtReady && (hasNonP2P || this.peers.size === 0)) this._rtBroadcast?.('ping', { t: now });
       // 18 sn sessiz kalan Realtime peer'ları temizle
       for (const [pid, p] of this.peers) {
         if (!p.viaP2P && p.lastSeen && now - p.lastSeen > 18_000) {
@@ -619,16 +687,201 @@ export class MultiplayerManager {
     if (this._rtReady) this._rtBroadcast?.('chat', payload);
   }
 
+  getRoleOf(name) {
+    const k = String(name || '').trim().toLowerCase();
+    if (!k) return 'member';
+    if (this.isHost && k === getPlayerName().toLowerCase()) return 'host';
+    return this.roles.get(k) || 'member';
+  }
+
+  roleRank(role) {
+    return role === 'host' ? 3 : role === 'op' ? 2 : role === 'mod' ? 1 : 0;
+  }
+
+  canExecuteCommand(actorName, cmd, targetName = '') {
+    const actorRole = this.getRoleOf(actorName);
+    const aRank = this.roleRank(actorRole);
+    const targetRole = targetName ? this.getRoleOf(targetName) : 'member';
+    const tRank = this.roleRank(targetRole);
+    const c = String(cmd || '').toLowerCase();
+    // Herkese açık temel komutlar
+    if (['help', 'list', 'ping'].includes(c)) return { ok: true };
+    // Host (Kurucu) her şeye yetkilidir ve kimse tarafından hedef alınamaz!
+    if (targetName && targetRole === 'host' && actorRole !== 'host' && ['kick', 'ban', 'mute', 'deop', 'unmod', 'kill', 'clear'].includes(c)) {
+      return { ok: false, reason: 'Kurucu (Host) üzerinde bu işlem yapılamaz!' };
+    }
+    if (actorRole === 'host') return { ok: true };
+    // OP komutları
+    const opOnly = ['op', 'deop', 'mod', 'unmod', 'ban', 'unban', 'gamemode', 'give', 'heal', 'kill'];
+    if (opOnly.includes(c)) {
+      if (aRank < 2) return { ok: false, reason: 'Bu komutu kullanmak için yetkin yok (Gerekli: OP).' };
+      if (targetName && tRank >= aRank) return { ok: false, reason: 'Kendi seviyendeki veya üstündeki bir oyuncuya işlem yapamazsın.' };
+      return { ok: true };
+    }
+    // Moderatör komutları
+    const modCmds = ['kick', 'mute', 'unmute', 'tp', 'clear', 'effect', 'time', 'weather'];
+    if (modCmds.includes(c)) {
+      if (aRank < 1) return { ok: false, reason: 'Bu komutu kullanmak için yetkin yok (Gerekli: Mod veya OP).' };
+      if (targetName && tRank >= aRank) return { ok: false, reason: 'Moderatör yalnızca normal üyeler üzerinde işlem yapabilir.' };
+      return { ok: true };
+    }
+    if (aRank < 2 && !this.allowCheats) return { ok: false, reason: 'Bu sunucuda hileler kapalı (OP yetkisi gerekir).' };
+    return { ok: true };
+  }
+
+  _broadcastRoles() {
+    if (!this.isHost) return;
+    const obj = {};
+    for (const [k, v] of this.roles) obj[k] = v;
+    const pkt = { op: 'roles', roles: obj };
+    if (this._sendCmd) this._sendCmd(pkt);
+    if (this._rtReady) this._rtBroadcast?.('cmd', pkt);
+  }
+
+  sendSignUpdate(data) {
+    if (!data) return;
+    if (this._sendSign) this._sendSign(data);
+    if (this._rtReady) this._rtBroadcast?.('sign', data);
+  }
+
+  sendExplosion(data) {
+    if (!data) return;
+    if (this._sendExplode) this._sendExplode(data);
+    if (this._rtReady) this._rtBroadcast?.('explode', data);
+  }
+
+  sendAdminCommand(payload) {
+    if (!payload) return;
+    const pkt = { ...payload, by: getPlayerName() };
+    if (this.isHost) {
+      this._handleAdminPacket(pkt, 'self', true);
+    } else {
+      if (this._sendCmd) this._sendCmd(pkt);
+      if (this._rtReady) this._rtBroadcast?.('cmd', pkt);
+    }
+  }
+
+  _handleAdminPacket(data, peerKey, isP2P) {
+    if (!data || !data.op) return;
+    if (data.op === 'roles' && data.roles && !this.isHost) {
+      this.roles.clear();
+      for (const [k, v] of Object.entries(data.roles)) this.roles.set(k, v);
+      this.selfRole = this.getRoleOf(getPlayerName());
+      return;
+    }
+    if (data.op === 'kick') {
+      const me = getPlayerName().toLowerCase();
+      if (!data.target || data.target.toLowerCase() === me) {
+        const reason = data.reason || 'Sunucudan atıldın.';
+        this.leave().finally(() => { this.onHostShutdown(reason); });
+      }
+      return;
+    }
+    if (data.op === 'exec' && !this.isHost) {
+      const me = getPlayerName().toLowerCase();
+      if (!data.target || data.target === '@a' || data.target.toLowerCase() === me) {
+        this.onAdminAction(data);
+      }
+      return;
+    }
+    // Host otoriter yetki doğrulaması ve uygulama
+    if (this.isHost) {
+      const actor = data.by || this.peers.get(peerKey)?.name || 'Oyuncu';
+      const perm = this.canExecuteCommand(actor, data.cmd || data.op, data.target || '');
+      if (!perm.ok) {
+        if (peerKey === 'self') this.onChat(perm.reason, 'err');
+        else this.sendChat(`[Yetki] ${actor}: ${perm.reason}`);
+        return;
+      }
+      const tgtLower = String(data.target || '').toLowerCase();
+      if (data.op === 'set_role' && tgtLower) {
+        const newRole = data.role || 'member';
+        if (newRole === 'member') this.roles.delete(tgtLower);
+        else this.roles.set(tgtLower, newRole);
+        this._broadcastRoles();
+        this.onChat(`${data.target} artık ${newRole.toUpperCase()} rolünde.`, 'ok');
+        this.sendChat(`${data.target} artık ${newRole.toUpperCase()} rolünde.`);
+        return;
+      }
+      if (data.op === 'ban' && tgtLower) {
+        this.bans.set(tgtLower, { name: data.target, reason: data.reason || 'Yasaklandı', by: actor });
+        const peer = this.findPeerByName(data.target);
+        if (peer) {
+          const kp = { op: 'kick', target: peer.name, reason: `Sunucudan yasaklandın (${data.reason || 'Kural ihlali'})` };
+          if (this._sendCmd) this._sendCmd(kp, peer.id);
+          if (this._rtReady) this._rtBroadcast?.('cmd', kp, peer.id.replace(/^rt:/, ''));
+        }
+        this.onChat(`${data.target} sunucudan yasaklandı.`, 'err');
+        return;
+      }
+      if (data.op === 'unban' && tgtLower) {
+        this.bans.delete(tgtLower);
+        this.onChat(`${data.target} yasağı kaldırıldı.`, 'ok');
+        return;
+      }
+      if (data.op === 'mute' && tgtLower) {
+        this.muted.add(tgtLower);
+        this.onChat(`${data.target} susturuldu.`, 'sys');
+        return;
+      }
+      if (data.op === 'unmute' && tgtLower) {
+        this.muted.delete(tgtLower);
+        this.onChat(`${data.target} susturması kaldırıldı.`, 'ok');
+        return;
+      }
+      if (data.op === 'kick_req' && tgtLower) {
+        const peer = this.findPeerByName(data.target);
+        if (peer) {
+          const kp = { op: 'kick', target: peer.name, reason: data.reason || `${actor} tarafından atıldın.` };
+          if (this._sendCmd) this._sendCmd(kp, peer.id);
+          if (this._rtReady) this._rtBroadcast?.('cmd', kp, peer.id.replace(/^rt:/, ''));
+          this.onChat(`${peer.name} sunucudan atıldı.`, 'sys');
+        }
+        return;
+      }
+      if (data.op === 'exec') {
+        // Hedef Host ise yerelde uygula, diğer oyunculara yayınla
+        const me = getPlayerName().toLowerCase();
+        if (!data.target || data.target === '@a' || tgtLower === me) {
+          this.onAdminAction(data);
+        }
+        if (this._sendCmd) this._sendCmd(data);
+        if (this._rtReady) this._rtBroadcast?.('cmd', data);
+      }
+    }
+  }
+
   getPlayerList() {
     const selfName = getPlayerName();
     let selfPing = 0;
-    if (!this.isHost && this.peers.size) {
+    let avgClientPing = 0;
+    if (this.isHost) {
+      const pings = [...this.peers.values()].map((p) => p.pingMs || 0).filter((v) => v > 0);
+      avgClientPing = pings.length ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length) : 0;
+      selfPing = 0;
+    } else if (this.peers.size) {
       const hostPeer = [...this.peers.values()].find((p) => p.isHost) || [...this.peers.values()][0];
       selfPing = hostPeer?.pingMs || 0;
     }
-    const list = [{ id: 'self', name: selfName, isHost: this.isHost, ping: selfPing, self: true }];
+    const list = [{
+      id: 'self',
+      name: selfName,
+      isHost: this.isHost,
+      role: this.getRoleOf(selfName),
+      ping: selfPing,
+      avgClientPing,
+      self: true,
+    }];
     for (const p of this.peers.values()) {
-      list.push({ id: p.id, name: p.name, isHost: !!p.isHost, ping: p.pingMs || 0, self: false, pos: p.pos });
+      list.push({
+        id: p.id,
+        name: p.name,
+        isHost: !!p.isHost,
+        role: p.isHost ? 'host' : this.getRoleOf(p.name),
+        ping: p.pingMs || 0,
+        self: false,
+        pos: p.pos,
+      });
     }
     list.sort((a, b) => (b.isHost ? 1 : 0) - (a.isHost ? 1 : 0) || a.name.localeCompare(b.name));
     return list;
@@ -663,19 +916,25 @@ export class MultiplayerManager {
     await this.leave();
   }
 
-  // ===== PARÇALI TAM DÜNYA SENKRONİZASYONU (<=14 KB CHUNKED TRANSFER) =====
+  // ===== PARÇALI + KAYIPSIZ (ACK/NACK RETRY) TAM DÜNYA SENKRONİZASYONU =====
   _sendFullSnapshotTo(peerKey, isP2P) {
     if (!this.isHost) return;
     const snap = this.getFullWorldSnapshot?.();
     if (!snap) return;
     try {
       const json = JSON.stringify(snap);
-      const CHUNK = 13500; // WebRTC 16 KB SCTP paket limitinin güvenle altında
+      const CHUNK = 13500;
       const total = Math.max(1, Math.ceil(json.length / CHUNK));
       const tid = `${this.selfId}-${this._syncSeq++}`;
+      const parts = new Array(total);
+      for (let i = 0; i < total; i++) parts[i] = json.slice(i * CHUNK, (i + 1) * CHUNK);
+      this._sentSyncs.set(tid, { parts, peerKey, isP2P, ts: Date.now() });
+      // 30 sn eski kayıtları temizle
+      for (const [k, v] of this._sentSyncs) {
+        if (Date.now() - v.ts > 30_000) this._sentSyncs.delete(k);
+      }
       const sendOne = (idx) => {
-        const part = json.slice(idx * CHUNK, (idx + 1) * CHUNK);
-        const pkt = { tid, idx, total, chunk: part };
+        const pkt = { op: 'chunk', tid, idx, total, chunk: parts[idx] };
         if (isP2P && this._sendSync && !peerKey.startsWith('rt:')) {
           this._sendSync(pkt, peerKey);
         } else if (this._rtReady) {
@@ -683,29 +942,58 @@ export class MultiplayerManager {
         }
       };
       for (let i = 0; i < total; i++) {
-        setTimeout(() => sendOne(i), i * 16);
+        setTimeout(() => sendOne(i), i * 14);
       }
     } catch {}
   }
 
-  _receiveSyncChunk(data) {
+  _resendMissingSyncChunks(tid, missing, peerKey, isP2P) {
+    const rec = this._sentSyncs.get(tid);
+    if (!rec) return;
+    for (let j = 0; j < missing.length; j++) {
+      const idx = missing[j];
+      if (idx < 0 || idx >= rec.parts.length) continue;
+      setTimeout(() => {
+        const pkt = { op: 'chunk', tid, idx, total: rec.parts.length, chunk: rec.parts[idx] };
+        if (isP2P && this._sendSync && !peerKey.startsWith('rt:')) this._sendSync(pkt, peerKey);
+        else if (this._rtReady) this._rtBroadcast?.('sync', pkt, peerKey.replace(/^rt:/, ''));
+      }, j * 14);
+    }
+  }
+
+  _receiveSyncChunk(data, peerKey, isP2P) {
     if (!data || !data.tid || typeof data.chunk !== 'string') return;
     let buf = this._syncBufs.get(data.tid);
     if (!buf) {
-      buf = { total: data.total || 1, parts: new Array(data.total || 1), count: 0 };
+      buf = { total: data.total || 1, parts: new Array(data.total || 1), count: 0, retries: 0, timer: null };
       this._syncBufs.set(data.tid, buf);
     }
     if (buf.parts[data.idx] === undefined) {
       buf.parts[data.idx] = data.chunk;
       buf.count++;
     }
+    if (buf.timer) { clearTimeout(buf.timer); buf.timer = null; }
     if (buf.count >= buf.total) {
       this._syncBufs.delete(data.tid);
+      this._gotFullSync = true;
       try {
         const snap = JSON.parse(buf.parts.join(''));
         this.onFullWorldSync(snap);
       } catch {}
+      return;
     }
+    // 650ms içinde kalan parçalar gelmezse eksik sıra numaralarını (NACK) Host'tan tekrar iste!
+    buf.timer = setTimeout(() => {
+      if (!this._syncBufs.has(data.tid)) return;
+      if (buf.retries >= 3) { this._syncBufs.delete(data.tid); return; }
+      buf.retries++;
+      const missing = [];
+      for (let i = 0; i < buf.total; i++) if (buf.parts[i] === undefined) missing.push(i);
+      if (!missing.length) return;
+      const nack = { op: 'nack', tid: data.tid, missing };
+      if (isP2P && this._sendSync && !peerKey.startsWith('rt:')) this._sendSync(nack, peerKey);
+      else if (this._rtReady) this._rtBroadcast?.('sync', nack, peerKey.replace(/^rt:/, ''));
+    }, 650);
   }
 
   // Otoriter Mob & XP Ağ Olayları
@@ -839,12 +1127,21 @@ export class MultiplayerManager {
       const st = this.getLocalState();
       if (st && this._sendState) this._sendState({ ...st, isHost: this.isHost });
     }
-    // 10 Hz Supabase Realtime WSS yedeği (P2P bağlanmayan uzak/NAT'lı oyuncular için)
+    // 10 Hz Supabase Realtime WSS yedeği — YALNIZCA P2P bağlanmamış uzak peer varsa gönder!
+    // (Tüm oyuncular doğrudan LAN/WebRTC P2P bağlıysa Supabase relay kullanılmaz -> 170ms gecikme tamamen kalkar!)
     this._rtStateAcc += dt;
     if (this._rtReady && this._rtStateAcc >= 0.1) {
       this._rtStateAcc = 0;
-      const st = this.getLocalState();
-      if (st) this._rtBroadcast?.('state', { ...st, isHost: this.isHost });
+      let needRelay = this.peers.size === 0;
+      if (!needRelay) {
+        for (const pp of this.peers.values()) {
+          if (!pp.viaP2P) { needRelay = true; break; }
+        }
+      }
+      if (needRelay) {
+        const st = this.getLocalState();
+        if (st) this._rtBroadcast?.('state', { ...st, isHost: this.isHost });
+      }
     }
 
     // Uzak oyuncuları yumuşak interpolasyon + MC 1.21.1 kinematik animasyonlar (updatePlayerRig)
@@ -932,6 +1229,11 @@ export class MultiplayerManager {
     this.roomId = null;
     this.isHost = false;
     this._syncBufs.clear();
-    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = this._sendSync = this._sendWTime = this._sendMob = this._sendXp = null;
+    this._sentSyncs.clear();
+    this._gotFullSync = false;
+    this.roles.clear();
+    this.bans.clear();
+    this.muted.clear();
+    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = this._sendSync = this._sendWTime = this._sendMob = this._sendXp = this._sendSign = this._sendExplode = this._sendCmd = null;
   }
 }

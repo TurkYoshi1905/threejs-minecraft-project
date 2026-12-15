@@ -27,7 +27,7 @@ const CATS = {
     71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 107, 108,
     143, 144, 145, 146, 147, 148, 149, 169, 197,
     170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 190,
-    198, 199, 214, 215, 216, 217, 218, 229,
+    198, 199, 214, 215, 216, 217, 218, 229, 200, 201, 202, 203,
     162, 163, 164, 165, 166, 167, 182, 183, 184, 185,
     186, 187, 188, 189, 192, 193, 194, 195, 196,
     28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
@@ -36,9 +36,9 @@ const CATS = {
     64, 66, 69
   ],
   slabs: [182, 162, 163, 164, 165, 183, 184, 185, 166, 167, 186, 192, 193, 194, 187, 188, 189, 195, 196, 197, 143, 144, 145, 146, 147, 148, 149, 169],
-  degerli: [11, 12, 23, 13, 75, 77, 79, 81, 71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 107, 229, 10, 14, 104, 105, 106, 102, 103, 101, 133, 134, 135, 136, 137, 300, 301],
-  alet: [142, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 100, 101, 105, 106, 102, 103, 104, 131, 221, 222, 223, 225, 226, 300, 301, 302, 303],
-  armor: [150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 139, 140, 141, 87],
+  degerli: [11, 12, 23, 13, 75, 77, 79, 81, 71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 107, 229, 10, 14, 104, 105, 106, 102, 103, 101, 133, 134, 135, 136, 137, 300, 301, 317],
+  alet: [142, 110, 111, 112, 113, 114, 323, 115, 116, 117, 118, 119, 325, 120, 121, 122, 123, 124, 324, 125, 126, 127, 128, 129, 322, 326, 100, 101, 105, 106, 102, 103, 104, 317, 131, 221, 222, 223, 225, 226, 300, 301, 302, 303],
+  armor: [312, 313, 314, 315, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 318, 319, 320, 321, 139, 140, 141, 87],
   yemek: [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 220, 224, 227, 228],
   eggs: [230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 304, 305, 306, 307, 308, 309, 310, 311],
 };
@@ -942,6 +942,49 @@ export class InventoryUI {
       this.clickGrid(index, e);
       return;
     }
+    // Zırh slotu tıklaması: tek sol tıkla giy/değiştir/çıkar, Shift+tıkla çantaya geri al
+    if (area === 'armor') {
+      const slotName = ARMOR_SLOTS[index];
+      if (!slotName) return;
+      const cur = this.armor[slotName];
+      if (shift && cur) {
+        // Shift+tık: giyili zırhı çantaya/hotbara aktar
+        const targetBags = [this.main, this.hotbar];
+        let moved = false;
+        for (const bag of targetBags) {
+          const empty = bag.findIndex((x) => !x);
+          if (empty >= 0) {
+            bag[empty] = cur;
+            this.armor[slotName] = null;
+            moved = true;
+            break;
+          }
+        }
+        if (moved) {
+          this.renderArmorSlots(); this.renderMain(); this.renderHot();
+          this.onChange();
+        }
+        return;
+      }
+      if (!this.cursor && cur) {
+        // Boş elle zırh slotuna tık -> ele al
+        this.cursor = cur;
+        this.armor[slotName] = null;
+      } else if (this.cursor) {
+        // İmleçte zırh varken tek sol tık -> uygun slota giy veya mevcut zırhla takas et
+        const ck = this.cursor.kind || kindOf(this.cursor.id);
+        const def = ck === 'item' ? ITEMS[this.cursor.id] : null;
+        if (def && def.armorSlot === slotName) {
+          this.armor[slotName] = this.cursor;
+          this.cursor = cur || null;
+        }
+      }
+      this.renderArmorSlots();
+      if (!this.cursor) this.hideGhost();
+      else this.refreshGhost();
+      this.onChange();
+      return;
+    }
     const arr = area === 'hot' ? this.hotbar : this.main;
     if (shift) { this.quickMove(area, index); return; }
     const cur = arr[index];
@@ -1101,6 +1144,16 @@ export class InventoryUI {
 
     const to = area === 'hot' ? this.main : this.hotbar;
     const skind = s.kind || kindOf(s.id);
+    // Shift + Sol Tık Zırh: otomatik olarak eşleşen zırh slotuna giy (doluysa takas et)
+    if (skind === 'item' && ITEMS[s.id]?.armorSlot) {
+      const aSlot = ITEMS[s.id].armorSlot;
+      const prev = this.armor[aSlot] || null;
+      this.armor[aSlot] = s;
+      from[index] = prev;
+      this.renderArmorSlots(); this.renderMain(); this.renderHot();
+      this.onChange();
+      return;
+    }
     // Alet: ilk boş slota taşı
     if (skind === 'item' && ITEMS[s.id]?.tool) {
       const empty = to.findIndex((x) => !x);

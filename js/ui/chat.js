@@ -10,7 +10,7 @@ import { blockName, itemName } from '../core/names.js';
 //   clearInv(), kill(), pos(), releaseLock(), relock()
 // }
 
-const CMDS = ['clear', 'difficulty', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kill', 'list', 'locate', 'say', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'weather'];
+const CMDS = ['ban', 'clear', 'deop', 'difficulty', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kick', 'kill', 'list', 'locate', 'mod', 'mute', 'op', 'ping', 'say', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'unban', 'unmod', 'unmute', 'weather'];
 const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'enderman', 'slime', 'drowned', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox', 'horse', 'bee', 'villager', 'iron_golem', 'snow_golem'];
 const SUGGEST_EFFECTS = ['invisibility', 'night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'weakness', 'regeneration', 'poison', 'absorption', 'resistance', 'fire_resistance', 'water_breathing', 'haste', 'mining_fatigue', 'blindness', 'levitation'];
 const SUGGEST_TIMES = ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'];
@@ -52,6 +52,7 @@ export function resolveBlock(query) {
     'raw_iron_block': 83, 'raw_gold_block': 84, 'raw_copper_block': 85,
     'command_block': 168, 'komut_bloku': 168, 'komut_blogu': 168, 'komutbloğu': 168,
     'glowstone': 176, 'sea_lantern': 181, 'red_bed': 190, 'bed': 190, 'ladder': 197, 'merdiven': 197,
+    'oak_sign': 200, 'sign': 200, 'tabela': 200, 'birch_sign': 201, 'spruce_sign': 202, 'dark_oak_sign': 203,
   };
   if (EN_BLOCKS[q]) return EN_BLOCKS[q];
 
@@ -106,6 +107,10 @@ export function resolveItem(query) {
     'iron_sword': 127,
     'golden_sword': 128, 'gold_sword': 128,
     'diamond_sword': 129, 'shears': 142, 'makas': 142,
+    'leather_helmet': 312, 'leather_chestplate': 313, 'leather_leggings': 314, 'leather_boots': 315,
+    'netherite_ingot': 317, 'netherite': 317,
+    'netherite_helmet': 318, 'netherite_chestplate': 319, 'netherite_leggings': 320, 'netherite_boots': 321,
+    'netherite_sword': 322, 'netherite_pickaxe': 323, 'netherite_axe': 324, 'netherite_shovel': 325, 'netherite_hoe': 326,
   };
   if (EN_ITEMS[q]) return EN_ITEMS[q];
 
@@ -381,20 +386,33 @@ export class ChatUI {
         const m = (a[0] || '').toLowerCase();
         const mode = m.startsWith('c') || m === '1' ? 'creative' : m.startsWith('s') || m === '0' ? 'survival' : null;
         if (!mode) return { text: t('chat.usageGamemode'), cls: 'err' };
+        const tgt = a[1];
+        if (tgt && window.__mp?.active && tgt.toLowerCase() !== '@s' && tgt.toLowerCase() !== getPlayerName().toLowerCase()) {
+          const perm = window.__mp.canExecuteCommand(getPlayerName(), 'gamemode', tgt === '@a' ? '' : tgt);
+          if (!perm.ok) return { text: perm.reason, cls: 'err' };
+          window.__mp.sendAdminCommand({ op: 'exec', cmd: 'gamemode', target: tgt, mode });
+          return { text: `${tgt} oyun modu: ${mode}`, cls: 'ok' };
+        }
         A.setGamemode(mode);
         return { text: t('chat.gamemodeSet', mode), cls: 'ok' };
       }
       case 'give': {
         if (!a[0]) return { text: t('chat.usageGive'), cls: 'err' };
         let parts = [...a];
-        const first = parts[0].toLowerCase();
+        let remoteTarget = null;
+        const firstRaw = parts[0];
+        const first = firstRaw.toLowerCase();
         if (['@p', '@s', '@a', '@e', 'player', 'oyuncu', 'steve', 'alex'].includes(first)) {
+          if (first === '@a' && window.__mp?.active) remoteTarget = '@a';
           parts.shift();
         } else if (parts.length >= 2) {
           const r1 = resolveBlock(first) || resolveItem(first);
           if (!r1) {
             const r2 = resolveBlock(parts.slice(1).join(' ')) || resolveItem(parts.slice(1).join(' ')) || resolveBlock(parts[1]) || resolveItem(parts[1]);
-            if (r2) parts.shift();
+            if (r2) {
+              if (window.__mp?.active && first !== getPlayerName().toLowerCase()) remoteTarget = firstRaw;
+              parts.shift();
+            }
           }
         }
         if (!parts.length) return { text: t('chat.usageGive'), cls: 'err' };
@@ -409,6 +427,12 @@ export class ChatUI {
         if (bid) {
           if (bid === 16) return { text: t('chat.noWaterBlock'), cls: 'err' };
           if (bid === 86) return { text: t('chat.noFireBlock'), cls: 'err' };
+          if (remoteTarget && window.__mp?.active) {
+            const perm = window.__mp.canExecuteCommand(getPlayerName(), 'give', remoteTarget === '@a' ? '' : remoteTarget);
+            if (!perm.ok) return { text: perm.reason, cls: 'err' };
+            window.__mp.sendAdminCommand({ op: 'exec', cmd: 'give', target: remoteTarget, itemId: bid, count, kind: 'block' });
+            return { text: `${remoteTarget} oyuncusuna ${count}× ${blockName(bid)} verildi.`, cls: 'ok' };
+          }
           const ok = A.give(bid, count, 'block');
           return ok
             ? { text: t('chat.gave', count, blockName(bid)), cls: 'ok' }
@@ -417,6 +441,12 @@ export class ChatUI {
         const iid = resolveItem(q);
         if (iid) {
           const c = ITEMS[iid]?.tool ? 1 : count;
+          if (remoteTarget && window.__mp?.active) {
+            const perm = window.__mp.canExecuteCommand(getPlayerName(), 'give', remoteTarget === '@a' ? '' : remoteTarget);
+            if (!perm.ok) return { text: perm.reason, cls: 'err' };
+            window.__mp.sendAdminCommand({ op: 'exec', cmd: 'give', target: remoteTarget, itemId: iid, count: c, kind: 'item' });
+            return { text: `${remoteTarget} oyuncusuna ${c}× ${itemName(iid)} verildi.`, cls: 'ok' };
+          }
           const ok = A.give(iid, c, 'item');
           return ok
             ? { text: t('chat.gave', c, itemName(iid)), cls: 'ok' }
@@ -505,16 +535,74 @@ export class ChatUI {
         return { text: t('chat.currentTime', A.getTime()), cls: 'sys' };
       }
       case 'seed': return { text: t('chat.seed', A.seed()), cls: 'sys' };
-      case 'clear': A.clearInv(); return { text: t('chat.inventoryCleared'), cls: 'ok' };
+      case 'ping': {
+        if (window.__mp?.active) {
+          const list = window.__mp.getPlayerList();
+          const me = list.find((p) => p.self);
+          const ms = me?.ping || 0;
+          return { text: me?.isHost ? `Ping: 0 ms (HOST${me.avgClientPing ? `, ort. istemci: ${me.avgClientPing} ms` : ''})` : `Ping: ${ms} ms`, cls: 'ok' };
+        }
+        return { text: 'Ping: 0 ms (Tek Oyunculu)', cls: 'sys' };
+      }
+      case 'op':
+      case 'deop':
+      case 'mod':
+      case 'unmod':
+      case 'kick':
+      case 'ban':
+      case 'unban':
+      case 'mute':
+      case 'unmute': {
+        if (!window.__mp?.active) return { text: 'Bu komut yalnızca Çok Oyunculu sunucularda çalışır.', cls: 'err' };
+        const tgt = a[0];
+        if (!tgt) return { text: `Kullanım: /${cmd} <oyuncu> [sebep]`, cls: 'err' };
+        const reason = a.slice(1).join(' ');
+        const perm = window.__mp.canExecuteCommand(getPlayerName(), cmd, tgt);
+        if (!perm.ok) return { text: perm.reason, cls: 'err' };
+        if (cmd === 'op') window.__mp.sendAdminCommand({ op: 'set_role', cmd, target: tgt, role: 'op' });
+        else if (cmd === 'deop' || cmd === 'unmod') window.__mp.sendAdminCommand({ op: 'set_role', cmd, target: tgt, role: 'member' });
+        else if (cmd === 'mod') window.__mp.sendAdminCommand({ op: 'set_role', cmd, target: tgt, role: 'mod' });
+        else if (cmd === 'kick') window.__mp.sendAdminCommand({ op: 'kick_req', cmd, target: tgt, reason });
+        else if (cmd === 'ban') window.__mp.sendAdminCommand({ op: 'ban', cmd, target: tgt, reason });
+        else if (cmd === 'unban') window.__mp.sendAdminCommand({ op: 'unban', cmd, target: tgt });
+        else if (cmd === 'mute') window.__mp.sendAdminCommand({ op: 'mute', cmd, target: tgt });
+        else if (cmd === 'unmute') window.__mp.sendAdminCommand({ op: 'unmute', cmd, target: tgt });
+        return { text: `Komut işlendi: /${cmd} ${tgt}`, cls: 'ok' };
+      }
+      case 'clear': {
+        const tgt = a[0];
+        if (tgt && window.__mp?.active && tgt.toLowerCase() !== '@s' && tgt.toLowerCase() !== getPlayerName().toLowerCase()) {
+          const perm = window.__mp.canExecuteCommand(getPlayerName(), 'clear', tgt === '@a' ? '' : tgt);
+          if (!perm.ok) return { text: perm.reason, cls: 'err' };
+          window.__mp.sendAdminCommand({ op: 'exec', cmd: 'clear', target: tgt });
+          return { text: `${tgt} envanteri temizlendi.`, cls: 'ok' };
+        }
+        A.clearInv();
+        return { text: t('chat.inventoryCleared'), cls: 'ok' };
+      }
       case 'kill': {
         if ((a[0] || '').toLowerCase() === '@e') {
           const n = A.killEntities ? A.killEntities() : 0;
           return { text: `${n} varlık temizlendi.`, cls: 'ok' };
         }
+        const tgt = a[0];
+        if (tgt && window.__mp?.active && tgt.toLowerCase() !== '@s' && tgt.toLowerCase() !== getPlayerName().toLowerCase()) {
+          const perm = window.__mp.canExecuteCommand(getPlayerName(), 'kill', tgt === '@a' ? '' : tgt);
+          if (!perm.ok) return { text: perm.reason, cls: 'err' };
+          window.__mp.sendAdminCommand({ op: 'exec', cmd: 'kill', target: tgt });
+          return { text: `${tgt} öldürüldü.`, cls: 'sys' };
+        }
         A.kill();
         return { text: t('chat.killed'), cls: 'sys' };
       }
       case 'heal': {
+        const tgt = a[0];
+        if (tgt && window.__mp?.active && tgt.toLowerCase() !== '@s' && tgt.toLowerCase() !== getPlayerName().toLowerCase()) {
+          const perm = window.__mp.canExecuteCommand(getPlayerName(), 'heal', tgt === '@a' ? '' : tgt);
+          if (!perm.ok) return { text: perm.reason, cls: 'err' };
+          window.__mp.sendAdminCommand({ op: 'exec', cmd: 'heal', target: tgt });
+          return { text: `${tgt} iyileştirildi.`, cls: 'ok' };
+        }
         if (A.heal) A.heal();
         return { text: 'Can ve açlık tamamen yenilendi.', cls: 'ok' };
       }
