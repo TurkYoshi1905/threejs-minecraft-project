@@ -804,8 +804,14 @@ function movePlayer(dt, allowInput = true) {
     if (sneakHeld) targetVy = Math.min(targetVy, -3.4);
     player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 10);
   } else {
-    player.vel.y -= (water ? 6.5 : 28) * dt;
-    if (player.vel.y < (water ? -3.0 : -40)) player.vel.y = (water ? -3.0 : -40);
+    const sneakInWater = water && allowInput && keys[getBind('sneak')];
+    if (sneakInWater) {
+      // MC 1.21.1 Su altı hızlı dalış & eğilme (Shift basılıyken kontrollü hızlı batış)
+      player.vel.y = Math.max(-5.4, player.vel.y - 24 * dt);
+    } else {
+      player.vel.y -= (water ? 6.5 : 28) * dt;
+      if (player.vel.y < (water ? -3.0 : -40)) player.vel.y = (water ? -3.0 : -40);
+    }
     if (allowInput && keys[getBind('jump')]) {
       if (water) {
         const targetSwimUp = hitHorizWall ? 7.2 : 4.5;
@@ -2911,6 +2917,7 @@ function tryPlaceFromCross() {
   const eye = player.pos.clone(); eye.y += EYE;
   // Kova eldeyken: YALNIZCA BOŞ KOVA (139) sıvıları hedefler; dolu Su/Lav kovası (140/141) katı yüzeyi hedefler ki havuz dışına taşmasın!
   const heldItem = inventory?.selectedSlot();
+  const heldBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && (heldItem.id === 139 || heldItem.id === 140 || heldItem.id === 141));
   const heldEmptyBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && heldItem.id === 139);
   const hit = raycastVoxel(eye, dir, REACH, { includeFluids: heldEmptyBucket });
   // ===== MAKAS İLE KOYUN KIRKMA (MC 1.21.1) =====
@@ -3042,6 +3049,23 @@ function tryPlaceFromCross() {
   if (selFlint && (selFlint.kind || 'item') === 'item' && selFlint.id === 131) {
     igniteFireAt(px, py, pz);
     return 'fire';
+  }
+  // Tabela eşyaları (327-330): blok 109 olarak yerleştirilir + ahşap türüyle 3D prizma + 4 satır düzenleme modalı açılır!
+  if (selFlint && (selFlint.kind || 'item') === 'item' && ITEMS[selFlint.id]?.signWood && signMgr) {
+    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) return 'none';
+    const wood = ITEMS[selFlint.id].signWood;
+    const isWall = hit.ny === 0;
+    const wallRot = hit.nz === 1 ? 0 : hit.nz === -1 ? 1 : hit.nx === 1 ? 2 : 3;
+    const groundRot = ((Math.round((player.yaw / (Math.PI * 2)) * 16) % 16) + 16) % 16;
+    chunkManager.setBlock(px, py, pz, 109);
+    const signData = { x: px, y: py, z: pz, wood, wall: isWall, rot: isWall ? wallRot : groundRot, lines: ['', '', '', ''] };
+    signMgr.setSign(px, py, pz, signData);
+    if (mpMgr?.active) mpMgr.sendSignUpdate(signData);
+    signMgr.openEditor(px, py, pz, (updated) => {
+      if (mpMgr?.active) mpMgr.sendSignUpdate(updated);
+    });
+    renderHotbar();
+    return 'table';
   }
   const id = selectedId();
   if (!id) {

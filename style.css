@@ -3026,7 +3026,15 @@ body.at-border::after {
 .ss-selected-name { font-size: 14px; font-weight: 700; color: #fff; }
 .ss-selected-meta { font-size: 11px; color: #9aa3b4; margin-top: 2px; }
 .ss-apply-stack { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.ss-apply-btn, .ss-remove-cape-btn { width: 100%; padding: 9px 10px !important; font-size: 11px !important; }
+.ss-apply-btn, .ss-remove-cape-btn {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 8px !important;
+  font-size: 10px !important;
+  line-height: 1.45 !important;
+  white-space: normal !important;
+  word-break: break-word;
+}
 .ss-remove-cape-btn.hidden { display: none !important; }
 .ss-status {
   min-height: 18px;

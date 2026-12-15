@@ -1502,11 +1502,13 @@ export class MobManager {
         m.vel.y = 0;
       }
 
-      // Model & animasyonlar + Pasif Hayvan Yaklaşınca Oyuncuya Bakma (Look-At AI, MC 1.21.1)
+      // Model & animasyonlar + MC 1.21.1 Doğal Kafa Bakma (Look-At AI: YXZ sırası, roll=0, ±50° yaw, ±35° pitch)
       m.model.root.position.copy(m.pos);
       m.model.root.rotation.y = m.yaw;
       if (m.model.head) {
+        m.model.head.rotation.order = 'YXZ';
         let targetPitch = 0;
+        let targetYaw = m.targetHeadYaw || 0;
         if (!m.spec.hostile && !m.angry && !playerDead && dist < 7.5) {
           m.lookCd = (m.lookCd || 0) - dt;
           if ((m.lookTimer || 0) > 0) {
@@ -1515,21 +1517,34 @@ export class MobManager {
             let relY = toPlYaw - m.yaw;
             while (relY > Math.PI) relY -= Math.PI * 2;
             while (relY < -Math.PI) relY += Math.PI * 2;
-            m.targetHeadYaw = Math.max(-1.05, Math.min(1.05, relY));
-            // Kısa hayvanlar (tavuk, tavşan, tilki, kurt, domuz) kafalarını oyuncunun gözüne doğru yukarı kaldırır!
-            const mobEyeY = m.pos.y + m.spec.height * 0.72;
-            const plEyeY = playerPos.y + 1.62;
-            const rawPitch = Math.atan2(plEyeY - mobEyeY, Math.max(0.55, Math.hypot(dx, dz)));
-            targetPitch = -Math.max(-0.65, Math.min(0.85, rawPitch));
+            // Oyuncu arkadaysa kafa ters dönmesin: yalnızca ±78° görüş konisi içindeyken bak, açıyı ±50° (±0.87 rad) ile sınırla!
+            if (Math.abs(relY) <= 1.35) {
+              targetYaw = Math.max(-0.87, Math.min(0.87, relY));
+              const mobEyeY = m.pos.y + m.spec.height * 0.72;
+              const plEyeY = playerPos.y + 1.62;
+              const rawPitch = Math.atan2(plEyeY - mobEyeY, Math.max(0.8, Math.hypot(dx, dz)));
+              // Dikey bakış en fazla ±35° (±0.61 rad) — asla aşırı geriye/alta kırılmaz
+              targetPitch = -Math.max(-0.55, Math.min(0.61, rawPitch));
+            } else {
+              targetYaw = 0;
+              targetPitch = 0;
+            }
           } else if (m.lookCd <= 0) {
-            m.lookTimer = 2.6 + Math.random() * 2.2;
+            m.lookTimer = 2.6 + Math.random() * 2.0;
             m.lookCd = 5.5 + Math.random() * 4.5;
+          } else {
+            targetYaw = 0;
+            targetPitch = 0;
           }
+        } else {
+          targetYaw = Math.max(-0.87, Math.min(0.87, targetYaw));
+          targetPitch = 0;
         }
-        m.headYaw = (m.headYaw || 0) + ((m.targetHeadYaw || 0) - (m.headYaw || 0)) * Math.min(1, dt * 6);
-        m.headPitch = (m.headPitch || 0) + (targetPitch - (m.headPitch || 0)) * Math.min(1, dt * 6);
+        m.headYaw = (m.headYaw || 0) + (targetYaw - (m.headYaw || 0)) * Math.min(1, dt * 5.5);
+        m.headPitch = (m.headPitch || 0) + (targetPitch - (m.headPitch || 0)) * Math.min(1, dt * 5.5);
         m.model.head.rotation.y = m.headYaw;
         m.model.head.rotation.x = m.headPitch;
+        m.model.head.rotation.z = 0;
       }
       const spd = Math.hypot(m.vel.x, m.vel.z);
       if (spd > 0.15) {

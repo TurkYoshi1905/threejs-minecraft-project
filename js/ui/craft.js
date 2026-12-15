@@ -165,10 +165,10 @@ export const RECIPES = [
 
   // ============ TABELALAR (MC 1.21.1: 6 aynı tür tahta + 1 çubuk -> 3 Tabela) ============
   ...[
-    [7, 200],   // Meşe Tabelası
-    [66, 201],  // Huş Tabelası
-    [69, 202],  // Ladin Tabelası
-    [179, 203], // Koyu Meşe Tabelası
+    [7, 327],   // Meşe Tabelası
+    [66, 328],  // Huş Tabelası
+    [69, 329],  // Ladin Tabelası
+    [179, 330], // Koyu Meşe Tabelası
   ].map(([plank, signId]) => ({
     out: { id: signId, count: 3 },
     p: [[plank, plank, plank], [plank, plank, plank], [0, 100, 0]],

@@ -58,12 +58,24 @@ function saveFavorites(favs) {
 
 function skinApiUrl(item) {
   if (item.local) return item.local;
+  return `https://mc-heads.net/skin/${encodeURIComponent(item.nick)}`;
+}
+
+function skinFallbackUrl(item) {
+  if (item.local) return item.local;
   return `https://minotar.net/skin/${encodeURIComponent(item.nick)}`;
 }
 
 function skinHeadThumbUrl(item) {
   if (item.local) return item.local;
-  return `https://minotar.net/helm/${encodeURIComponent(item.nick)}/64.png`;
+  return `https://mc-heads.net/avatar/${encodeURIComponent(item.nick)}/64`;
+}
+
+async function resolveSkin64(item) {
+  if (item.local) return item.local;
+  let dataUrl = await fetchCachedDataUrl(skinApiUrl(item), { normalizeSkin64: true });
+  if (!dataUrl) dataUrl = await fetchCachedDataUrl(skinFallbackUrl(item), { normalizeSkin64: true });
+  return dataUrl;
 }
 
 let modalEl = null;
@@ -253,8 +265,7 @@ export function openSkinStoreModal(onApplied) {
       elSelMeta.textContent = `Kategori: ${selectedSkin.cat}`;
       elApplyBtn.textContent = 'Oyundaki Skinime Aktar';
       elRemoveCapeBtn.classList.add('hidden');
-      const url = skinApiUrl(selectedSkin);
-      const cached = await fetchCachedDataUrl(url);
+      const cached = await resolveSkin64(selectedSkin);
       if (previewState?.model) {
         previewState.model.setSkin(cached || 'textures/entity/steve.png');
         previewState.model.setCape(getActiveCapeUrl());
@@ -296,9 +307,23 @@ export function openSkinStoreModal(onApplied) {
     const filtered = list.filter((item) => {
       if (activeCat === 'Favoriler' && !favSet.has(item.id)) return false;
       if (activeCat !== 'Tümü' && activeCat !== 'Favoriler' && item.cat !== activeCat) return false;
-      if (q && !item.name.toLowerCase().includes(q) && !item.cat.toLowerCase().includes(q)) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.cat.toLowerCase().includes(q) && !(item.nick || '').toLowerCase().includes(q)) return false;
       return true;
     });
+
+    // Canlı Minecraft Kullanıcı Adı Araması: aranan isim katalogda yoksa doğrudan mc-heads.net'ten kart oluştur!
+    const rawQuery = searchQuery.trim();
+    if (activeTab === 'skins' && rawQuery.length >= 2 && /^[a-zA-Z0-9_]{2,16}$/.test(rawQuery)) {
+      const exists = filtered.some((it) => (it.nick || it.name).toLowerCase() === rawQuery.toLowerCase());
+      if (!exists) {
+        filtered.unshift({
+          id: 'live:' + rawQuery.toLowerCase(),
+          name: rawQuery,
+          cat: 'Canlı Arama',
+          nick: rawQuery,
+        });
+      }
+    }
 
     if (!filtered.length) {
       elGrid.innerHTML = '<div class="ss-empty">Aramana uygun sonuç bulunamadı.</div>';
@@ -389,13 +414,13 @@ export function openSkinStoreModal(onApplied) {
         setSkinPreset(selectedSkin.preset);
         elStatus.textContent = `✔ ${selectedSkin.name} oyundaki skinine aktarıldı!`;
       } else {
-        elStatus.textContent = 'Skin önbellekten hazırlanıyor...';
-        const dataUrl = await fetchCachedDataUrl(skinApiUrl(selectedSkin));
+        elStatus.textContent = 'Skin 64×64 hazırlanıyor...';
+        const dataUrl = await resolveSkin64(selectedSkin);
         if (dataUrl && dataUrl.startsWith('data:image/')) {
           setCustomSkinDataUrl(dataUrl);
           elStatus.textContent = `✔ ${selectedSkin.name} oyundaki skinine aktarıldı!`;
         } else {
-          elStatus.textContent = '⚠ Ağ engeli nedeniyle harici skin indirilemedi.';
+          elStatus.textContent = '⚠ Bu kullanıcı adı bulunamadı veya ağ erişimi kapalı.';
           return;
         }
       }

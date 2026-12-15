@@ -535,7 +535,8 @@ export function updatePlayerRig(model, st, dt) {
   // Gerçek MC 1.21.1 Yüzme: yalnızca yatay yüzme modunda (swimming=true) yüzüstü yatar; normal suda dik kalır!
   const swimming = !!st.swimming;
   const inWaterTread = !!st.inWater && !swimming;
-  const sneak = !!st.sneaking && !swimming && !inWaterTread;
+  // Su altında/içinde Shift ile eğilme (sneak) desteklenir; sadece yatay yüzmede kapalıdır!
+  const sneak = !!st.sneaking && !swimming;
   const sprint = !!st.sprinting && moving && !sneak;
   const lookYaw = st.lookYaw || 0;
 
@@ -610,16 +611,16 @@ export function updatePlayerRig(model, st, dt) {
     parts.rightArm.rotation.z = -0.25 - Math.max(0, Math.cos(st.walkPhase + Math.PI)) * 0.35;
   } else {
     parts.leftArm.rotation.z = 0;
-    if (moving || inWaterTread) {
-      // Sprint-Jump sürekliliği: koşarken zıpladığında havada koşma adımı devam eder
+    if (moving) {
+      // Sprint-Jump sürekliliği: koşarken zıpladığında havada koşma adımı devam eder; suda hareketsizken animasyon OYNAMAZ!
       const airRate = (!st.onGround && sprint) ? 0.88 : 1.0;
-      st.walkPhase = (st.walkPhase || 0) + dt * (inWaterTread ? 5.5 : Math.min(14, moveSpd * (sprint ? 2.45 : 2.0) * airRate));
+      st.walkPhase = (st.walkPhase || 0) + dt * (inWaterTread ? Math.min(7.5, moveSpd * 1.9) : Math.min(14, moveSpd * (sprint ? 2.45 : 2.0) * airRate));
     }
     const targetAmp = inWaterTread
-      ? (moving ? 0.48 : 0.22)
+      ? (moving ? 0.45 : 0)
       : (moving
         ? (!st.onGround ? (sprint ? 0.84 : 0.42) : (sprint ? 0.92 : (sneak ? 0.38 : 0.65)))
-        : (!st.onGround ? 0.20 : 0));
+        : (!st.onGround ? 0.14 : 0));
     st.limbAmp = THREE.MathUtils.lerp(st.limbAmp || 0, targetAmp, Math.min(1, dt * 11));
     const sw = Math.sin(st.walkPhase || 0) * st.limbAmp;
     parts.leftLeg.rotation.x = sw;

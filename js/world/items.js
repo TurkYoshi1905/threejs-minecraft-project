@@ -132,6 +132,11 @@ export const ITEMS = {
   324: { ad: 'Netherite Balta', adEn: 'Netherite Axe', tex: 'netherite_axe', tool: 'axe', tier: 5, speed: 9, damage: 10, maxDur: 2031, max: 1 },
   325: { ad: 'Netherite Kürek', adEn: 'Netherite Shovel', tex: 'netherite_shovel', tool: 'shovel', tier: 5, speed: 9, damage: 6.5, maxDur: 2031, max: 1 },
   326: { ad: 'Netherite Çapa', adEn: 'Netherite Hoe', tex: 'netherite_hoe', tool: 'hoe', tier: 5, speed: 9, damage: 1, maxDur: 2031, max: 1 },
+  // --- Tabelalar (Signs — MC 1.21.1 gerçek Faithful 1.21.1 eşya ikonları, ID 327-330) ---
+  327: { ad: 'Meşe Tabelası', adEn: 'Oak Sign', tex: 'oak_sign', max: 16, signWood: 'oak' },
+  328: { ad: 'Huş Tabelası', adEn: 'Birch Sign', tex: 'birch_sign', max: 16, signWood: 'birch' },
+  329: { ad: 'Ladin Tabelası', adEn: 'Spruce Sign', tex: 'spruce_sign', max: 16, signWood: 'spruce' },
+  330: { ad: 'Koyu Meşe Tabelası', adEn: 'Dark Oak Sign', tex: 'dark_oak_sign', max: 16, signWood: 'dark_oak' },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

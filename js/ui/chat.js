@@ -52,7 +52,6 @@ export function resolveBlock(query) {
     'raw_iron_block': 83, 'raw_gold_block': 84, 'raw_copper_block': 85,
     'command_block': 168, 'komut_bloku': 168, 'komut_blogu': 168, 'komutbloğu': 168,
     'glowstone': 176, 'sea_lantern': 181, 'red_bed': 190, 'bed': 190, 'ladder': 197, 'merdiven': 197,
-    'oak_sign': 200, 'sign': 200, 'tabela': 200, 'birch_sign': 201, 'spruce_sign': 202, 'dark_oak_sign': 203,
   };
   if (EN_BLOCKS[q]) return EN_BLOCKS[q];
 
@@ -111,6 +110,7 @@ export function resolveItem(query) {
     'netherite_ingot': 317, 'netherite': 317,
     'netherite_helmet': 318, 'netherite_chestplate': 319, 'netherite_leggings': 320, 'netherite_boots': 321,
     'netherite_sword': 322, 'netherite_pickaxe': 323, 'netherite_axe': 324, 'netherite_shovel': 325, 'netherite_hoe': 326,
+    'oak_sign': 327, 'sign': 327, 'tabela': 327, 'birch_sign': 328, 'spruce_sign': 329, 'dark_oak_sign': 330,
   };
   if (EN_ITEMS[q]) return EN_ITEMS[q];
 

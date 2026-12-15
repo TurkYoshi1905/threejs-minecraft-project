@@ -79,7 +79,7 @@ export class SignManager {
         if (entry) {
           this.setSign(entry.x, entry.y, entry.z, { ...entry, lines });
           if (typeof this._onEditDone === 'function') {
-            this._onEditDone({ x: entry.x, y: entry.y, z: entry.z, id: entry.id, wall: entry.wall, rot: entry.rot, lines });
+            this._onEditDone({ x: entry.x, y: entry.y, z: entry.z, wood: entry.wood, wall: entry.wall, rot: entry.rot, lines });
           }
         }
       }
@@ -130,8 +130,7 @@ export class SignManager {
     const key = `${x},${y},${z}`;
     this.removeSign(x, y, z);
 
-    const id = data.id || 200;
-    const wood = BLOCKS[id]?.signWood || 'oak';
+    const wood = data.wood || BLOCKS[data.id]?.signWood || 'oak';
     const wall = !!data.wall;
     const rot = Number.isFinite(data.rot) ? data.rot : 0;
     const lines = Array.isArray(data.lines)
@@ -168,7 +167,7 @@ export class SignManager {
 
     root.position.set(x + 0.5, y, z + 0.5);
     this.group.add(root);
-    this.entries.set(key, { x, y, z, id, wall, rot, lines, mesh: root, textMat, textTex });
+    this.entries.set(key, { x, y, z, wood, wall, rot, lines, mesh: root, textMat, textTex });
   }
 
   getSign(x, y, z) {
@@ -197,7 +196,7 @@ export class SignManager {
   serialize() {
     const out = {};
     for (const [k, e] of this.entries) {
-      out[k] = { id: e.id, wall: e.wall, rot: e.rot, lines: e.lines };
+      out[k] = { wood: e.wood || 'oak', wall: e.wall, rot: e.rot, lines: e.lines };
     }
     return out;
   }

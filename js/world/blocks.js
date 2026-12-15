@@ -196,11 +196,8 @@ export const BLOCKS = {
   229: { ad: 'Ağlayan Obsidyen', adEn: 'Crying Obsidian', all: 'crying_obsidian', isik: 10, blast: 50 },
   107: { ad: 'Ametist Bloğu', adEn: 'Amethyst Block', all: 'amethyst_block', blast: 1.5 },
   108: { ad: 'Demir Parmaklık', adEn: 'Iron Bars', all: 'iron_bars', bars: true, saydam: true, cutout: true, blast: 6 },
-  // --- Tabelalar (Signs — MC 1.21.1, 4 ahşap türü, ID 200-203) ---
-  200: { ad: 'Meşe Tabelası', adEn: 'Oak Sign', all: 'oak_planks', icon: 'oak_sign', sign: true, signWood: 'oak', saydam: true, blast: 1 },
-  201: { ad: 'Huş Tabelası', adEn: 'Birch Sign', all: 'birch_planks', icon: 'birch_sign', sign: true, signWood: 'birch', saydam: true, blast: 1 },
-  202: { ad: 'Ladin Tabelası', adEn: 'Spruce Sign', all: 'spruce_planks', icon: 'spruce_sign', sign: true, signWood: 'spruce', saydam: true, blast: 1 },
-  203: { ad: 'Koyu Meşe Tabelası', adEn: 'Dark Oak Sign', all: 'dark_oak_planks', icon: 'dark_oak_sign', sign: true, signWood: 'dark_oak', saydam: true, blast: 1 },
+  // --- Tabela Bloğu (ID 109 — eşya hâli ITEMS 327-330; ahşap türü SignManager'da tutulur) ---
+  109: { ad: 'Tabela', adEn: 'Sign', all: 'oak_planks', icon: 'oak_sign', sign: true, saydam: true, gizli: true, blast: 1 },
 };
 
 export function defaultKindOf(id) {
@@ -284,5 +281,5 @@ export const BREAK_TIME = {
   241: 0.15, 242: 0.15, 243: 0.15, 244: 0.15, 245: 0.15, 246: 0.15, 247: 0.15, 248: 0.15,
   249: 0.15, 250: 0.15, 251: 0.15, 252: 0.15, 253: 0.15, 254: 0.15, 255: 0.15, 219: 0.15,
   198: 1.5, 199: 1.5, 214: 1.5, 215: 3.5, 216: 0.75, 217: 3.75, 218: 0.6, 229: 75, 107: 2.25, 108: 5.0,
-  200: 1.5, 201: 1.5, 202: 1.5, 203: 1.5,
+  109: 1.5,
 };
