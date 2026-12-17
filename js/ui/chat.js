@@ -10,7 +10,7 @@ import { blockName, itemName } from '../core/names.js';
 //   clearInv(), kill(), pos(), releaseLock(), relock()
 // }
 
-const CMDS = ['ban', 'clear', 'deop', 'difficulty', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kick', 'kill', 'list', 'locate', 'mod', 'mute', 'op', 'ping', 'say', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'unban', 'unmod', 'unmute', 'weather'];
+const CMDS = ['ban', 'clear', 'deop', 'difficulty', 'effect', 'feed', 'fly', 'gamemode', 'give', 'heal', 'help', 'kick', 'kill', 'list', 'locate', 'mod', 'msg', 'mute', 'op', 'ping', 'say', 'seed', 'setblock', 'setworldspawn', 'spawn', 'summon', 'time', 'tp', 'unban', 'unmod', 'unmute', 'weather'];
 const SUGGEST_MOBS = ['zombie', 'skeleton', 'creeper', 'spider', 'enderman', 'slime', 'drowned', 'sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox', 'horse', 'bee', 'villager', 'iron_golem', 'snow_golem'];
 const SUGGEST_EFFECTS = ['invisibility', 'night_vision', 'speed', 'slowness', 'jump_boost', 'strength', 'weakness', 'regeneration', 'poison', 'absorption', 'resistance', 'fire_resistance', 'water_breathing', 'haste', 'mining_fatigue', 'blindness', 'levitation'];
 const SUGGEST_TIMES = ['day', 'noon', 'sunset', 'night', 'midnight', 'sunrise'];
@@ -34,6 +34,11 @@ export function resolveBlock(query) {
     'gravel': 15, 'deepslate': 17, 'snowy_grass': 18, 'snow_block': 19, 'snow': 19,
     'crafting_table': 20, 'workbench': 20, 'torch': 21, 'furnace': 22, 'gold_ore': 23,
     'oak_door': 25, 'door': 25, 'chest': 27,
+    'birch_door': 256, 'spruce_door': 258, 'dark_oak_door': 260, 'netherite_block': 292,
+    'white_bed': 262, 'orange_bed': 263, 'magenta_bed': 264, 'light_blue_bed': 265,
+    'yellow_bed': 266, 'lime_bed': 267, 'pink_bed': 268, 'gray_bed': 269,
+    'light_gray_bed': 270, 'cyan_bed': 271, 'purple_bed': 272, 'blue_bed': 273,
+    'brown_bed': 274, 'green_bed': 275, 'black_bed': 276,
     'white_wool': 28, 'orange_wool': 29, 'magenta_wool': 30, 'light_blue_wool': 31,
     'yellow_wool': 32, 'lime_wool': 33, 'pink_wool': 34, 'gray_wool': 35,
     'light_gray_wool': 36, 'cyan_wool': 37, 'purple_wool': 38, 'blue_wool': 39,
@@ -210,14 +215,19 @@ export class ChatUI {
     }
     const cmd = (parts[0] || '').toLowerCase();
     const mpNames = (typeof this.api.listPlayers === 'function' ? this.api.listPlayers() : []).map((p) => p.name).filter(Boolean);
+    const SEL = ['@a', '@p', '@s'];
     if (cmd === 'gamemode' && argIdx === 1) pool = SUGGEST_MODES;
+    else if (cmd === 'gamemode' && argIdx === 2) pool = [...SEL, ...mpNames];
+    else if (cmd === 'give' && argIdx === 1) pool = [...SEL, ...mpNames, ...this._allGiveNames()];
+    else if (['clear', 'kill', 'heal'].includes(cmd) && argIdx === 1) pool = [...SEL, ...mpNames];
+    else if (['kick', 'ban', 'unban', 'op', 'deop', 'mod', 'unmod', 'mute', 'unmute', 'msg'].includes(cmd) && argIdx === 1) pool = [...SEL, ...mpNames];
     else if (cmd === 'difficulty' && argIdx === 1) pool = ['peaceful', 'easy', 'normal', 'hard'];
     else if (cmd === 'locate' && argIdx === 1) pool = ['spawn', 'biome', 'surface'];
     else if (cmd === 'time' && argIdx === 1) pool = ['set', 'add', 'query'];
     else if (cmd === 'time' && argIdx === 2 && parts[1] === 'set') pool = SUGGEST_TIMES;
     else if (cmd === 'time' && argIdx === 2 && parts[1] === 'add') pool = ['1000', '6000', '12000'];
     else if (cmd === 'summon' && argIdx === 1) pool = SUGGEST_MOBS;
-    else if (cmd === 'kill' && argIdx === 1) pool = ['@s', '@e'];
+    else if (cmd === 'kill' && argIdx === 1) pool = ['@s', '@e', ...SEL, ...mpNames];
     else if (cmd === 'fly' && argIdx === 1) pool = ['on', 'off'];
     else if (cmd === 'weather' && argIdx === 1) pool = ['clear', 'rain'];
     else if (cmd === 'effect') {
@@ -367,7 +377,8 @@ export class ChatUI {
   }
   dispatch(raw) {
     if (!raw.startsWith('/')) {
-      this.msg(`<${getPlayerName()}> ${raw}`);
+      const badge = (this.api.roleBadge && this.api.roleBadge(getPlayerName())) || '';
+      this.msg(`${badge}<${getPlayerName()}> ${raw}`);
       try { this.api.onChatSend?.(raw); } catch {}
       return;
     }
@@ -376,6 +387,25 @@ export class ChatUI {
   }
   exec(cmd, a, origin = null) {
     const A = this.api;
+    // Çok oyunculuda TÜM komutlar tek yetki kapısından geçer (host otoritesiyle aynı kural seti).
+    const mp = window.__mp;
+    if (mp && mp.active && !origin?.fromCmdBlock) {
+      const raw = (a[0] || '').toString();
+      const me = getPlayerName();
+      let targets = [];
+      if (/^@[apser]$/i.test(raw)) {
+        const list = (typeof A.listPlayers === 'function' ? A.listPlayers() : []).map((p) => p.name).filter(Boolean);
+        const sel = raw[1].toLowerCase();
+        targets = sel === 'a' ? list : sel === 'p' ? list : sel === 's' ? [me] : [];
+      } else if (raw && !/^[\d~.-]+$/.test(raw)) {
+        targets = [raw];
+      }
+      if (!targets.length) targets = [''];
+      for (const tg of targets) {
+        const perm = mp.canExecuteCommand(me, cmd, tg);
+        if (!perm.ok) return { text: perm.reason, cls: 'err' };
+      }
+    }
     switch (cmd) {
       case 'help': {
         const p = a[0] ? +a[0] : 1;
@@ -503,6 +533,13 @@ export class ChatUI {
         try { A.onChatSend?.(line); } catch {}
         return { text: line, cls: 'sys' };
       }
+      case 'msg': {
+        const target = a[0];
+        const text = a.slice(1).join(' ').trim();
+        if (!target || !text) return { text: 'Kullanım: /msg <oyuncu> <mesaj>', cls: 'err' };
+        const ok = A.sendPrivateMsg ? A.sendPrivateMsg(target, text) : false;
+        return ok ? { text: `[ÖZEL] → ${target}: ${text}`, cls: 'ok' } : { text: 'Oyuncu bulunamadı (çok oyunculuda bağlı olmalı).', cls: 'err' };
+      }
       case 'difficulty': {
         const d = (a[0] || '').toLowerCase();
         if (!['peaceful', 'easy', 'normal', 'hard'].includes(d)) {
@@ -539,8 +576,10 @@ export class ChatUI {
         if (window.__mp?.active) {
           const list = window.__mp.getPlayerList();
           const me = list.find((p) => p.self);
-          const ms = me?.ping || 0;
-          return { text: me?.isHost ? `Ping: 0 ms (HOST${me.avgClientPing ? `, ort. istemci: ${me.avgClientPing} ms` : ''})` : `Ping: ${ms} ms`, cls: 'ok' };
+          if (me?.isHost) {
+            return { text: me.avgClientPing > 0 ? `Ping (Kurucu): ${me.avgClientPing} ms (bağlı istemcilerin ortalaması)` : 'Ping (Kurucu): bağlı istemci yok', cls: 'ok' };
+          }
+          return { text: `Ping: ${me?.ping || 0} ms`, cls: 'ok' };
         }
         return { text: 'Ping: 0 ms (Tek Oyunculu)', cls: 'sys' };
       }

@@ -146,7 +146,7 @@ function veinInto(blocks, set, cx, cz, lx, y, lz, id, seedNum) {
 // Cevher/mağara/ağaç/su YOK (vanilla superflag özelliği). Y sınırları ve anakaya katmanı aynı.
 export const FLAT_Y = MIN_Y + 3; // çim yüzey seviyesi (-61)
 export function generateFlatChunk(cx, cz, seedStr, seedNum) {
-  const blocks = new Uint8Array(CHUNK_SIZE * WORLD_HEIGHT * CHUNK_SIZE);
+  const blocks = new Uint16Array(CHUNK_SIZE * WORLD_HEIGHT * CHUNK_SIZE);
   const set = (lx, y, lz, id) => {
     if (y < MIN_Y || y > MAX_Y) return;
     blocks[(y - MIN_Y) * 256 + lz * 16 + lx] = id;
@@ -163,7 +163,7 @@ export function generateFlatChunk(cx, cz, seedStr, seedNum) {
 }
 
 export function generateChunk(cx, cz, seedStr, seedNum) {
-  const blocks = new Uint8Array(CHUNK_SIZE * WORLD_HEIGHT * CHUNK_SIZE);
+  const blocks = new Uint16Array(CHUNK_SIZE * WORLD_HEIGHT * CHUNK_SIZE);
   const set = (lx, y, lz, id) => {
     if (y < MIN_Y || y > MAX_Y) return;
     blocks[(y - MIN_Y) * 256 + lz * 16 + lx] = id;

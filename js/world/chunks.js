@@ -2,6 +2,7 @@ import { CHUNK_SIZE, WORLD_HEIGHT, MIN_Y, MAX_Y, UNLOAD_DISTANCE } from '../core
 import { generateChunk, generateFlatChunk } from './worldgen.js';
 import { buildChunkGeometry, bucketToMesh } from './mesher.js';
 import { dbChunks } from '../core/idb.js';
+import { BLOCKS } from './blocks.js';
 
 // ChunkManager: Web Worker havuzlu sonsuz streaming, zaman bütçeli GPU yükleme,
 // LRU unload, kirli chunk persist ve anlık blok düzenleme remesh'i.
@@ -21,7 +22,7 @@ const key = (cx, cz) => cx + ',' + cz;
 // Komşu chunk'ın yalnızca 1 blok kalınlığındaki sınır dilimini çıkarır (6 KB, 16x daha az IPC)
 function extractEdgeSlice(blocks, edge) {
   if (!blocks) return null;
-  const out = new Uint8Array(16 * WORLD_HEIGHT);
+  const out = new Uint16Array(16 * WORLD_HEIGHT);
   if (edge === 'nx') { // komşunun x=0 sütunu (+X komşumuz)
     for (let yi = 0; yi < WORLD_HEIGHT; yi++) {
       const yb = yi * 256, ob = yi * 16;
@@ -263,7 +264,7 @@ export class ChunkManager {
     try {
       const saved = await dbChunks.get(this.worldId, cx, cz);
       if (saved?.blocks && saved.blocks.length === 16 * WORLD_HEIGHT * 16) {
-        return this._registerChunk(cx, cz, new Uint8Array(saved.blocks), true);
+        return this._registerChunk(cx, cz, new Uint16Array(saved.blocks), true);
       }
     } catch { /* DB yoksa üret */ }
     // 2. Worker ile veya senkron üret
@@ -293,7 +294,7 @@ export class ChunkManager {
       if (this.chunks.has(k)) { this.genInFlight.delete(k); return; }
       if (saved?.blocks && saved.blocks.length === 16 * WORLD_HEIGHT * 16) {
         this.genInFlight.delete(k);
-        this._registerChunk(cx, cz, new Uint8Array(saved.blocks), true);
+        this._registerChunk(cx, cz, new Uint16Array(saved.blocks), true);
         return;
       }
       if (this.workers.length > 0) {
@@ -351,7 +352,7 @@ export class ChunkManager {
     const baseWX = cx * 16, baseWZ = cz * 16;
     for (let i = 0; i < blocks.length; i++) {
       const id = blocks[i];
-      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && id !== 147 && id !== 148 && id !== 149 && id !== 169 && id !== 199 && id !== 214 && id !== 217 && (id < 186 || id > 197)) continue;
+      if (id !== 21 && id !== 22 && id !== 24 && id !== 25 && id !== 26 && id !== 27 && id !== 147 && id !== 148 && id !== 149 && id !== 169 && id !== 199 && id !== 214 && id !== 217 && !BLOCKS[id]?.door && !BLOCKS[id]?.bed && (id < 186 || id > 197)) continue;
       const y = MIN_Y + Math.floor(i / 256);
       const lz = Math.floor((i % 256) / 16), lx = i % 16;
       const wx = baseWX + lx, wz = baseWZ + lz;
@@ -362,8 +363,8 @@ export class ChunkManager {
       } else if ((id === 22 || id === 24 || id === 199 || id === 214 || id === 217) && this.furnaceFacing) {
         if (!furnaces) furnaces = {};
         furnaces[ck] = this.furnaceFacing(wx, y, wz) || 0;
-      } else if ((id === 25 || id === 26) && this.doorState) {
-        const by = id === 25 ? y : y - 1;
+      } else if (BLOCKS[id]?.door && this.doorState) {
+        const by = BLOCKS[id].doorTop ? y - 1 : y;
         const dk = wx + ',' + by + ',' + wz;
         if (!doors) doors = {};
         if (!doors[dk]) doors[dk] = this.doorState(wx, by, wz) || null;
@@ -373,7 +374,7 @@ export class ChunkManager {
       } else if (((id >= 186 && id <= 189) || (id >= 192 && id <= 196)) && this.stairFacing) {
         if (!stairs) stairs = {};
         stairs[ck] = this.stairFacing(wx, y, wz) || 0;
-      } else if ((id === 190 || id === 191) && this.bedFacing) {
+      } else if (BLOCKS[id]?.bed && this.bedFacing) {
         if (!beds) beds = {};
         beds[ck] = this.bedFacing(wx, y, wz) || 0;
       } else if (id === 197 && this.ladderFacing) {

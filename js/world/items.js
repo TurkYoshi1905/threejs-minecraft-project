@@ -199,6 +199,10 @@ export const HARVEST = {
 
 // El ile kırınca 5x yavaş + drop yok (sert bloklarda). Doğru alet Tier yetmezse de drop yok.
 // soft: 1.5x yavaş ama düşer. neverDrop (yaprak): her zaman düşürmez.
+// Yeni kapılar meşe ile aynı kural; Netherite bloğu demir+ kazma ister (düşer).
+for (const id of [256, 257, 258, 259, 260, 261]) HARVEST[id] = { tool: 'axe', minTier: 1, soft: true };
+HARVEST[292] = { tool: 'pickaxe', minTier: 3 };
+
 export function breakInfo(blockId, heldItemId) {
   const h = HARVEST[blockId];
   if (!h) return { timeMult: 1, drops: true };

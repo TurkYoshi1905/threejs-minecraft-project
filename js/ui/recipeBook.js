@@ -4,10 +4,6 @@ import { nameOf } from '../core/names.js';
 
 const STORAGE_KEY = 'mc_recipes_v1';
 
-// Yün ve tahta ID'leri (yatak gibi esnek tarifler için)
-const WOOL_IDS = [28, 42, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 43];
-const PLANK_IDS = [7, 66, 69, 179];
-
 function loadUnlocked() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -39,16 +35,8 @@ export function unlockRecipe(outId) {
 // Aynı çıktı ID'sine sahip tüm varyantları grupla
 function buildRecipeGroups(maxGridSize) {
   const map = new Map();
-  // Kırmızı yatak için beyaz yün + tüm tahtalar varyantlarını da ekle
-  const extraBedVariants = [];
-  if (maxGridSize >= 3) {
-    for (const w of WOOL_IDS) {
-      for (const pl of PLANK_IDS) {
-        extraBedVariants.push({ out: { id: 190, count: 1 }, p: [[w, w, w], [pl, pl, pl]] });
-      }
-    }
-  }
-  const all = [...RECIPES, ...extraBedVariants];
+  // 16 renk yatak tarifleri artık RECIPES içinde renk başına tekil olduğundan ek varyant gerekmez.
+  const all = RECIPES;
   for (const r of all) {
     const rows = r.p.length;
     const cols = Math.max(...r.p.map((row) => row.length));

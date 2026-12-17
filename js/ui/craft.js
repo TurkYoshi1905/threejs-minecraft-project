@@ -1,4 +1,4 @@
-import { BLOCKS, defaultKindOf } from '../world/blocks.js';
+import { BLOCKS, defaultKindOf, BED_COLORS, BED_FOOT_BY_COLOR } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
 import { nameOf } from '../core/names.js';
 import { t } from '../core/i18n.js';
@@ -68,7 +68,8 @@ export const RECIPES = [
   { out: { id: 22, count: 1 }, p: [[4, 4, 4], [4, 0, 4], [4, 4, 4]] }, // 8 kırık taş -> fırın
   { out: { id: 62, count: 4 }, p: [[3, 3], [3, 3]] },                  // 4 taş -> 4 taş tuğla (MC 1.21.1)
   { out: { id: 19, count: 1 }, p: [[302, 302], [302, 302]] },          // 4 kartopu -> 1 kar bloğu (MC 1.21.1)
-  ...ALL_PLANKS.map((pl) => ({ out: { id: 25, count: 3 }, p: [[pl, pl], [pl, pl], [pl, pl]] })),
+  // Kapılar: 6 aynı tür tahta -> 3 kapı (her tahta kendi kapısını üretir: meşe 25, huş 256, ladin 258, koyu meşe 260)
+  ...[[7, 25], [66, 256], [69, 258], [179, 260]].map(([pl, dId]) => ({ out: { id: dId, count: 3 }, p: [[pl, pl], [pl, pl], [pl, pl]] })),
 
   // ============ MERDİVEN (Ladder, MC 1.21.1: 7 Çubuk H-deseni -> 3 Merdiven) ============
   { out: { id: 197, count: 3 }, p: [[100, 0, 100], [100, 100, 100], [100, 0, 100]] },
@@ -115,8 +116,10 @@ export const RECIPES = [
   { out: { id: 142, count: 1 }, p: [[0, 102], [102, 0]] },
   { out: { id: 142, count: 1 }, p: [[102, 0], [0, 102]] },
 
-  // ============ KIRMIZI YATAK (3 Yün + 3 Tahta) ============
-  ...ALL_PLANKS.map((pl) => ({ out: { id: 190, count: 1 }, p: [[42, 42, 42], [pl, pl, pl]] })),
+  // ============ 16 RENK YATAK (3 aynı renk Yün üst sıra + 3 Tahta alt sıra -> 1 Yatak) ============
+  ...BED_COLORS.flatMap((c, i) => ALL_PLANKS.map((pl) => ({
+    out: { id: BED_FOOT_BY_COLOR[i], count: 1 }, p: [[c.wool, c.wool, c.wool], [pl, pl, pl]],
+  }))),
 
   // ============ YARIM BASAMAKLAR (3 aynı blok -> 6 basamak) ============
   { out: { id: 182, count: 6 }, p: [[7, 7, 7]] },
@@ -188,6 +191,7 @@ const COMPRESS_BLOCKS = [
   [105, 83],  // 9 ham demir -> ham demir bloğu
   [106, 84],  // 9 ham altın -> ham altın bloğu
   [137, 85],  // 9 ham bakır -> ham bakır bloğu
+  [317, 292], // 9 Netherite Külçesi -> Netherite Bloğu
 ];
 for (const [itemId, blockId] of COMPRESS_BLOCKS) {
   RECIPES.push({ out: { id: blockId, count: 1 }, p: [[itemId, itemId, itemId], [itemId, itemId, itemId], [itemId, itemId, itemId]] });
@@ -241,8 +245,6 @@ function matchMixedPlankRecipe(n) {
   if (h === 3 && w === 2 && isP(n[0][0]) && isP(n[0][1]) &&
       ((isP(n[1][0]) && n[1][1] === 100 && n[2][0] === 0 && n[2][1] === 100) ||
        (n[1][0] === 100 && isP(n[1][1]) && n[2][0] === 100 && n[2][1] === 0))) return { id: 120, count: 1 };
-  // Kırmızı Yatak: üst sıra 3 yün + alt sıra 3 karışık tahta
-  if (h === 2 && w === 3 && n[0].every((id) => WOOL_IDS.has(id)) && n[1].every(isP)) return { id: 190, count: 1 };
   return null;
 }
 

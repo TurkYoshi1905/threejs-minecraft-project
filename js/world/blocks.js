@@ -200,6 +200,64 @@ export const BLOCKS = {
   109: { ad: 'Tabela', adEn: 'Sign', all: 'oak_planks', icon: 'oak_sign', sign: true, saydam: true, gizli: true, blast: 1 },
 };
 
+// --- 1.21.1 Yeni İçerikler (Uint16 ID alanı, 256+) ---
+// Kapılar: huş 256/257, ladin 258/259, koyu meşe 260/261 (alt/üst). Meşe 25/26 korunur.
+for (const [bot, wood, adTr, adEn] of [
+  [256, 'birch', 'Huş Kapısı', 'Birch Door'],
+  [258, 'spruce', 'Ladin Kapısı', 'Spruce Door'],
+  [260, 'dark_oak', 'Koyu Meşe Kapısı', 'Dark Oak Door'],
+]) {
+  BLOCKS[bot] = { ad: adTr, adEn, all: `${wood}_door_bottom`, door: true, saydam: true, blast: 3, doorWood: wood };
+  BLOCKS[bot + 1] = { ad: adTr + ' Üstü', adEn: adEn + ' Top', all: `${wood}_door_top`, door: true, gizli: true, saydam: true, blast: 3, doorWood: wood, doorTop: true };
+}
+BLOCKS[25].doorWood = 'oak';
+BLOCKS[26].doorWood = 'oak'; BLOCKS[26].doorTop = true;
+
+// 16 renk yatak: renk indeksi = yün bloğu sırası (28..43). Kırmızı mevcut 190/191'i korur;
+// diğerleri ayak 262..276 / baş 277..291 (kırmızı hariç sırayla).
+export const BED_COLORS = [
+  { key: 'white', ad: 'Beyaz Yatak', adEn: 'White Bed', wool: 28 },
+  { key: 'orange', ad: 'Turuncu Yatak', adEn: 'Orange Bed', wool: 29 },
+  { key: 'magenta', ad: 'Magenta Yatak', adEn: 'Magenta Bed', wool: 30 },
+  { key: 'light_blue', ad: 'Açık Mavi Yatak', adEn: 'Light Blue Bed', wool: 31 },
+  { key: 'yellow', ad: 'Sarı Yatak', adEn: 'Yellow Bed', wool: 32 },
+  { key: 'lime', ad: 'Lime Yatak', adEn: 'Lime Bed', wool: 33 },
+  { key: 'pink', ad: 'Pembe Yatak', adEn: 'Pink Bed', wool: 34 },
+  { key: 'gray', ad: 'Gri Yatak', adEn: 'Gray Bed', wool: 35 },
+  { key: 'light_gray', ad: 'Açık Gri Yatak', adEn: 'Light Gray Bed', wool: 36 },
+  { key: 'cyan', ad: 'Cyan Yatak', adEn: 'Cyan Bed', wool: 37 },
+  { key: 'purple', ad: 'Mor Yatak', adEn: 'Purple Bed', wool: 38 },
+  { key: 'blue', ad: 'Mavi Yatak', adEn: 'Blue Bed', wool: 39 },
+  { key: 'brown', ad: 'Kahverengi Yatak', adEn: 'Brown Bed', wool: 40 },
+  { key: 'green', ad: 'Yeşil Yatak', adEn: 'Green Bed', wool: 41 },
+  { key: 'red', ad: 'Kırmızı Yatak', adEn: 'Red Bed', wool: 42 },
+  { key: 'black', ad: 'Siyah Yatak', adEn: 'Black Bed', wool: 43 },
+];
+export const BED_FOOT_BY_COLOR = new Array(16).fill(0);
+export const BED_HEAD_BY_COLOR = new Array(16).fill(0);
+BED_FOOT_BY_COLOR[14] = 190; BED_HEAD_BY_COLOR[14] = 191;
+{
+  let n = 0;
+  for (let ci = 0; ci < 16; ci++) {
+    if (ci === 14) continue;
+    const foot = 262 + n, head = 277 + n;
+    BED_FOOT_BY_COLOR[ci] = foot; BED_HEAD_BY_COLOR[ci] = head;
+    const c = BED_COLORS[ci];
+    BLOCKS[foot] = { ad: c.ad, adEn: c.adEn, all: `bed_${c.key}_icon`, bed: true, bedFoot: true, bedColor: ci, saydam: true, blast: 0.2 };
+    BLOCKS[head] = { ad: c.ad + ' Başlığı', adEn: c.adEn + ' Head', all: `bed_${c.key}_icon`, bed: true, bedHead: true, bedColor: ci, gizli: true, saydam: true, blast: 0.2 };
+    n++;
+  }
+}
+BLOCKS[190].bedColor = 14; BLOCKS[191].bedColor = 14;
+export function bedColorOfBlock(id) {
+  const b = BLOCKS[id];
+  return b && b.bed ? (typeof b.bedColor === 'number' ? b.bedColor : 14) : -1;
+}
+export function bedFootIdOfColor(ci) { return BED_FOOT_BY_COLOR[ci & 15] || 190; }
+
+// Netherite Bloğu (ID 292): 9 külçe <-> blok, yüksek patlama direnci (obsidyen deseni)
+BLOCKS[292] = { ad: 'Netherite Bloğu', adEn: 'Block of Netherite', all: 'netherite_block', blast: 40 };
+
 export function defaultKindOf(id) {
   return BLOCKS[id] ? 'block' : 'item';
 }
@@ -282,4 +340,7 @@ export const BREAK_TIME = {
   249: 0.15, 250: 0.15, 251: 0.15, 252: 0.15, 253: 0.15, 254: 0.15, 255: 0.15, 219: 0.15,
   198: 1.5, 199: 1.5, 214: 1.5, 215: 3.5, 216: 0.75, 217: 3.75, 218: 0.6, 229: 75, 107: 2.25, 108: 5.0,
   109: 1.5,
+  256: 4.5, 257: 4.5, 258: 4.5, 259: 4.5, 260: 4.5, 261: 4.5, // yeni kapılar (meşe ile aynı)
+  292: 75, // Netherite bloğu (MC sertlik 50 -> obsidyen ile aynı)
 };
+for (let ci = 0; ci < 16; ci++) { BREAK_TIME[BED_FOOT_BY_COLOR[ci]] = 0.3; BREAK_TIME[BED_HEAD_BY_COLOR[ci]] = 0.3; }

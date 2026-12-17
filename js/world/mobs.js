@@ -490,6 +490,17 @@ const MOB_SPECS = {
 
 const PASSIVE_TYPES = ['sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox', 'horse', 'bee'];
 
+// Yün renk paleti (MC 1.21.1, indeks 0..15; yün bloğu ID = 28 + indeks)
+const WOOL_HEX = [0xE9ECEC, 0xF07613, 0xBD44B3, 0x3AAFD9, 0xF8C627, 0x70B919, 0xED8DAC, 0x3E4447,
+  0x8E8E86, 0x158991, 0x792AAC, 0x35399D, 0x724728, 0x546D1B, 0xA12722, 0x141519];
+// Doğal koyun renk oranları (MC 1.21.1): beyaz %81.84, siyah/gri/açık gri %5, kahverengi %3, pembe %0.16
+const NATURAL_SHEEP_COLORS = [[0, 81.84], [15, 5], [7, 5], [8, 5], [12, 3], [6, 0.16]];
+function pickNaturalSheepColor() {
+  let r = Math.random() * 100;
+  for (const [c, w] of NATURAL_SHEEP_COLORS) { if ((r -= w) < 0) return c; }
+  return 0;
+}
+
 export class MobManager {
   constructor(scene) {
     this.scene = scene;
@@ -550,13 +561,14 @@ export class MobManager {
     });
   }
 
-  summon(type, x, y, z, forcedNetId = null) {
+  summon(type, x, y, z, forcedNetId = null, extra = null) {
     const spec = MOB_SPECS[type];
     if (!spec) return null;
     if (forcedNetId !== null) {
       const existing = this.findByNetId(forcedNetId);
       if (existing && !existing.dead) {
         existing.targetPos.set(x, y, z);
+        if (type === 'sheep' && extra && typeof extra.woolColor === 'number') this._applySheepColor(existing, extra.woolColor);
         return existing;
       }
     }
@@ -564,6 +576,7 @@ export class MobManager {
     if (forcedNetId !== null && forcedNetId >= this._nextNetId) this._nextNetId = forcedNetId + 1;
     const mat = this._makeMaterial(type);
     let furMat = null;
+    let woolColor = 0;
     let model;
     if (type === 'zombie') model = buildZombieModel(mat);
     else if (type === 'skeleton') model = buildSkeletonModel(mat);
@@ -574,7 +587,9 @@ export class MobManager {
       });
       model = buildSpiderModel(mat, eyesMat);
     } else if (type === 'sheep') {
+      woolColor = extra && typeof extra.woolColor === 'number' ? (extra.woolColor & 15) : pickNaturalSheepColor();
       furMat = new THREE.MeshLambertMaterial({ map: this._textures.sheepFur, alphaTest: 0.4, transparent: true });
+      furMat.color.setHex(WOOL_HEX[woolColor]);
       model = buildSheepModel(mat, furMat);
     } else if (type === 'cow') model = buildCowModel(mat);
     else if (type === 'pig') model = buildPigModel(mat);
@@ -637,6 +652,7 @@ export class MobManager {
       fleeYaw: 0,
       sheared: false,
       woolRegrowT: 0,
+      woolColor,
       dead: false,
       deathTimer: 0,
       farTimer: 0,
@@ -665,6 +681,12 @@ export class MobManager {
     m.deathTimer = 0.45;
   }
 
+  _applySheepColor(m, color) {
+    if (!m || m.type !== 'sheep' || typeof color !== 'number') return;
+    m.woolColor = color & 15;
+    if (m.furMat) { m.furMat.color.setHex(WOOL_HEX[m.woolColor]); m.furMat.needsUpdate = true; }
+  }
+
   exportMobs() {
     const out = [];
     for (const m of this.mobs) {
@@ -677,7 +699,7 @@ export class MobManager {
         Math.round(m.pos.z * 100) / 100,
         Math.round(m.yaw * 100) / 100,
         Math.round(m.hp * 10) / 10,
-        (m.angry ? 1 : 0) | (m.onFireTimer > 0 ? 2 : 0) | (m.sheared ? 4 : 0),
+        (m.angry ? 1 : 0) | (m.onFireTimer > 0 ? 2 : 0) | (m.sheared ? 4 : 0) | (((m.woolColor || 0) & 15) << 4),
       ]);
     }
     return out;
@@ -692,13 +714,14 @@ export class MobManager {
       seen.add(netId);
       let m = this.findByNetId(netId);
       if (!m) {
-        m = this.summon(type, x, y, z, netId);
+        m = this.summon(type, x, y, z, netId, { woolColor: (flags >> 4) & 15 });
         if (!m) continue;
         m.yaw = yaw || 0;
         m.targetYaw = yaw || 0;
       } else {
         m.targetPos.set(x, y, z);
         m.targetYaw = yaw || 0;
+        if (m.type === 'sheep') this._applySheepColor(m, (flags >> 4) & 15);
       }
       if (typeof hp === 'number') m.hp = hp;
       if ((flags & 1) && m.type === 'wolf' && !m.angry) {
@@ -726,6 +749,14 @@ export class MobManager {
       m.targetYaw = qyaw / 100;
       if (flags & 8) m.hurtTimer = 0.28;
       if (m.model.fire) m.model.fire.visible = !!(flags & 2);
+      if (m.type === 'sheep') {
+        this._applySheepColor(m, (flags >> 4) & 15);
+        const sh = !!(flags & 4);
+        if (sh !== m.sheared) {
+          m.sheared = sh;
+          for (const wp of m.model.woolParts || []) wp.visible = !sh;
+        }
+      }
     }
   }
 
@@ -748,7 +779,7 @@ export class MobManager {
     }
     playShear();
     if (hooks?.spawnDrop) {
-      hooks.spawnDrop(28, mob.pos.x - 0.5, mob.pos.y + 0.3, mob.pos.z - 0.5, 'block');
+      hooks.spawnDrop(28 + (mob.woolColor || 0), mob.pos.x - 0.5, mob.pos.y + 0.3, mob.pos.z - 0.5, 'block');
     }
     return true;
   }
@@ -877,12 +908,21 @@ export class MobManager {
     return null;
   }
 
+  // Host'ta spawn merkezi: bağlı tüm oyuncuların arasından rastgele biri (MC sunucusu gibi
+  // her oyuncunun çevresinde spawn olur). Tek oyunculuda daima yerel oyuncu.
+  _spawnCenter(hooks) {
+    const centers = Array.isArray(hooks.playerCenters) ? hooks.playerCenters.filter((v) => v && typeof v.x === 'number') : [];
+    if (centers.length > 1) return centers[Math.floor(Math.random() * centers.length)];
+    return hooks.playerPos;
+  }
+
   _trySpawnHostilePack(hooks) {
     let hostileCount = 0;
     for (const m of this.mobs) if (m.spec.hostile) hostileCount++;
     if (hostileCount >= MAX_HOSTILE) return;
 
-    const { playerPos, getBlock, isNearLight } = hooks;
+    const { getBlock, isNearLight } = hooks;
+    const playerPos = this._spawnCenter(hooks);
     const r = Math.random();
     const type = r < 0.28 ? 'zombie' : r < 0.50 ? 'skeleton' : r < 0.66 ? 'creeper' : r < 0.80 ? 'spider' : r < 0.88 ? 'slime' : r < 0.94 ? 'drowned' : 'enderman';
     const packSize = Math.min(MAX_HOSTILE - hostileCount, 1 + Math.floor(Math.random() * 2));
@@ -913,7 +953,8 @@ export class MobManager {
     for (const m of this.mobs) if (!m.spec.hostile) passiveCount++;
     if (passiveCount >= MAX_PASSIVE) return;
 
-    const { playerPos, getBlock } = hooks;
+    const { getBlock } = hooks;
+    const playerPos = this._spawnCenter(hooks);
     const type = PASSIVE_TYPES[Math.floor(Math.random() * PASSIVE_TYPES.length)];
     const packSize = countOverride || Math.min(MAX_PASSIVE - passiveCount, 1 + Math.floor(Math.random() * 2));
     const angle = Math.random() * Math.PI * 2;
@@ -937,6 +978,7 @@ export class MobManager {
   }
 
   spawnInitialWildlife(hooks) {
+    if (this.remoteDriven) return; // İstemci modunda yerel doğal spawn yok: moblar yalnız Host'ta doğar
     for (let i = 0; i < 4; i++) this._trySpawnPassivePack(hooks, 1);
   }
 
@@ -1064,9 +1106,9 @@ export class MobManager {
             hooks.spawnDrop(itemId, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, kind || 'item');
           }
         }
-        // Yünlü koyun ölünce 1 Beyaz Yün de düşürür (MC 1.21.1)
+        // Yünlü koyun ölünce kendi renginde 1 Yün de düşürür (MC 1.21.1)
         if (mob.type === 'sheep' && !mob.sheared) {
-          hooks.spawnDrop(28, mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, 'block');
+          hooks.spawnDrop(28 + (mob.woolColor || 0), mob.pos.x - 0.5, mob.pos.y + 0.1, mob.pos.z - 0.5, 'block');
         }
       }
       if (hooks?.onMobKill) {

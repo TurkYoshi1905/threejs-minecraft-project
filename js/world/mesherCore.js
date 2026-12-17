@@ -1,4 +1,4 @@
-import { BLOCKS, faceTextureName } from './blocks.js';
+import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 
 // Pure JS chunk mesher (Web Worker + Main Thread uyumlu, THREE.js bağımlılığı yok).
 // Chunk başına 3 kova: op (opak + cutout yaprak/kapı/sandık), tr (cam/su/lav), em (meşale).
@@ -24,14 +24,14 @@ const TINTS = {
 };
 const WHITE = [1, 1, 1];
 
-// Hızlı opaklık tablosu (0..255 tam Uint8Array kapsamı)
-const OPAQUE_LUT = new Uint8Array(256);
-for (let i = 0; i < 256; i++) {
+// Hızlı opaklık tablosu (Uint16 blok ID aralığı: 0..65535)
+const OPAQUE_LUT = new Uint8Array(65536);
+for (let i = 0; i < 65536; i++) {
   const b = BLOCKS[i];
   OPAQUE_LUT[i] = (i !== 0 && b && !b.saydam) ? 1 : 0;
 }
 function isOpaqueFast(id) {
-  return id < 256 ? OPAQUE_LUT[id] === 1 : true;
+  return id >= 0 && id < 65536 ? OPAQUE_LUT[id] === 1 : true;
 }
 
 // Sıvı yardımcıları (saf fonksiyon, sim.js'ten bağımsız worker-güvenli)
@@ -326,11 +326,14 @@ function addStair(bucket, wx, y, wz, rect, face, light) {
 }
 
 // Birebir Minecraft 1.21.1 Kırmızı Yatak: Düz 9/16 şilte + 4 meşe bacak + gerçek entity/bed/red.png UV
-function addBed(bucket, wx, y, wz, uvMap, face, isHead, light) {
+function addBed(bucket, wx, y, wz, uvMap, face, isHead, light, color = 14) {
   const f = (face | 0) & 3; // 0:+z, 1:-z, 2:+x, 3:-x (ayaktan başa doğru yön)
-  const topRect = uvMap[isHead ? 'bed_top_head' : 'bed_top_foot'] || uvMap['red_wool'] || uvMap['stone'];
-  const sideRect = uvMap[isHead ? 'bed_side_head' : 'bed_side_foot'] || uvMap['red_wool'] || uvMap['stone'];
-  const endRect = uvMap[isHead ? 'bed_end_head' : 'bed_end_foot'] || uvMap['red_wool'] || uvMap['stone'];
+  const ck = (BED_COLORS[color & 15] || BED_COLORS[14]).key;
+  const tn = (part) => (ck === 'red' ? `bed_${part}` : `bed_${ck}_${part}`);
+  const woolFallback = uvMap[`${ck}_wool`] || uvMap['red_wool'] || uvMap['stone'];
+  const topRect = uvMap[tn(isHead ? 'top_head' : 'top_foot')] || woolFallback;
+  const sideRect = uvMap[tn(isHead ? 'side_head' : 'side_foot')] || woolFallback;
+  const endRect = uvMap[tn(isHead ? 'end_head' : 'end_foot')] || woolFallback;
   const woodRect = uvMap['oak_planks'] || uvMap['stone'];
 
   const yBot = y + 3 / 16, yTop = y + 9 / 16;
@@ -687,10 +690,10 @@ export function buildChunkGeometry(
           continue;
         }
 
-        // Kapı: 3D ince panel (alt/üst yarı)
-        if (id === 25 || id === 26) {
+        // Kapı: 3D ince panel (alt/üst yarı, tüm ahşap türleri b.door bayrağıyla)
+        if (b.door) {
           const wx = baseWX + lx;
-          const by = id === 25 ? y : y - 1;
+          const by = b.doorTop ? y - 1 : y;
           const st = getDoor ? getDoor(wx, by, wz) : null;
           const face = (st && st.face | 0) || 0;
           const open = !!(st && st.open);
@@ -699,7 +702,7 @@ export function buildChunkGeometry(
           const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
           const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
           const belowId = yi > 0 ? blocks[(yi - 1) * 256 + lz * 16 + lx] : 10;
-          addDoor(op, wx, y, wz, rect, face, open, hinge, id === 26, id === 25, isOpaqueFast(belowId), faceLight);
+          addDoor(op, wx, y, wz, rect, face, open, hinge, !!b.doorTop, !b.doorTop, isOpaqueFast(belowId), faceLight);
           continue;
         }
 
@@ -734,13 +737,15 @@ export function buildChunkGeometry(
           continue;
         }
 
-        // Kırmızı Yatak (Red Bed)
+        // Yatak (16 renk: getBed değeri face | renk<<2 kodludur; blok bedColor yedeği)
         if (b.bed) {
           const wx = baseWX + lx;
-          const face = getBed ? (getBed(wx, y, wz) || 0) : 0;
+          const v = getBed ? ((getBed(wx, y, wz) || 0) | 0) : 0;
+          const face = v & 3;
+          const color = typeof b.bedColor === 'number' ? b.bedColor : ((v >> 2) & 15);
           const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
           const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
-          addBed(op, wx, y, wz, uvMap, face, !!b.bedHead, faceLight);
+          addBed(op, wx, y, wz, uvMap, face, !!b.bedHead, faceLight, color);
           continue;
         }
 

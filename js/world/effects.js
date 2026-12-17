@@ -344,7 +344,7 @@ export class Effects {
     if (id === 16 || id === 86) return;
     const k = kind || defaultKindOf(id);
     if (this.drops.length > DROP_CAP) { const d = this.drops.shift(); this.scene.remove(d.m); this.dbg('drop-atıldı(eski)'); }
-    const flat = k === 'item' || id === 21 || id === 197 || id === 25; // MC: eşyalar + düz bloklar (meşale/merdiven/kapı) 2D sprite
+    const flat = k === 'item' || id === 21 || id === 197 || (BLOCKS[id]?.door && !BLOCKS[id].doorTop); // MC: eşyalar + düz bloklar (meşale/merdiven/kapı) 2D sprite
     const m = flat ? this.dropItemMesh(id, k) : new THREE.Mesh(this.dropGeo, this.dropMats(id, k));
     m.position.set(x + 0.5, y + 0.6, z + 0.5);
     m.rotation.y = Math.random() * Math.PI * 2; // rastgele yaw (MC)
@@ -362,7 +362,7 @@ export class Effects {
   itemTex(id, kind = 'item') {
     const ck = kind + ':' + id;
     if (!this.itemTexCache[ck]) {
-      const tex = kind === 'item' ? (ITEMS[id]?.tex || 'stick') : (BLOCKS[id]?.all || 'torch');
+      const tex = kind === 'item' ? (ITEMS[id]?.tex || 'stick') : (BLOCKS[id]?.door && !BLOCKS[id].doorTop ? `${BLOCKS[id].doorWood || 'oak'}_door_item` : (BLOCKS[id]?.all || 'torch'));
       this.itemTexCache[ck] = getCachedTexture(`textures/${tex}.png`);
     }
     return this.itemTexCache[ck];

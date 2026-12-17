@@ -1107,7 +1107,8 @@ async function init() {
           chunks: chunks.map((c) => ({
             cx: c.cx | 0,
             cz: c.cz | 0,
-            blocksB64: u8ToBase64(c.blocks instanceof Uint8Array ? c.blocks : new Uint8Array(c.blocks)),
+            blocksB64: (() => { const u16 = c.blocks instanceof Uint16Array ? c.blocks : new Uint16Array(c.blocks); return u8ToBase64(new Uint8Array(u16.buffer, u16.byteOffset, u16.byteLength)); })(),
+            enc: 'u16',
           })),
         };
         const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
@@ -1150,10 +1151,15 @@ async function init() {
               throw new Error('Bozuk chunk kaydı tespit edildi.');
             }
             const u8 = base64ToU8(ch.blocksB64);
-            if (u8.length !== expectedLen) {
+            let blocks;
+            if (u8.length === expectedLen * 2) {
+              blocks = new Uint16Array(u8.buffer, u8.byteOffset, expectedLen).slice(); // u16 biçimi
+            } else if (u8.length === expectedLen) {
+              blocks = new Uint16Array(u8); // eski u8 biçimi (değerler korunur)
+            } else {
               throw new Error(`Chunk boyutu uyuşmuyor (${u8.length} != ${expectedLen}).`);
             }
-            decodedChunks.push({ cx: ch.cx | 0, cz: ch.cz | 0, blocks: u8 });
+            decodedChunks.push({ cx: ch.cx | 0, cz: ch.cz | 0, blocks });
           }
         }
         const newId = 'w-imp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5);
@@ -1211,6 +1217,7 @@ async function init() {
         window.__enterWorld(world.id, {
           mp: {
             roomId,
+            serverKey: 'w-' + world.id,
             isHost: true,
             serverName: serverName.slice(0, 32),
             maxPlayers,

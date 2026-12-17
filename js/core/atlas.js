@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCKS } from '../world/blocks.js';
+import { BLOCKS, BED_COLORS } from '../world/blocks.js';
 
 // Tüm blok texture'larını tek atlas'ta birleştirir.
 // Neden: chunk başına 10 draw call yerine 2 draw call (opaque + transparent).
@@ -33,6 +33,13 @@ function collectTextureNames() {
   names.add('bed_end_head');
   names.add('bed_end_foot');
   names.add('bed_icon');
+  // 16 renk yatak: kırmızı dışındaki renkler için <renk> önekli tile'lar
+  for (const c of BED_COLORS) {
+    if (c.key === 'red') continue;
+    for (const part of ['top_head', 'top_foot', 'side_head', 'side_foot', 'end_head', 'end_foot', 'icon']) {
+      names.add(`bed_${c.key}_${part}`);
+    }
+  }
   names.add('barrel_top_open');
   names.add('lantern_iron');
   names.add('lantern_glow');
@@ -311,18 +318,33 @@ async function compositeGrassSide(baseImg) {
   }
 }
 
-// Faithful 1.21.1 entity/bed/red.png (64x64) dokusundan yatak yüzleri üretir
-let bedSheetPromise = null;
-function loadBedSheet() {
-  if (!bedSheetPromise) {
-    bedSheetPromise = new THREE.TextureLoader().loadAsync('textures/entity/bed/red.png').then((t) => t.image).catch(() => null);
+// Faithful 1.21.1 entity/bed/<renk>.png (64x64) dokularından yatak yüzleri üretir.
+// İsim biçimi: bed_top_head (kırmızı, eski) veya bed_<renk>_top_head / bed_<renk>_icon.
+const bedSheetCache = new Map();
+function loadBedSheet(colorKey) {
+  const key = colorKey || 'red';
+  if (!bedSheetCache.has(key)) {
+    bedSheetCache.set(key, new THREE.TextureLoader().loadAsync(`textures/entity/bed/${key}.png`)
+      .then((t) => t.image)
+      .catch(() => (key === 'red' ? null : loadBedSheet('red'))));
   }
-  return bedSheetPromise;
+  return bedSheetCache.get(key);
+}
+function parseBedTileName(name) {
+  // bed_<key...> -> renk anahtarı + parça ayrıştır. Eski kırmızı isimlerde renk yok.
+  for (const c of BED_COLORS) {
+    const pre = `bed_${c.key}_`;
+    if (name.startsWith(pre)) return { color: c.key, part: name.slice(pre.length) };
+  }
+  if (name2 === 'bed_icon') return { color: 'red', part: 'icon' };
+  return { color: 'red', part: name.startsWith('bed_') ? name.slice(4) : name };
 }
 
 async function buildBedTileFromEntity(name) {
-  const img = await loadBedSheet();
+  const { color, part } = parseBedTileName(name);
+  const img = await loadBedSheet(color);
   if (!img) return null;
+  const name2 = 'bed_' + part; // aşağıdaki eski dallar 'bed_<parça>' adlarıyla çalışır
   const c = document.createElement('canvas');
   c.width = c.height = TILE;
   const g = c.getContext('2d');
@@ -334,29 +356,29 @@ async function buildBedTileFromEntity(name) {
   // Foot side (sol): (0, 28, 6, 16) -> x=0 ahşap alt kenar, x=5 üst yorgan kenarı
   // Head end: (6, 0, 16, 6) -> y=0 ahşap alt kenar, y=5 üst yastık kenarı
   // Foot end: (22, 22, 16, 6) -> y=22 ahşap alt kenar, y=27 üst yorgan kenarı
-  if (name === 'bed_top_head') { g.drawImage(img, 6, 6, 16, 16, 0, 0, 16, 16); return c; }
-  if (name === 'bed_top_foot') { g.drawImage(img, 6, 28, 16, 16, 0, 0, 16, 16); return c; }
-  if (name === 'bed_side_head') {
+  if (name2 === 'bed_top_head') { g.drawImage(img, 6, 6, 16, 16, 0, 0, 16, 16); return c; }
+  if (name2 === 'bed_top_foot') { g.drawImage(img, 6, 28, 16, 16, 0, 0, 16, 16); return c; }
+  if (name2 === 'bed_side_head') {
     // -90° döndür: x=5 (üst yastık/battaniye) -> y=0 (ÜST), x=0 (ahşap çerçeve) -> y=16 (ALT);
     // y=6 (yastık ucu) -> x=0 (SOL), y=22 (battaniye/orta birleşim) -> x=16 (SAĞ).
     g.save(); g.translate(0, 16); g.rotate(-Math.PI / 2);
     g.drawImage(img, 0, 6, 6, 16, 0, 0, 16, 16); g.restore(); return c;
   }
-  if (name === 'bed_side_foot') {
+  if (name2 === 'bed_side_foot') {
     g.save(); g.translate(0, 16); g.rotate(-Math.PI / 2);
     g.drawImage(img, 0, 28, 6, 16, 0, 0, 16, 16); g.restore(); return c;
   }
-  if (name === 'bed_end_head') {
+  if (name2 === 'bed_end_head') {
     // Dikey ters çevir: ahşap çerçeve ALTTA, beyaz yastık ÜSTTE
     g.save(); g.translate(0, 16); g.scale(1, -1);
     g.drawImage(img, 6, 0, 16, 6, 0, 0, 16, 16); g.restore(); return c;
   }
-  if (name === 'bed_end_foot') {
+  if (name2 === 'bed_end_foot') {
     // Dikey ters çevir: ahşap çerçeve ALTTA, kırmızı yorgan ÜSTTE
     g.save(); g.translate(0, 16); g.scale(1, -1);
     g.drawImage(img, 22, 22, 16, 6, 0, 0, 16, 16); g.restore(); return c;
   }
-  if (name === 'bed_icon') {
+  if (name2 === 'bed_icon') {
     // Temiz MC kırmızı yatak ikonu: beyaz yastık (üst) + kırmızı battaniye (alt) + meşe ayak
     g.fillStyle = '#7a5a2e'; g.fillRect(1, 11, 2, 4); g.fillRect(13, 11, 2, 4);
     g.fillStyle = '#9c753d'; g.fillRect(1, 9, 14, 3);

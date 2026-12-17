@@ -24,8 +24,32 @@ function getWoodMat(wood) {
   return mat;
 }
 
-const _sharedPostGeo = new THREE.BoxGeometry(2 / 16, 14 / 16, 2 / 16);
-const _sharedBoardGeo = new THREE.BoxGeometry(16 / 16, 8 / 16, 2 / 16);
+// Direk levhanın alt kenarında (y=10/16) biter; levha ile iç içe geçmez -> z-fighting yok.
+// BoxGeometry yüz sırası: +x,-x,+y,-y,+z,-z (her yüz 4 köşe). UV'ler doku oranında kırpılır.
+function _remapBoxUV(geo, faceUV) {
+  const uv = geo.attributes.uv;
+  const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
+  for (let f = 0; f < 6; f++) {
+    const r = faceUV[faces[f]];
+    if (!r) continue;
+    for (let i = 0; i < 4; i++) {
+      const idx = f * 4 + i;
+      uv.setXY(idx, r[0] + uv.getX(idx) * (r[2] - r[0]), r[1] + uv.getY(idx) * (r[3] - r[1]));
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+// Direk 2px geniş x 10px yüksek: yan yüzlerde merkez şerit (2/16 x 10/16)
+const _sharedPostGeo = _remapBoxUV(
+  new THREE.BoxGeometry(2 / 16, 10 / 16, 2 / 16),
+  { px: [0.44, 0, 0.56, 10 / 16], nx: [0.44, 0, 0.56, 10 / 16], pz: [0.44, 0, 0.56, 10 / 16], nz: [0.44, 0, 0.56, 10 / 16], py: [0.44, 0.44, 0.56, 0.56], ny: [0.44, 0.44, 0.56, 0.56] }
+);
+// Levha 16px geniş x 8px yüksek x 2px kalın: ön/arka üst 8px şerit, yanlar 2px şerit
+const _sharedBoardGeo = _remapBoxUV(
+  new THREE.BoxGeometry(16 / 16, 8 / 16, 2 / 16),
+  { pz: [0, 0.5, 1, 1], nz: [0, 0.5, 1, 1], px: [0, 0.5, 2 / 16, 1], nx: [0, 0.5, 2 / 16, 1], py: [0, 14 / 16, 1, 1], ny: [0, 0, 1, 2 / 16] }
+);
 const _sharedTextGeo = new THREE.PlaneGeometry(15.2 / 16, 7.2 / 16);
 
 function makeSignTextTexture(lines) {
@@ -140,27 +164,29 @@ export class SignManager {
     const root = new THREE.Group();
     const woodMat = getWoodMat(wood);
     const textTex = makeSignTextTexture(lines);
-    const textMat = new THREE.MeshBasicMaterial({ map: textTex, transparent: true, depthWrite: false });
+    // Yazı levha ön yüzünden +0.002 blok ötede + polygonOffset ile: z-fighting yapmaz.
+    const textMat = new THREE.MeshBasicMaterial({ map: textTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const TEXT_OFF = 1 / 16 + 0.002; // levha ön yüzü (kalınlık 2/16, merkezden 1/16) + mikro ofset
 
     const board = new THREE.Mesh(_sharedBoardGeo, woodMat);
     const textMesh = new THREE.Mesh(_sharedTextGeo, textMat);
-    textMesh.position.z = 1.06 / 16;
 
     if (wall) {
       // Duvarda yaslı levha (rot: 0=+Z güneye bakar, 1=-Z kuzeye bakar, 2=+X doğuya bakar, 3=-X batıya bakar)
+      // Levha arka yüzü blok sınırına (-8/16) değil, içeride (-7.9/16) -> duvarla çakışmaz.
       const holder = new THREE.Group();
-      board.position.set(0, 0.5, -7 / 16);
-      textMesh.position.set(0, 0.5, -5.9 / 16);
+      board.position.set(0, 0.5, -6.9 / 16);
+      textMesh.position.set(0, 0.5, -6.9 / 16 + TEXT_OFF);
       holder.add(board, textMesh);
       const angles = [0, Math.PI, Math.PI * 0.5, -Math.PI * 0.5];
       holder.rotation.y = angles[rot % 4] || 0;
       root.add(holder);
     } else {
-      // Yerde 16 açılı direkli tabela
+      // Yerde 16 açılı direkli tabela: direk y 0..10/16, levha alt kenarında biter (iç içe geçme yok)
       const post = new THREE.Mesh(_sharedPostGeo, woodMat);
-      post.position.y = 7 / 16;
+      post.position.y = 5 / 16;
       board.position.y = 14 / 16;
-      textMesh.position.set(0, 14 / 16, 1.06 / 16);
+      textMesh.position.set(0, 14 / 16, TEXT_OFF);
       root.add(post, board, textMesh);
       root.rotation.y = (rot / 16) * Math.PI * 2;
     }

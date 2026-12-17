@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCKS, faceTextureName } from './blocks.js';
+import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
 import { getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
 import { createExtrudedItemMesh, createLanternMesh, createTorchMesh } from '../core/itemMeshCache.js';
@@ -141,10 +141,11 @@ function buildHeldBlockMesh(id, atlas) {
     return new THREE.Mesh(g, mat);
   }
 
-  // Kırmızı Yatak (190): elde gerçek 3D minyatür yatak (kırmızı örtü + beyaz yastık + 4 ahşap bacak)
-  if (id === 190) {
+  // Yatak (tüm renkler): elde gerçek 3D minyatür yatak (renkli örtü + beyaz yastık + 4 ahşap bacak)
+  if (b.bed) {
+    const woolName = `${(BED_COLORS[b.bedColor] || BED_COLORS[14]).key}_wool`;
     const grp = new THREE.Group();
-    const blanket = makeAtlasBox(0.30, 0.11, 0.36, 'red_wool', atlas);
+    const blanket = makeAtlasBox(0.30, 0.11, 0.36, woolName, atlas);
     blanket.position.set(0, 0.04, 0.09);
     const pillow = makeAtlasBox(0.30, 0.11, 0.18, 'white_wool', atlas);
     pillow.position.set(0, 0.04, -0.18);
@@ -346,6 +347,7 @@ export class FirstPersonHand {
     if (slot && slot.id) key = (slot.kind === 'item' ? 'item:' : 'block:') + slot.id;
     if (key === this._currentKey) return;
     this._currentKey = key;
+    const b = slot?.id ? BLOCKS[slot.id] : null;
     this.equipY = -0.35; // MC slot değişim animasyonu
 
     // Önceki elde tutulan mesh'i temizle
@@ -361,7 +363,7 @@ export class FirstPersonHand {
       return;
     }
 
-    if (slot.kind === 'block' && slot.id !== 25) {
+    if (slot.kind === 'block' && !(b?.door && !b.doorTop)) {
       this.armGroup.visible = false;
       this._isBlock = true;
       let mesh = this._blockCache.get(slot.id);
@@ -390,7 +392,7 @@ export class FirstPersonHand {
     // Eşya / Alet (veya kapı eşya ikonu)
     this.armGroup.visible = false;
     const itemDef = slot.kind === 'item' ? ITEMS[slot.id] : null;
-    const texName = slot.kind === 'block' && slot.id === 25 ? 'oak_door_item' : itemDef?.tex;
+    const texName = slot.kind === 'block' && b?.door && !b.doorTop ? `${b.doorWood || 'oak'}_door_item` : itemDef?.tex;
     if (!texName) { this.armGroup.visible = true; return; }
     this._isTool = !!itemDef?.tool;
 
