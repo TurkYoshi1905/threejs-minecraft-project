@@ -336,7 +336,7 @@ function parseBedTileName(name) {
     const pre = `bed_${c.key}_`;
     if (name.startsWith(pre)) return { color: c.key, part: name.slice(pre.length) };
   }
-  if (name2 === 'bed_icon') return { color: 'red', part: 'icon' };
+  if (name === 'bed_icon') return { color: 'red', part: 'icon' };
   return { color: 'red', part: name.startsWith('bed_') ? name.slice(4) : name };
 }
 
