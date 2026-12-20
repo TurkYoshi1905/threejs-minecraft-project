@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Three.js Minecraft ⛏️</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
-  <link rel="stylesheet" href="style.css?v=43" />
+  <link rel="stylesheet" href="style.css?v=44" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
@@ -423,8 +423,8 @@
           <div class="craft-row">
             <button id="invBookBtn" class="rb-toggle-btn" type="button" title="Tarif Kitabı Aç/Kapat">📖</button>
             <div id="craft2Grid"></div>
-            <div class="craft-arrow">➜</div>
-            <div id="craft2Out"></div>
+            <div class="mc-pixel-arrow" aria-hidden="true"></div>
+            <div id="craft2Out" class="mc-out-wrap"></div>
           </div>
         </div>
         <div class="inv-bag-and-armor">
@@ -448,12 +448,12 @@
     <div class="inv-with-book">
       <aside id="tableRecipeBook"></aside>
       <div class="inv-box">
-        <div class="inv-title"><span data-i18n="table.title">🔨 Çalışma Masası</span> <button id="tableClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
+        <div class="inv-title"><span data-i18n="table.title">🔨 Çalışma Masası</span> <button id="tableClose" class="mc-close-btn" title="Kapat (E / ESC)" aria-label="Kapat">×</button></div>
         <div class="craft-row big">
           <button id="tableBookBtn" class="rb-toggle-btn" type="button" title="Tarif Kitabı Aç/Kapat">📖</button>
           <div id="craft3Grid"></div>
-          <div class="craft-arrow">➜</div>
-          <div id="craft3Out"></div>
+          <div class="mc-pixel-arrow" aria-hidden="true"></div>
+          <div id="craft3Out" class="mc-out-wrap"></div>
         </div>
         <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
         <div id="tableMain"></div>
@@ -463,26 +463,42 @@
     </div>
   </div>
 
-  <!-- Fırın -->
+  <!-- Fırın (MC 1.21.1 yerleşimi: Girdi -> Alev -> Yakıt | Piksel Ok -> Çıktı) -->
   <div id="furnacePanel" class="hidden">
     <div class="inv-box">
-      <div class="inv-title"><span data-i18n="furnace.title">🔥 Fırın</span> <button id="furnaceClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
+      <div class="inv-title"><span data-i18n="furnace.title">🔥 Fırın</span> <button id="furnaceClose" class="mc-close-btn" title="Kapat (E / ESC)" aria-label="Kapat">×</button></div>
       <div id="furnHint" data-i18n="furnace.hint">Üste eritilecek (cevher/kum/kütük) • Alta yakıt</div>
-      <div class="furn-row">
-        <div class="furn-col">
-          <div class="inv-sub" data-i18n="furnace.input">Eritilecek</div>
-          <div id="furnIn"></div>
-          <div class="inv-sub" data-i18n="furnace.fuel">Yakıt</div>
-          <div id="furnFuel"></div>
+      <div class="furn-row mc-furn-layout">
+        <div class="furn-left-col">
+          <div id="furnIn" title="Eritilecek"></div>
+          <div id="furnBurn" class="mc-flame-wrap" title="Yakıt">
+            <svg class="mc-flame-bg" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+              <path d="M6 0h2v2h1v1h1v2h1v1h1v2h1v3h-1v2h-2v1H4v-1H2v-2H1V8h1V6h1V4h1V3h1V1h1V0z" fill="#4b4b4b"/>
+            </svg>
+            <div id="furnBurnFill" class="mc-flame-fill">
+              <svg viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+                <path d="M6 0h2v2h1v1h1v2h1v1h1v2h1v3h-1v2h-2v1H4v-1H2v-2H1V8h1V6h1V4h1V3h1V1h1V0z" fill="#ff6a00"/>
+                <path d="M6 3h2v2h1v2h1v2h1v2h-1v2H4v-2H3V9h1V7h1V5h1V3z" fill="#ffb81c"/>
+                <path d="M6 6h2v2h1v3H8v2H6v-2H5V8h1V6z" fill="#fff275"/>
+              </svg>
+            </div>
+          </div>
+          <div id="furnFuel" title="Yakıt"></div>
         </div>
-        <div class="furn-mid">
-          <div id="furnBurn"><div id="furnBurnFill"></div></div>
-          <div class="craft-arrow">➜</div>
-          <div id="furnProgWrap"><div id="furnProgFill"></div></div>
+        <div class="furn-arrow-col">
+          <div id="furnProgWrap" class="mc-arrow-wrap" title="Pişirme İlerlemesi">
+            <svg class="mc-arrow-bg" viewBox="0 0 24 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path d="M0 5h14V1h2v1h1v1h1v1h1v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-4H0V5z" fill="#525252"/>
+            </svg>
+            <div id="furnProgFill" class="mc-arrow-fill">
+              <svg viewBox="0 0 24 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path d="M0 5h14V1h2v1h1v1h1v1h1v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-4H0V5z" fill="#ffffff"/>
+              </svg>
+            </div>
+          </div>
         </div>
-        <div class="furn-col">
-          <div class="inv-sub" data-i18n="furnace.result">Sonuç</div>
-          <div id="furnOut"></div>
+        <div class="furn-out-col">
+          <div id="furnOut" class="mc-out-wrap" title="Sonuç"></div>
         </div>
       </div>
       <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
@@ -492,12 +508,12 @@
     </div>
   </div>
 
-  <!-- Sandık Paneli -->
+  <!-- Sandık / Fıçı Paneli -->
   <div id="chestPanel" class="hidden">
     <div class="inv-box">
-      <div class="inv-title"><span data-i18n="chest.title">📦 Sandık</span> <span id="chestTitle">Tek Sandık</span><button id="chestClose" data-i18n="common.close.e">✕ Kapat (E)</button></div>
+      <div class="inv-title"><span id="chestTitle">Sandık</span><button id="chestClose" class="mc-close-btn" title="Kapat (E / ESC)" aria-label="Kapat">×</button></div>
       <div id="chestGrid"></div>
-      <div class="inv-sub" data-i18n="inv.bag">Çanta (27)</div>
+      <div class="inv-sub" data-i18n="inv.bag">Envanter</div>
       <div id="chestMain"></div>
       <div class="inv-sub" data-i18n="inv.hotbar">Hotbar (1-0)</div>
       <div id="chestHot"></div>
@@ -565,7 +581,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=43"></script>
+  <script type="module" src="js/main.js?v=44"></script>
   <script type="module" src="js/ui/menu.js?v=42"></script>
 </body>
 </html>

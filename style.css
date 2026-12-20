@@ -495,59 +495,68 @@ html, body {
 
 .hidden { display: none !important; }
 
-/* ================= SANDIK PANELI (MINECRAFT KIBI, TAM ORTALAMA) ================= */
-/* Sandık panelinin ana konteyneri: ekran ortasında, genişlik sınırlı */
+/* ================= SANDIK / FIÇI PANELİ (MC 1.21.1) ================= */
 #chestPanel {
   position: fixed; inset: 0; z-index: 60;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.55);
+  padding: clamp(6px, 1.5vh, 18px);
+  box-sizing: border-box;
+  background: rgba(0,0,0,0.58);
 }
 #chestPanel .inv-box {
-  max-width: 620px;
-  width: 100%;
+  width: fit-content;
+  max-width: 96vw;
   margin: 0 auto;
 }
 
-/* Sandık ızgara (tek: 9 sütun, çift: 9 sütun iki bölge = 54 slot) — tam ortalanmış */
+/* Sandık/Fıçı ızgarası (tek: 3x9=27, çift: 6x9=54) — alt çanta ile piksel hizalı */
 #chestGrid {
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(9, var(--ui-slot));
+  grid-auto-rows: var(--ui-slot);
   gap: 3px;
+  width: fit-content;
   background: #8b8b8b;
-  padding: 4px;
-  margin: 0 auto 8px auto;
+  padding: 3px;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  margin-bottom: 6px;
 }
 #chestGrid.double {
-  /* Çift sandık: yine 9 sütun, 6 satır (54 slot) — MC gibi üst üste */
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(9, var(--ui-slot));
 }
 
-/* Sandık çanta ve hotbar gridleri — MC düzeni */
 #chestMain {
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(9, var(--ui-slot));
+  grid-auto-rows: var(--ui-slot);
   gap: 3px;
+  width: fit-content;
   background: #8b8b8b;
-  padding: 4px;
+  padding: 3px;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
   margin-top: 2px;
 }
 #chestHot {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(10, var(--ui-slot));
+  grid-auto-rows: var(--ui-slot);
   gap: 3px;
+  width: fit-content;
   background: #8b8b8b;
-  padding: 4px;
+  padding: 3px;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
   margin-top: 2px;
 }
 
-/* Sandık slotu: MC standart 44x44, 3D kenar efekti */
 .chest-slot {
-  width: auto;
-  height: auto;
-  aspect-ratio: 1;
-  background: #9a9a9a;
+  width: var(--ui-slot);
+  height: var(--ui-slot);
+  background: #8b8b8b;
   border: 2px solid;
-  border-color: #373737 #fff #fff #373737;
+  border-color: #373737 #ffffff #ffffff #373737;
   position: relative;
   cursor: pointer;
   display: flex;
@@ -841,24 +850,24 @@ body.at-border::after {
 }
 .inv-box {
   background: #c6c6c6;
-  border: 3px solid #2b2b2b;
-  box-shadow: inset 3px 3px 0 #efefef, inset -3px -3px 0 #5b5b5b, 0 18px 50px rgba(0,0,0,0.68);
+  border: 3px solid #1e1e1e;
+  box-shadow: inset 3px 3px 0 #ffffff, inset -3px -3px 0 #555555, 0 20px 56px rgba(0,0,0,0.72);
   border-radius: 2px;
-  padding: 10px 12px;
-  width: min(calc(11 * var(--ui-slot) + 96px), 96vw);
+  padding: 12px 14px;
+  width: min(calc(11 * var(--ui-slot) + 104px), 96vw);
   max-width: 96vw;
-  max-height: min(92vh, 760px);
+  max-height: min(92vh, 780px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-sizing: border-box;
-  color: #222;
+  color: #2b2b2b;
   font-size: 13px;
 }
 #invPanel.creative-mode .inv-box {
-  width: min(calc(11 * var(--ui-slot) + 96px), 96vw);
+  width: min(calc(11 * var(--ui-slot) + 104px), 96vw);
   max-width: 96vw;
-  max-height: min(92vh, 760px);
+  max-height: min(92vh, 780px);
 }
 #tablePanel .inv-box,
 #furnacePanel .inv-box,
@@ -866,56 +875,71 @@ body.at-border::after {
   width: fit-content;
 }
 .inv-title {
-  font-family: 'Press Start 2P', monospace; font-size: 11px;
+  font-family: 'Press Start 2P', monospace; font-size: 12px;
   display: flex; justify-content: space-between; align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
+  gap: 12px;
+  margin-bottom: 8px;
   flex-shrink: 0;
+  color: #3a3a3a;
 }
 .inv-title button {
-  cursor: pointer; padding: 5px 10px; background: #9b9b9b; color: #1a1a1a;
-  border: 2px solid; border-color: #efefef #4a4a4a #4a4a4a #efefef; font-weight: bold; font-size: 11px;
+  cursor: pointer; padding: 5px 10px; background: #a8a8a8; color: #1a1a1a;
+  border: 2px solid; border-color: #ffffff #4a4a4a #4a4a4a #ffffff; font-weight: bold; font-size: 11px;
   flex-shrink: 0;
 }
-.inv-title button:hover { background: #b5b5b5; }
-#invTabs { display: flex; gap: 3px; margin-bottom: 5px; flex-wrap: wrap; align-items: center; flex-shrink: 0; width: 100%; }
+.inv-title button:hover { background: #c2c2c2; }
+.inv-title button.mc-close-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+}
+#invTabs { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; align-items: center; flex-shrink: 0; width: 100%; }
 #invTabs button {
-  cursor: pointer; padding: 4px 7px; border: 2px solid;
-  border-color: #ededed #525252 #525252 #ededed; background: #b4b4b4; color: #1b1b1b;
-  font-size: 11px; font-weight: 600;
+  cursor: pointer; padding: 5px 9px; border: 2px solid;
+  border-color: #ffffff #555555 #555555 #ffffff; background: #b4b4b4; color: #1e1e1e;
+  font-size: 12px; font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
 }
-#invTabs button:hover { background: #d0d0d0; }
-#invTabs button.active { background: #f2f2f2; border-color: #2b2b2b; font-weight: bold; }
+#invTabs button:hover { background: #d4d4d4; }
+#invTabs button.active {
+  background: #efefef;
+  border-color: #2b2b2b #2b2b2b #ffffff #2b2b2b;
+  box-shadow: inset 1px 1px 0 #ffffff;
+  font-weight: bold;
+}
 #invSearch {
-  flex: 1 1 130px; min-width: 110px; padding: 4px 8px;
-  border: 2px solid; border-color: #373737 #e5e5e5 #e5e5e5 #373737;
+  flex: 1 1 150px; min-width: 120px; padding: 5px 9px;
+  border: 2px solid; border-color: #373737 #ffffff #ffffff #373737;
   background: #1a1a1a; color: #fff; font-size: 12px;
   outline: none;
   box-sizing: border-box;
 }
 #invSearch:focus { border-color: #373737 #ffffa0 #ffffa0 #373737; }
-#invCursorInfo { font-size: 10px; opacity: 0.78; margin-bottom: 4px; flex-shrink: 0; }
+#invCursorInfo { font-size: 11px; opacity: 0.78; margin-bottom: 5px; flex-shrink: 0; }
 #invGrid {
   display: grid;
-  grid-template-columns: repeat(9, var(--ui-slot));
+  grid-template-columns: repeat(11, var(--ui-slot));
   grid-auto-rows: var(--ui-slot);
   gap: 3px;
   align-content: start;
   justify-content: start;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   flex: 1 1 auto;
-  min-height: 92px;
-  width: calc(9 * var(--ui-slot) + 8 * 3px + 26px);
-  max-width: 100%;
+  min-height: 108px;
+  width: 100%;
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
   background: #8b8b8b;
-  padding: 5px;
+  padding: 4px;
   border: 2px solid;
-  border-color: #373737 #efefef #efefef #373737;
+  border-color: #373737 #ffffff #ffffff #373737;
   scrollbar-width: thin;
   scrollbar-color: #b8b8b8 #555555;
 }
@@ -998,23 +1022,30 @@ body.at-border::after {
     height: 42px;
   }
 }
-#invMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); gap: 3px; width: fit-content; }
-#tableMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; }
-#tableHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; }
-#invHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); gap: 3px; width: fit-content; }
-#invMain, #invHot { background: #8b8b8b; padding: 4px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; box-sizing: border-box; }
+#invMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; }
+#tableMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; background: #8b8b8b; padding: 3px; margin-top: 2px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
+#tableHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; background: #8b8b8b; padding: 3px; margin-top: 2px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
+#invHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; }
+#invMain, #invHot { background: #8b8b8b; padding: 3px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; box-sizing: border-box; }
 #invHot { margin-top: 2px; }
-.inv-sub { font-size: 11px; margin: 5px 0 2px; font-weight: bold; flex-shrink: 0; }
+.inv-sub { font-size: 12px; margin: 6px 0 3px; font-weight: bold; color: #3f3f3f; flex-shrink: 0; }
 .inv-slot {
   width: var(--ui-slot); height: var(--ui-slot);
   box-sizing: border-box;
-  background: #9a9a9a;
-  border: 2px solid; border-color: #373737 #fff #fff #373737;
+  background: #8b8b8b;
+  border: 2px solid; border-color: #373737 #ffffff #ffffff #373737;
   position: relative; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+.inv-slot:hover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.35);
+  pointer-events: none;
 }
 #dragGhost {
   position: fixed; z-index: 100; display: none;
@@ -1055,35 +1086,160 @@ body.at-border::after {
 #craft2Wrap { margin-top: 8px; }
 .craft-row { display: flex; align-items: center; gap: 8px; }
 .craft-row.big { justify-content: center; padding: 6px 0; }
-.craft-grid { display: grid; gap: 3px; background: #8b8b8b; padding: 4px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; }
+.craft-grid { display: grid; gap: 3px; background: #8b8b8b; padding: 3px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
 #craft2Grid { grid-template-columns: repeat(2, var(--ui-slot)); grid-auto-rows: var(--ui-slot); width: fit-content; }
 #craft3Grid { grid-template-columns: repeat(3, var(--ui-slot)); grid-auto-rows: var(--ui-slot); width: fit-content; }
 .craft-grid .inv-slot { width: var(--ui-slot); height: var(--ui-slot); min-height: 0; }
 #craft3Grid .inv-slot { width: var(--ui-slot); height: var(--ui-slot); min-height: 0; }
-.craft-arrow { font-size: 24px; line-height: 1; }
+.craft-arrow { font-size: 24px; line-height: 1; color: #555; }
+.mc-pixel-arrow {
+  width: 44px;
+  height: 30px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 16' shape-rendering='crispEdges'%3E%3Cpath d='M0 5h14V1h2v1h1v1h1v1h1v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v-4H0V5z' fill='%23636363'/%3E%3C/svg%3E") center / contain no-repeat;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+.mc-out-wrap {
+  padding: 4px;
+  background: #8b8b8b;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 #craft2Out .inv-slot, #craft3Out .inv-slot { width: var(--ui-slot); height: var(--ui-slot); }
+#craft3Out .inv-slot { width: calc(var(--ui-slot) + 6px); height: calc(var(--ui-slot) + 6px); }
 .inv-slot.craft-out { outline: 3px solid #7CFC00; }
 #tableHint { font-size: 12px; opacity: 0.75; margin-bottom: 6px; }
-#furnHint { font-size: 12px; opacity: 0.75; margin-bottom: 6px; }
+#furnHint { font-size: 11px; color: #4a4a4a; margin-bottom: 6px; }
 #furnacePanel {
   position: fixed; inset: 0; z-index: 60;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.55);
+  padding: clamp(6px, 1.5vh, 18px);
+  box-sizing: border-box;
+  background: rgba(0,0,0,0.58);
 }
-.furn-row { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 6px 0; }
-.furn-col { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.furn-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-#furnIn .inv-slot, #furnFuel .inv-slot, #furnOut .inv-slot { width: 56px; height: 56px; }
-#furnBurn { width: 18px; height: 44px; background: #555; border: 2px solid #373737; position: relative; overflow: hidden; }
-#furnBurnFill { position: absolute; bottom: 0; left: 0; right: 0; height: 0%; background: linear-gradient(#ff9d2e,#ffdf6b); }
-#furnProgWrap { width: 70px; height: 12px; background: #555; border: 2px solid #373737; position: relative; overflow: hidden; }
-#furnProgFill { height: 100%; width: 0%; background: #7CFC00; }
-#furnMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; }
-#furnHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; }
+.furn-row.mc-furn-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 10px 0 12px;
+}
+.furn-left-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.furn-arrow-col,
+.furn-out-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#furnIn .inv-slot, #furnFuel .inv-slot { width: var(--ui-slot); height: var(--ui-slot); }
+#furnOut .inv-slot { width: calc(var(--ui-slot) + 10px); height: calc(var(--ui-slot) + 10px); }
+/* MC 1.21.1 Piksel Alev Göstergesi (aşağıdan yukarı dolup azalır) */
+#furnBurn.mc-flame-wrap {
+  width: 32px;
+  height: 32px;
+  position: relative;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+}
+.mc-flame-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+#furnBurnFill.mc-flame-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  overflow: hidden;
+  background: transparent;
+  transition: height 0.12s linear;
+}
+#furnBurnFill.mc-flame-fill svg {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 4px rgba(255, 140, 0, 0.55));
+}
+/* MC 1.21.1 Piksel Pişirme Oku (soldan sağa dolar) */
+#furnProgWrap.mc-arrow-wrap {
+  width: 56px;
+  height: 38px;
+  position: relative;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+}
+.mc-arrow-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+#furnProgFill.mc-arrow-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  overflow: hidden;
+  background: transparent;
+  transition: width 0.1s linear;
+}
+#furnProgFill.mc-arrow-fill svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 38px;
+  image-rendering: pixelated;
+}
+#furnMain {
+  display: grid;
+  grid-template-columns: repeat(9, var(--ui-slot));
+  grid-auto-rows: var(--ui-slot);
+  gap: 3px;
+  width: fit-content;
+  background: #8b8b8b;
+  padding: 3px;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  margin-top: 2px;
+}
+#furnHot {
+  display: grid;
+  grid-template-columns: repeat(10, var(--ui-slot));
+  grid-auto-rows: var(--ui-slot);
+  gap: 3px;
+  width: fit-content;
+  background: #8b8b8b;
+  padding: 3px;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  margin-top: 2px;
+}
 #tablePanel {
   position: fixed; inset: 0; z-index: 60;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.55);
+  padding: clamp(6px, 1.5vh, 18px);
+  box-sizing: border-box;
+  background: rgba(0,0,0,0.58);
 }
 
 /* ---- Ölüm ekranı ---- */
@@ -3191,14 +3347,14 @@ body.at-border::after {
    Dış modal ASLA scrollbar çıkarmaz; yalnız ortadaki #invGrid kaydırılır!
    ===================================================================== */
 :root {
-  --ui-slot: clamp(32px, min(3.7vw, 4.7vh), 46px);
+  --ui-slot: clamp(36px, min(4.2vw, 5.2vh), 54px);
 }
 
 #invPanel .inv-box,
 #tablePanel .inv-box,
 #furnacePanel .inv-box,
 #chestPanel .inv-box {
-  max-height: min(92vh, 760px);
+  max-height: min(92vh, 780px);
   max-width: 96vw;
   display: flex;
   flex-direction: column;
@@ -3209,10 +3365,10 @@ body.at-border::after {
   height: auto;
 }
 #invPanel.creative-mode .inv-box {
-  height: min(90vh, 720px);
+  height: min(88vh, 740px);
 }
 #chestGrid {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -3222,7 +3378,7 @@ body.at-border::after {
 
 @media (max-height: 820px), (max-width: 1400px) {
   :root {
-    --ui-slot: clamp(32px, min(3.4vw, 4.4vh), 42px);
+    --ui-slot: clamp(32px, min(3.6vw, 4.5vh), 44px);
   }
   .inv-box {
     padding: 8px 10px !important;

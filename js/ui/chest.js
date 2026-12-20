@@ -144,6 +144,36 @@ export class ChestUI {
       return;
     }
 
+    // Çift tıkla aynı eşyaları sandıktan + çantadan tek yığında topla (MC 1.21.1)
+    const now = performance.now();
+    const isDbl = !right && !shift && this._lastClickVi === vi && (now - (this._lastClickAt || 0)) < 320;
+    this._lastClickVi = vi;
+    this._lastClickAt = now;
+    if (isDbl && inv.cursor) {
+      const ck = inv.cursor.kind || kindOf(inv.cursor.id);
+      if (!(ck === 'item' && ITEMS[inv.cursor.id]?.tool)) {
+        const mx = maxOf(ck, inv.cursor.id);
+        const hs = this.halves();
+        const pullFrom = (arr) => {
+          for (let i = 0; i < arr.length && inv.cursor.count < mx; i++) {
+            const s = arr[i];
+            if (!s || s.id !== inv.cursor.id || (s.kind || kindOf(s.id)) !== ck) continue;
+            const take = Math.min(s.count, mx - inv.cursor.count);
+            inv.cursor.count += take;
+            s.count -= take;
+            if (s.count <= 0) arr[i] = null;
+          }
+        };
+        for (const h of hs) pullFrom(h.st.slots);
+        pullFrom(inv.main);
+        pullFrom(inv.hotbar);
+        try { inv.refreshGhost?.(); } catch {}
+        this.renderAll();
+        this.onChange();
+        return;
+      }
+    }
+
     if (!inv.cursor && cur) {
       if (right && cur.count > 1 && !(curKind === 'item' && ITEMS[cur.id]?.tool)) {
         const half = Math.ceil(cur.count / 2);
