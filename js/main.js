@@ -519,10 +519,61 @@ function onLadder(px, py, pz) {
 function currentPlayerHeight() {
   return player.swimming ? 0.6 : PH;
 }
+// Kapı kanadının kesin dünya AABB kutusu (mesherCore.js addDoor ile birebir, sıfır nokta-örnekleme boşluğu!).
+// Açık kanat 0.1875 kalınlığında olduğundan oyuncu AABB'siyle sürekli (continuous) AABB-AABB kesişimi yapılır;
+// böylece ne olursa olsun oyuncu açık veya kapalı kapı kanadının ortasından/içinden geçemez!
+function doorCollidesBox(px, py, pz, hw, h) {
+  const hh = 3 / 32; // yarı kalınlık (toplam 3/16 = 0.1875)
+  const pMinX = px - hw, pMaxX = px + hw;
+  const pMinZ = pz - hw, pMaxZ = pz + hw;
+  const pMinY = py + 0.005, pMaxY = py + h - 0.02;
+  const x0 = Math.floor(pMinX) - 1, x1 = Math.floor(pMaxX) + 1;
+  const z0 = Math.floor(pMinZ) - 1, z1 = Math.floor(pMaxZ) + 1;
+  const y0 = Math.floor(pMinY) - 1, y1 = Math.floor(pMaxY);
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cz = z0; cz <= z1; cz++) {
+      for (let baseY = y0; baseY <= y1; baseY++) {
+        const db = BLOCKS[getBlock(cx, baseY, cz)];
+        if (!db?.door || db.doorTop) continue;
+        if (pMaxY <= baseY || pMinY >= baseY + 2) continue;
+        const st = doorMgr.peek(cx, baseY, cz);
+        const face = (st ? (st.face | 0) : 0) & 3;
+        const n = DOOR_NORMALS_XZ[face];
+        const tx = -n[1], tz = n[0];
+        let nMin, nMax, tMin, tMax;
+        if (!st || !st.open) {
+          nMin = -hh; nMax = hh;
+          tMin = -0.5; tMax = 0.5;
+        } else {
+          const hs = st.hinge < 0 ? -1 : 1;
+          const ht = (0.5 - hh) * hs;
+          tMin = ht - hh; tMax = ht + hh;
+          nMin = -1.0; nMax = 0.0;
+        }
+        let dMinX, dMaxX, dMinZ, dMaxZ;
+        if (n[0] !== 0) {
+          const ax = cx + 0.5 + n[0] * nMin, bx2 = cx + 0.5 + n[0] * nMax;
+          const az = cz + 0.5 + tz * tMin, bz2 = cz + 0.5 + tz * tMax;
+          dMinX = Math.min(ax, bx2); dMaxX = Math.max(ax, bx2);
+          dMinZ = Math.min(az, bz2); dMaxZ = Math.max(az, bz2);
+        } else {
+          const az = cz + 0.5 + n[1] * nMin, bz2 = cz + 0.5 + n[1] * nMax;
+          const ax = cx + 0.5 + tx * tMin, bx2 = cx + 0.5 + tx * tMax;
+          dMinX = Math.min(ax, bx2); dMaxX = Math.max(ax, bx2);
+          dMinZ = Math.min(az, bz2); dMaxZ = Math.max(az, bz2);
+        }
+        if (pMaxX > dMinX && pMinX < dMaxX && pMaxZ > dMinZ && pMinZ < dMaxZ) return true;
+      }
+    }
+  }
+  return false;
+}
 function collides(px, py, pz, customH = null) {
   const h = customH ?? currentPlayerHeight();
+  // Önce tüm kapı kanatlarıyla kesin AABB-AABB çarpışma kontrolü (açık kapı kanadından asla geçilemez!)
+  try { if (doorCollidesBox(px, py, pz, PW, h)) return true; } catch {}
   const samples = h <= 0.7 ? [0.005, h * 0.5, h - 0.05] : [0.005, 0.45, 0.95, 1.40, h - 0.05];
-  // 3x3 ayak izi (köşeler + orta kenar + merkez): Merdiven L-şekilli AABB ve açık kapı ince kanadı asla aradan kaçmaz!
+  // 3x3 ayak izi (köşeler + orta kenar + merkez)
   for (const dx of [-PW, 0, PW]) for (const dz of [-PW, 0, PW]) for (const dy of samples) {
     if (solidAt(px + dx, py + dy, pz + dz)) return true;
   }
