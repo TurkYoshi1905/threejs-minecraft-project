@@ -379,13 +379,28 @@ async function buildBedTileFromEntity(name) {
     g.drawImage(img, 22, 22, 16, 6, 0, 0, 16, 16); g.restore(); return c;
   }
   if (name2 === 'bed_icon') {
-    // Temiz MC kırmızı yatak ikonu: beyaz yastık (üst) + kırmızı battaniye (alt) + meşe ayak
-    g.fillStyle = '#7a5a2e'; g.fillRect(1, 11, 2, 4); g.fillRect(13, 11, 2, 4);
-    g.fillStyle = '#9c753d'; g.fillRect(1, 9, 14, 3);
-    g.drawImage(img, 6, 6, 16, 10, 1, 3, 7, 6);
-    g.drawImage(img, 6, 28, 16, 12, 7, 3, 8, 6);
-    g.strokeStyle = '#3a1010'; g.lineWidth = 1;
-    g.strokeRect(1.5, 3.5, 13, 6);
+    // Temiz & keskin MC 1.21.1 yatak ikonu: ahşap taban/bacaklar + kendi renginde yorgan/yastık (kalın koyu çerçeve yok!)
+    g.clearRect(0, 0, TILE, TILE);
+    // İki meşe ayak (altta) + koyu ahşap iç gölge
+    g.fillStyle = '#8b6a3c';
+    g.fillRect(1, 11, 2, 3);
+    g.fillRect(13, 11, 2, 3);
+    g.fillStyle = '#6e522d';
+    g.fillRect(1, 13, 2, 1);
+    g.fillRect(13, 13, 2, 1);
+    // Ahşap taban çerçevesi
+    g.fillStyle = '#9c7844';
+    g.fillRect(1, 9, 14, 2);
+    g.fillStyle = '#755830';
+    g.fillRect(1, 10, 14, 1);
+    // Yatak üst yüzü: sol 6px yastık, sağ 8px battaniye (sheet'in gerçek renginden)
+    g.drawImage(img, 6, 6, 16, 12, 1, 4, 6, 5);
+    g.drawImage(img, 6, 28, 16, 16, 7, 4, 8, 5);
+    // Ön üst hafif ışık & alt kenar gölgesi (MC derinlik hissi)
+    g.fillStyle = 'rgba(255,255,255,0.16)';
+    g.fillRect(1, 4, 14, 1);
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillRect(1, 8, 14, 1);
     return c;
   }
   return null;

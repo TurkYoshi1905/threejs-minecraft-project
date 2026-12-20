@@ -9,11 +9,11 @@ import { getCachedTexture } from '../core/textureCache.js';
 // - Hayvanlarda hasar alınca 4.5-6 sn panik kaçış (Flee AI) + koyun kırkma + gerçek eşya düşürme
 
 const PX = 1 / 16;
-const MAX_HOSTILE = 14;
-const MAX_PASSIVE = 14;
-const MIN_SPAWN_DIST = 24;
+const BASE_MAX_HOSTILE = 14;
+const BASE_MAX_PASSIVE = 10;
+const MIN_SPAWN_DIST = 24;   // MC 1.21.1: hiçbir mob oyuncuya 24 bloktan yakında doğmaz
 const MAX_SPAWN_DIST = 56;
-const DESPAWN_DIST = 72;
+const DESPAWN_DIST = 128;    // MC 1.21.1: tüm oyunculardan 128+ blok uzak düşman mob despawn olur
 const SOFT_DESPAWN_DIST = 34;
 
 function lerpAngle(a, b, t) {
@@ -908,24 +908,38 @@ export class MobManager {
     return null;
   }
 
-  // Host'ta spawn merkezi: bağlı tüm oyuncuların arasından rastgele biri (MC sunucusu gibi
-  // her oyuncunun çevresinde spawn olur). Tek oyunculuda daima yerel oyuncu.
-  _spawnCenter(hooks) {
+  // Host'ta spawn merkezi ve tüm oyunculara minimum mesafe yardımcıları (MC 1.21.1: 24 blok güvenli alan / 128 blok despawn)
+  _allPlayers(hooks) {
     const centers = Array.isArray(hooks.playerCenters) ? hooks.playerCenters.filter((v) => v && typeof v.x === 'number') : [];
+    return centers.length ? centers : [hooks.playerPos];
+  }
+  _spawnCenter(hooks) {
+    const centers = this._allPlayers(hooks);
     if (centers.length > 1) return centers[Math.floor(Math.random() * centers.length)];
-    return hooks.playerPos;
+    return centers[0];
+  }
+  _minDistToPlayers(x, y, z, hooks) {
+    const players = this._allPlayers(hooks);
+    let best = Infinity;
+    for (const p of players) {
+      const d = Math.hypot(p.x - x, p.y - y, p.z - z);
+      if (d < best) best = d;
+    }
+    return best;
   }
 
   _trySpawnHostilePack(hooks) {
+    const playerCount = this._allPlayers(hooks).length;
+    const hostileCap = Math.min(42, BASE_MAX_HOSTILE + Math.max(0, playerCount - 1) * 6);
     let hostileCount = 0;
     for (const m of this.mobs) if (m.spec.hostile) hostileCount++;
-    if (hostileCount >= MAX_HOSTILE) return;
+    if (hostileCount >= hostileCap) return;
 
     const { getBlock, isNearLight } = hooks;
     const playerPos = this._spawnCenter(hooks);
     const r = Math.random();
     const type = r < 0.28 ? 'zombie' : r < 0.50 ? 'skeleton' : r < 0.66 ? 'creeper' : r < 0.80 ? 'spider' : r < 0.88 ? 'slime' : r < 0.94 ? 'drowned' : 'enderman';
-    const packSize = Math.min(MAX_HOSTILE - hostileCount, 1 + Math.floor(Math.random() * 2));
+    const packSize = Math.min(hostileCap - hostileCount, 1 + Math.floor(Math.random() * 2));
 
     const angle = Math.random() * Math.PI * 2;
     const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
@@ -943,22 +957,28 @@ export class MobManager {
         }
       }
       if (sy === null) continue;
+      // 24 blok güvenli alan: hiçbir oyuncuya 24 bloktan daha yakında doğmasın!
+      if (this._minDistToPlayers(sx + 0.5, sy, sz + 0.5, hooks) < MIN_SPAWN_DIST) continue;
+      // Işık seviyesi 0 kuralı: meşale/lav/fener/ışıktaşı aydınlattığı yerde düşman mob doğmaz!
       if (isNearLight && isNearLight(sx, sy, sz)) continue;
       this.summon(type, sx + 0.5, sy, sz + 0.5);
     }
   }
 
   _trySpawnPassivePack(hooks, countOverride = null) {
+    const playerCount = this._allPlayers(hooks).length;
+    const passiveCap = Math.min(30, BASE_MAX_PASSIVE + Math.max(0, playerCount - 1) * 4);
     let passiveCount = 0;
     for (const m of this.mobs) if (!m.spec.hostile) passiveCount++;
-    if (passiveCount >= MAX_PASSIVE) return;
+    if (passiveCount >= passiveCap) return;
 
     const { getBlock } = hooks;
     const playerPos = this._spawnCenter(hooks);
     const type = PASSIVE_TYPES[Math.floor(Math.random() * PASSIVE_TYPES.length)];
-    const packSize = countOverride || Math.min(MAX_PASSIVE - passiveCount, 1 + Math.floor(Math.random() * 2));
+    const packSize = countOverride || Math.min(passiveCap - passiveCount, 1 + Math.floor(Math.random() * 2));
     const angle = Math.random() * Math.PI * 2;
-    const dist = 16 + Math.random() * 34;
+    // MC 1.21.1: pasif hayvanlar da 24 blok güvenli yarıçapın dışında doğar!
+    const dist = MIN_SPAWN_DIST + Math.random() * 32;
     const cx = Math.floor(playerPos.x + Math.cos(angle) * dist);
     const cz = Math.floor(playerPos.z + Math.sin(angle) * dist);
 
@@ -967,13 +987,14 @@ export class MobManager {
       const sz = cz + Math.floor((Math.random() - 0.5) * 6);
       const baseY = Math.floor(playerPos.y);
       let sy = null;
-      // Engebeli normal dünyada tepeleri ve vadileri kapsamak için ±36 tarama
       for (let y = baseY + 36; y >= baseY - 36; y--) {
         if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz), true) && getBlock(sx, y, sz) === 0 && getBlock(sx, y + 1, sz) === 0) {
           sy = y; break;
         }
       }
-      if (sy !== null) this.summon(type, sx + 0.5, sy, sz + 0.5);
+      if (sy === null) continue;
+      if (this._minDistToPlayers(sx + 0.5, sy, sz + 0.5, hooks) < MIN_SPAWN_DIST) continue;
+      this.summon(type, sx + 0.5, sy, sz + 0.5);
     }
   }
 
@@ -1217,11 +1238,12 @@ export class MobManager {
       const dz = playerPos.z - m.pos.z;
       const dist = Math.hypot(dx, dy, dz);
 
-      // Despawn kontrolü (pasif hayvanlar sadece çok uzaklaşınca silinir)
-      if (dist > SOFT_DESPAWN_DIST && m.spec.hostile) m.farTimer += dt;
+      // Despawn kontrolü (MC 1.21.1: TÜM oyunculardan uzaklık esas alınır — 128 blok kesin despawn!)
+      const minPlayerDist = this._minDistToPlayers(m.pos.x, m.pos.y, m.pos.z, hooks);
+      if (minPlayerDist > SOFT_DESPAWN_DIST && m.spec.hostile) m.farTimer += dt;
       else m.farTimer = 0;
       const softDespawn = m.spec.hostile && m.farTimer > 30 && Math.random() < dt * 0.08;
-      if (dist > DESPAWN_DIST || m.pos.y < -80 || softDespawn) {
+      if ((m.spec.hostile && minPlayerDist > DESPAWN_DIST) || m.pos.y < -80 || softDespawn) {
         this.scene.remove(m.model.root);
         m.mat.dispose();
         if (m.furMat) m.furMat.dispose();

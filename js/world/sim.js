@@ -24,7 +24,7 @@ class Queue {
     if (this.set.has(k)) return;
     this.set.add(k);
     this.list.push([x, y, z]);
-    if (this.list.length > 4000) { const old = this.list.shift(); this.set.delete(key(old[0], old[1], old[2])); }
+    if (this.list.length > 16000) { const old = this.list.shift(); this.set.delete(key(old[0], old[1], old[2])); }
   }
   // FIFO ( adil ): kuyruktaki en eski hücre önce işlenir.
   // LIFO denendi ama "açlık" sorunu yarattı: sürekli yenileri eklenince eski hücreler
@@ -276,12 +276,15 @@ export class FluidSim {
     return n;
   }
 
-  /** Hava hücresi: komşu sıvıdan dolar (MC 1.21.1: 2x2 sınırsız su + yatay akış) */
+  /**
+   * Hava hücresi:
+   * - Yalnızca 2x2 sınırsız su kaynağı kuralını uygular.
+   * - Rastgele 4 yöne yayılma YAPMAZ! Onun yerine komşu sıvı hücrelerini kuyruğa alır;
+   *   böylece updateCell her zaman 5 blokluk BFS findSlopeDirs() ile en yakın çukura akar!
+   */
   tryFill(x, y, z, type, hooks) {
     if (hooks.getBlock(x, y, z) !== 0) return;
     if (hooks.isLoaded && !hooks.isLoaded(x, y, z)) return;
-    const maxL = fluidMaxLevel(type);
-    // 2x2 Sınırsız Su Kaynağı: en az 2 yatay su kaynağı komşusu + altta katı veya su kaynağı
     if (type === FLUID_WATER) {
       let srcCount = 0;
       for (const [dx, dz] of DIRS4) {
@@ -299,21 +302,17 @@ export class FluidSim {
         }
       }
     }
-    let best = null;
-    for (const [dx, dz] of DIRS4) {
-      const nid = hooks.getBlock(x + dx, y, z + dz);
-      const ni = fluidInfo(nid);
-      if (!ni || ni.t !== type) continue;
-      // Komşunun altı boşsa düşüyordur; düşen komşudan yatay çekme
-      const nBelow = hooks.getBlock(x + dx, y - 1, z + dz);
-      if (nBelow === 0) continue;
-      if (best === null || ni.l < best) best = ni.l;
+    // Kazılan boşluğun komşu sıvılarını güncelleme kuyruğuna al (düşen dahil üstteki de!)
+    if (fluidTypeOf(hooks.getBlock(x, y + 1, z)) === type) {
+      if (type === FLUID_WATER) this.qWater.push(x, y + 1, z);
+      else this.qLava.push(x, y + 1, z);
     }
-    if (best === null) return;
-    const level = best + 1;
-    if (level > maxL) return;
-    this.write(hooks, x, y, z, fluidIdFor(type, level));
-    this.stats.filled++;
+    for (const [dx, dz] of DIRS4) {
+      if (fluidTypeOf(hooks.getBlock(x + dx, y, z + dz)) === type) {
+        if (type === FLUID_WATER) this.qWater.push(x + dx, y, z + dz);
+        else this.qLava.push(x + dx, y, z + dz);
+      }
+    }
   }
 
   /** MC 1.21.1: 5 blok BFS ile en yakın çukura/aşağı inişe yönelen yönleri bul */
@@ -328,7 +327,7 @@ export class FluidSim {
       const below = hooks.getBlock(bx, by - 1, bz);
       if (below === 0) return true;
       const fi = fluidInfo(below);
-      return !!(fi && fi.t === type);
+      return !!(fi && fi.t === type && fi.l > 0);
     };
     const MAX_DIST = 5;
     let bestDist = Infinity;
@@ -406,12 +405,14 @@ export class FluidSim {
     }
 
     if (level > 0) {
-      // Yatay komşulardaki en iyi (en düşük seviyeli) kaynak yolu
+      // Yatay komşulardaki en düşük seviyeli GEÇERLİ kaynak yolu (düşen hava kolonlarından yatay çekme yok!)
       let best = null;
       for (const [dx, dz] of DIRS4) {
         const nid = hooks.getBlock(x + dx, y, z + dz);
         const ni = fluidInfo(nid);
         if (!ni || ni.t !== type) continue;
+        // Düşen (altı boş veya aynı sıvı olan) seviye>0 hücreler yatay yayılım desteği veremez
+        if (ni.l > 0 && hooks.getBlock(x + dx, y - 1, z + dz) === 0) continue;
         if (best === null || ni.l < best) best = ni.l;
       }
       const hasPath = best !== null && best < level;
@@ -421,7 +422,7 @@ export class FluidSim {
         this.stats.removed++;
         return;
       }
-      if (!aboveSame && hasPath) {
+      if (!aboveSame && best !== null) {
         const desired = best + 1;
         if (desired > maxL) {
           this.write(hooks, x, y, z, 0);
@@ -431,7 +432,12 @@ export class FluidSim {
         if (desired !== level) {
           level = desired;
           this.write(hooks, x, y, z, fluidIdFor(type, level));
+          return;
         }
+      } else if (!aboveSame && best === null) {
+        this.write(hooks, x, y, z, 0);
+        this.stats.removed++;
+        return;
       }
     }
 

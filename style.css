@@ -827,74 +827,134 @@ body.at-border::after {
 }
 #breakFill { height: 100%; width: 0%; background: #7CFC00; border-radius: 4px; }
 
-/* ---- Envanter ---- */
+/* ---- Envanter (MC 1.21.1 Flex Düzen + Sıfır Çift Scrollbar) ---- */
 #invPanel {
   position: fixed; inset: 0; z-index: 60;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.55);
+  padding: clamp(6px, 1.5vh, 18px);
+  box-sizing: border-box;
+  background: rgba(0,0,0,0.58);
+}
+.inv-with-book {
+  max-height: 94vh;
+  align-items: stretch;
 }
 .inv-box {
   background: #c6c6c6;
-  border: 4px solid #2b2b2b;
-  box-shadow: inset 3px 3px 0 #efefef, inset -3px -3px 0 #5b5b5b, 0 18px 50px rgba(0,0,0,0.65);
+  border: 3px solid #2b2b2b;
+  box-shadow: inset 3px 3px 0 #efefef, inset -3px -3px 0 #5b5b5b, 0 18px 50px rgba(0,0,0,0.68);
   border-radius: 2px;
-  padding: 12px 14px;
-  width: min(630px, 84vw);
-  max-height: 78vh; overflow-y: auto;
+  padding: 10px 12px;
+  width: fit-content;
+  max-width: 96vw;
+  max-height: min(92vh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
   color: #222;
   font-size: 13px;
 }
 #invPanel.creative-mode .inv-box {
-  width: min(636px, 94vw);
-  max-height: 92vh;
+  width: fit-content;
+  max-width: 96vw;
+  max-height: min(92vh, 760px);
 }
 .inv-title {
   font-family: 'Press Start 2P', monospace; font-size: 11px;
   display: flex; justify-content: space-between; align-items: center;
-  margin-bottom: 8px;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
 }
 .inv-title button {
   cursor: pointer; padding: 5px 10px; background: #9b9b9b; color: #1a1a1a;
-  border: 2px solid; border-color: #efefef #4a4a4a #4a4a4a #efefef; font-weight: bold; font-size: 12px;
+  border: 2px solid; border-color: #efefef #4a4a4a #4a4a4a #efefef; font-weight: bold; font-size: 11px;
+  flex-shrink: 0;
 }
 .inv-title button:hover { background: #b5b5b5; }
-#invTabs { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; align-items: center; }
+#invTabs { display: flex; gap: 3px; margin-bottom: 5px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
 #invTabs button {
-  cursor: pointer; padding: 5px 8px; border: 2px solid;
+  cursor: pointer; padding: 4px 7px; border: 2px solid;
   border-color: #ededed #525252 #525252 #ededed; background: #b4b4b4; color: #1b1b1b;
-  font-size: 12px; font-weight: 600;
+  font-size: 11px; font-weight: 600;
+  line-height: 1.2;
 }
 #invTabs button:hover { background: #d0d0d0; }
 #invTabs button.active { background: #f2f2f2; border-color: #2b2b2b; font-weight: bold; }
 #invSearch {
-  flex: 1; min-width: 140px; padding: 5px 8px;
-  border: 2px solid #4a4a4a; background: #1e1e1e; color: #fff; font-size: 12px;
+  flex: 1; min-width: 120px; padding: 4px 8px;
+  border: 2px solid; border-color: #373737 #e5e5e5 #e5e5e5 #373737;
+  background: #1a1a1a; color: #fff; font-size: 12px;
+  outline: none;
 }
-#invCursorInfo { font-size: 11px; opacity: 0.78; margin-bottom: 6px; }
+#invSearch:focus { border-color: #373737 #ffffa0 #ffffa0 #373737; }
+#invCursorInfo { font-size: 10px; opacity: 0.78; margin-bottom: 4px; flex-shrink: 0; }
 #invGrid {
   display: grid;
-  grid-template-columns: repeat(9, 62px);
-  grid-auto-rows: 62px;
+  grid-template-columns: repeat(9, var(--ui-slot));
+  grid-auto-rows: var(--ui-slot);
   gap: 3px;
   align-content: start;
   justify-content: start;
-  margin-bottom: 8px;
-  height: 335px;
-  max-height: 335px;
-  width: 100%;
+  margin-bottom: 6px;
+  flex: 1 1 auto;
+  min-height: 92px;
+  width: calc(9 * var(--ui-slot) + 8 * 3px + 26px);
+  max-width: 100%;
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
   background: #8b8b8b;
   padding: 5px;
   border: 2px solid;
-  border-color: #4a4a4a #eee #eee #4a4a4a;
+  border-color: #373737 #efefef #efefef #373737;
+  scrollbar-width: thin;
+  scrollbar-color: #b8b8b8 #555555;
 }
 #invGrid .inv-slot {
-  width: 62px;
-  height: 62px;
+  width: var(--ui-slot);
+  height: var(--ui-slot);
   aspect-ratio: auto;
   box-sizing: border-box;
+}
+/* MC 1.21.1 Özel Piksel-Keskin Kaydırma Çubuğu (Scrollbar) */
+#invGrid::-webkit-scrollbar,
+.rb-grid::-webkit-scrollbar,
+#chestGrid::-webkit-scrollbar {
+  width: 14px;
+}
+#invGrid::-webkit-scrollbar-track,
+.rb-grid::-webkit-scrollbar-track,
+#chestGrid::-webkit-scrollbar-track {
+  background: #555555;
+  border: 2px solid #2b2b2b;
+  box-shadow: inset 1px 1px 0 #373737;
+}
+#invGrid::-webkit-scrollbar-thumb,
+.rb-grid::-webkit-scrollbar-thumb,
+#chestGrid::-webkit-scrollbar-thumb {
+  background: #b5b5b5;
+  border: 2px solid #2b2b2b;
+  box-shadow: inset 2px 2px 0 #efefef, inset -2px -2px 0 #6e6e6e;
+  border-radius: 0;
+}
+#invGrid::-webkit-scrollbar-thumb:hover,
+.rb-grid::-webkit-scrollbar-thumb:hover,
+#chestGrid::-webkit-scrollbar-thumb:hover {
+  background: #d0d0d0;
+  box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #7f7f7f;
+}
+#invGrid::-webkit-scrollbar-button,
+.rb-grid::-webkit-scrollbar-button,
+#chestGrid::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+  width: 0;
+}
+.inv-bag-and-armor,
+#craft2Wrap {
+  flex-shrink: 0;
 }
 .armor-placeholder-img {
   width: 72% !important;
@@ -931,15 +991,17 @@ body.at-border::after {
     height: 42px;
   }
 }
-#invMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
-#tableMain { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; }
-#tableHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; }
-#invHot { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
-#invMain, #invHot { background: #8b8b8b; padding: 4px; }
+#invMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); gap: 3px; width: fit-content; }
+#tableMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; }
+#tableHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); gap: 3px; background: #8b8b8b; padding: 4px; margin-top: 2px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; }
+#invHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); gap: 3px; width: fit-content; }
+#invMain, #invHot { background: #8b8b8b; padding: 4px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; box-sizing: border-box; }
 #invHot { margin-top: 2px; }
-.inv-sub { font-size: 12px; margin: 6px 0 2px; font-weight: bold; }
+.inv-sub { font-size: 11px; margin: 5px 0 2px; font-weight: bold; flex-shrink: 0; }
 .inv-slot {
-  aspect-ratio: 1; background: #9a9a9a;
+  width: var(--ui-slot); height: var(--ui-slot);
+  box-sizing: border-box;
+  background: #9a9a9a;
   border: 2px solid; border-color: #373737 #fff #fff #373737;
   position: relative; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
@@ -3114,30 +3176,48 @@ body.at-border::after {
 .tab-pl-role.mod { color: #78d8ff; background: rgba(22, 84, 122, 0.55); border-color: #3a9ad0; }
 
 /* =====================================================================
-   v24.0: TÜM PC MONİTÖRLERİ İÇİN RESPONSIVE ÖLÇEKLEME
-   (1280x720, 1366x768, 1440x900, 1600x900, 1920x1080)
+   v24.0 / v25.1: TÜM PC MONİTÖRLERİ İÇİN RESPONSIVE ÖLÇEKLEME
+   Dış modal ASLA scrollbar çıkarmaz; yalnız ortadaki #invGrid kaydırılır!
    ===================================================================== */
 :root {
-  --ui-slot: clamp(36px, min(3.9vw, 5.4vh), 48px);
+  --ui-slot: clamp(32px, min(3.7vw, 4.7vh), 46px);
 }
 
 #invPanel .inv-box,
-#craftPanel .inv-box,
-#furnPanel .inv-box,
+#tablePanel .inv-box,
+#furnacePanel .inv-box,
 #chestPanel .inv-box {
-  max-height: 94vh;
+  max-height: min(92vh, 760px);
   max-width: 96vw;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#invPanel .inv-box {
+  height: auto;
+}
+#invPanel.creative-mode .inv-box {
+  height: min(90vh, 720px);
+}
+#chestGrid {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #b8b8b8 #555555;
 }
 
 @media (max-height: 820px), (max-width: 1400px) {
+  :root {
+    --ui-slot: clamp(32px, min(3.4vw, 4.4vh), 42px);
+  }
   .inv-box {
-    padding: 10px 12px !important;
+    padding: 8px 10px !important;
   }
   .inv-box .inv-sub {
-    margin: 5px 0 3px !important;
+    margin: 4px 0 2px !important;
     font-size: 11px !important;
   }
   .inv-slot, .slot {
@@ -3148,19 +3228,19 @@ body.at-border::after {
     width: var(--ui-slot) !important;
     height: var(--ui-slot) !important;
   }
-  #invCreativeGrid {
+  #invMain, #tableMain, #furnMain, #chestMain, #chestGrid {
     grid-template-columns: repeat(9, var(--ui-slot)) !important;
-    grid-auto-rows: var(--ui-slot) !important;
-    max-height: clamp(160px, 28vh, 260px) !important;
   }
-  #invMain, #invHot, #craftMain, #craftHot, #furnMain, #furnHot, #chestMain, #chestHot, #chestGrid {
-    grid-template-columns: repeat(9, var(--ui-slot)) !important;
+  #invHot, #tableHot, #furnHot, #chestHot {
+    grid-template-columns: repeat(10, var(--ui-slot)) !important;
   }
   .recipe-book-panel {
     max-height: 86vh !important;
   }
   .rb-grid {
-    max-height: clamp(170px, 34vh, 280px) !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: clamp(160px, 42vh, 300px) !important;
   }
   #settingsModal .settings-shell,
   .settings-modal-box {
@@ -3171,8 +3251,18 @@ body.at-border::after {
 
 @media (max-height: 740px) {
   :root {
-    --ui-slot: clamp(32px, 4.6vh, 40px);
+    --ui-slot: clamp(28px, 4.0vh, 36px);
     --hotbar-w: clamp(430px, 52vw, 540px);
+  }
+  #invPanel.creative-mode .inv-box {
+    height: 94vh;
+  }
+  #invTabs button {
+    padding: 3px 6px !important;
+    font-size: 10px !important;
+  }
+  #invCursorInfo {
+    display: none;
   }
   #hotbar {
     transform: translateX(-50%) scale(0.92);

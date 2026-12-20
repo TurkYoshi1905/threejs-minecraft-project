@@ -178,6 +178,8 @@ export class MultiplayerManager {
     this._rtHb = null;
     this._rtRef = 1;
     this._rtReady = false;
+    this._rtPingSent = new Map(); // ref -> performance.now()
+    this._supabasePingMs = 0;     // Host'un canlı Supabase Realtime WSS RTT ölçümü (ms)
     this._rtStateAcc = 0;
     this._helloTimers = [];
     this._sendState = null;
@@ -251,11 +253,19 @@ export class MultiplayerManager {
           config: { broadcast: { self: false, ack: false }, presence: { key: this.selfId } },
         });
         this._rtReady = true;
-        this._rtHb = setInterval(() => {
+        const sendRtHeartbeat = () => {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(this._rtRef++) }));
+            const ref = String(this._rtRef++);
+            this._rtPingSent.set(ref, performance.now());
+            if (this._rtPingSent.size > 16) {
+              const firstKey = this._rtPingSent.keys().next().value;
+              this._rtPingSent.delete(firstKey);
+            }
+            ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref }));
           }
-        }, 20_000);
+        };
+        sendRtHeartbeat();
+        this._rtHb = setInterval(sendRtHeartbeat, 2000);
         // İlk katılım & tekrarlı el sıkışma (geç katılanlar için %100 görünürlük)
         const announce = () => {
           this._rtBroadcast('skin', { name: getPlayerName(), skinUrl: getActiveSkinUrl(), capeUrl: getActiveCapeUrl(), isHost: this.isHost });
@@ -270,6 +280,14 @@ export class MultiplayerManager {
       ws.onmessage = (msg) => {
         try {
           const pkt = JSON.parse(msg.data);
+          // Host & Client canlı Realtime WSS RTT ölçümü (phoenix heartbeat phx_reply)
+          if (pkt.event === 'phx_reply' && pkt.ref && this._rtPingSent.has(String(pkt.ref))) {
+            const sentAt = this._rtPingSent.get(String(pkt.ref));
+            this._rtPingSent.delete(String(pkt.ref));
+            const rtt = Math.max(1, Math.round(performance.now() - sentAt));
+            this._supabasePingMs = this._supabasePingMs ? Math.round(this._supabasePingMs * 0.6 + rtt * 0.4) : rtt;
+            return;
+          }
           if (pkt.event === 'broadcast' && pkt.payload?.payload) {
             const { from, to, data } = pkt.payload.payload;
             if (!from || from === this.selfId) return;
@@ -1028,7 +1046,7 @@ export class MultiplayerManager {
     if (this.isHost) {
       const pings = [...this.peers.values()].map((p) => p.pingMs || 0).filter((v) => v > 0);
       avgClientPing = pings.length ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length) : 0;
-      selfPing = 0;
+      selfPing = avgClientPing > 0 ? avgClientPing : (this._supabasePingMs || 0);
     } else if (this.peers.size) {
       const hostPeer = [...this.peers.values()].find((p) => p.isHost) || [...this.peers.values()][0];
       selfPing = hostPeer?.pingMs || 0;

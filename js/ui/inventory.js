@@ -153,6 +153,7 @@ export class InventoryUI {
   setMode(m) {
     this.mode = m === 'survival' ? 'survival' : 'creative';
     const creative = this.mode === 'creative';
+    this.el.panel.classList.toggle('creative-mode', creative);
     this.el.tabs.classList.toggle('hidden', !creative);
     this.el.grid.style.display = creative ? '' : 'none';
     // MC benzetmesi: "creative" kelimesi arayüzde geçmez

@@ -2205,7 +2205,7 @@ function renderTabPlayerList() {
   if (cntEl) cntEl.textContent = `${players.length} / ${mpMgr.maxPlayers}`;
   if (rowsEl) {
     rowsEl.innerHTML = players.map((p) => {
-      const ms = p.isHost && p.self ? (p.avgClientPing || 0) : (p.ping || 0);
+      const ms = p.isHost && p.self ? (p.ping || p.avgClientPing || 0) : (p.ping || 0);
       const bars = ms <= 0 ? 5 : ms < 60 ? 5 : ms < 120 ? 4 : ms < 200 ? 3 : ms < 350 ? 2 : 1;
       const cls = bars >= 4 ? '' : (bars >= 2 ? ' med' : ' bad');
       const barHtml = [4, 6, 8, 10, 12].map((h, i) => `<i style="height:${h}px" class="${i < bars ? 'on' : ''}"></i>`).join('');
@@ -2214,10 +2214,8 @@ function renderTabPlayerList() {
         ? '<span class="tab-pl-host">KURUCU</span>'
         : p.role === 'op' ? '<span class="tab-pl-role op">OP</span>'
         : p.role === 'mod' ? '<span class="tab-pl-role mod">MOD</span>' : '';
-      const pingText = p.isHost
-        ? (p.self
-            ? (p.avgClientPing > 0 ? `${p.avgClientPing} ms (ort. istemci)` : 'HOST')
-            : `${ms} ms`)
+      const pingText = p.isHost && p.self
+        ? (p.avgClientPing > 0 ? `${p.avgClientPing} ms (ort.)` : (ms > 0 ? `${ms} ms` : 'Ölçülüyor...'))
         : `${ms} ms`;
       return `<div class="tab-pl-row">` +
         `<span class="tab-pl-name">${esc(p.name)}${roleBadge}</span>` +
@@ -2580,12 +2578,15 @@ function simGet(x, y, z) {
 }
 function handleBlockEdit(x, y, z) {
   fallSim.pushColumn(x, y, z);
-  fluidSim.pushNeighbors(x, y, z);
+  const id = chunkManager.getBlock(x, y, z);
+  // Çit kapısı kırıldığında eski yön kaydını temizle
+  if (!BLOCKS[id]?.gate) gateMap.delete(tkey(x, y, z));
+  // Sıvı kuyruğu koruması: FluidSim kendi yazımlarında 6 komşuyu tekrar kuyruğa dökmesin!
+  if (!fluidSim.suppressed) fluidSim.pushNeighbors(x, y, z);
   // Lav ışığını güncel tut: 87 oldu/çıktı (kova, sim dönüşümü, TNT deligi)
-  try { trackLava(x, y, z, chunkManager.getBlock(x, y, z)); } catch {}
+  try { trackLava(x, y, z, id); } catch {}
   // Ateş efekti: 86'ya dönüştüğünde spawn et, çıktığında temizle
   try {
-    const id = chunkManager.getBlock(x, y, z);
     const k = tkey(x, y, z);
     const wasLight = lightBlockMap.has(k);
     const isLight = isLightBlock(id);
@@ -3021,7 +3022,9 @@ function tryPlaceFromCross() {
         playerInsideGates.delete(gk);
       }
       try { playFenceGate(gst.open); } catch {}
+      try { window.__mp?.sendDoorState?.({ kind: 'gate', x: hit.x, y: hit.y, z: hit.z, face: (gst.face | 0) & 3, open: !!gst.open }); } catch {}
       chunkManager.enqueueMesh(Math.floor(hit.x / 16), Math.floor(hit.z / 16));
+      saveAll();
       return 'door';
     }
     if (BLOCKS[hit.id]?.sign && signMgr) {
@@ -3211,9 +3214,12 @@ function tryPlaceFromCross() {
       return 'none';
     }
   }
-  // Çit Kapısı (202-205): yerleştirme yönünü kaydet
+  // Çit Kapısı (147-149, 169): yerleştirme yönünü kaydet + anlık kayıt + MP senkronu
   if (BLOCKS[id]?.gate) {
-    gateMap.set(tkey(px, py, pz), { face: faceFromYaw(), open: false });
+    const gf = faceFromYaw();
+    gateMap.set(tkey(px, py, pz), { face: gf, open: false });
+    try { window.__mp?.sendDoorState?.({ kind: 'gate', x: px, y: py, z: pz, face: gf, open: false }); } catch {}
+    saveAll();
   }
   // Oyulmuş Bal Kabağı (199) / Balkabağı Feneri (214): yönü kaydet + Golem yapısı kontrolü!
   if (id === 199 || id === 214) {
@@ -4144,11 +4150,16 @@ function animate() {
         isNearLight: (sx, sy, sz) => {
           for (const k of torchMap.keys()) {
             const [tx, ty, tz] = k.split(',').map(Number);
-            if (Math.abs(tx - sx) + Math.abs(ty - sy) + Math.abs(tz - sz) < 12) return true;
+            if (Math.abs(tx - sx) + Math.abs(ty - sy) + Math.abs(tz - sz) < 14) return true;
           }
           for (const k of lavaSet.keys()) {
             const [lx, ly, lz] = k.split(',').map(Number);
-            if (Math.abs(lx - sx) + Math.abs(ly - sy) + Math.abs(lz - sz) < 12) return true;
+            if (Math.abs(lx - sx) + Math.abs(ly - sy) + Math.abs(lz - sz) < 14) return true;
+          }
+          for (const [k, bid] of lightBlockMap.entries()) {
+            const [lx, ly, lz] = k.split(',').map(Number);
+            const r = bid === 229 ? 10 : 15;
+            if (Math.abs(lx - sx) + Math.abs(ly - sy) + Math.abs(lz - sz) < r) return true;
           }
           return false;
         },
@@ -4942,25 +4953,35 @@ async function enterWorld(id, opts = null) {
       ensureSafeSpawn(player.pos);
       player.fallStart = player.pos.y;
     }
-    // Eski kayıtlardan gelen veya yönü eksik kalmış merdivenleri komşu katı duvara otomatik hizala
+    // Eski kayıtlardan gelen veya yönü eksik kalmış merdivenleri ve çit kapılarını otomatik hizala
     try {
       for (const c of chunkManager.chunks.values()) {
         const blks = c.blocks;
         const baseWX = c.cx * 16, baseWZ = c.cz * 16;
         for (let i = 0; i < blks.length; i++) {
-          if (blks[i] !== 197) continue;
+          const bid = blks[i];
+          if (bid !== 197 && !BLOCKS[bid]?.gate) continue;
           const y = MIN_Y + Math.floor(i / 256);
           const lz = Math.floor((i % 256) / 16), lx = i % 16;
           const wx = baseWX + lx, wz = baseWZ + lz;
           const k = tkey(wx, y, wz);
-          if (ladderMap.has(k)) continue;
-          const isSolidWall = (id) => id && BLOCKS[id] && !BLOCKS[id].saydam;
-          let f = 0;
-          if (isSolidWall(chunkManager.getBlock(wx, y, wz + 1))) f = 0;
-          else if (isSolidWall(chunkManager.getBlock(wx, y, wz - 1))) f = 1;
-          else if (isSolidWall(chunkManager.getBlock(wx + 1, y, wz))) f = 2;
-          else if (isSolidWall(chunkManager.getBlock(wx - 1, y, wz))) f = 3;
-          ladderMap.set(k, f);
+          if (bid === 197) {
+            if (ladderMap.has(k)) continue;
+            const isSolidWall = (id) => id && BLOCKS[id] && !BLOCKS[id].saydam;
+            let f = 0;
+            if (isSolidWall(chunkManager.getBlock(wx, y, wz + 1))) f = 0;
+            else if (isSolidWall(chunkManager.getBlock(wx, y, wz - 1))) f = 1;
+            else if (isSolidWall(chunkManager.getBlock(wx + 1, y, wz))) f = 2;
+            else if (isSolidWall(chunkManager.getBlock(wx - 1, y, wz))) f = 3;
+            ladderMap.set(k, f);
+          } else {
+            // Çit kapısı kaydı eksikse komşu çit/katı bloğa göre X veya Z eksenine hizala
+            if (gateMap.has(k)) continue;
+            const conn = (id) => !!(id && BLOCKS[id] && (BLOCKS[id].fence || BLOCKS[id].gate || !BLOCKS[id].saydam));
+            const hasX = conn(chunkManager.getBlock(wx + 1, y, wz)) || conn(chunkManager.getBlock(wx - 1, y, wz));
+            const hasZ = conn(chunkManager.getBlock(wx, y, wz + 1)) || conn(chunkManager.getBlock(wx, y, wz - 1));
+            gateMap.set(k, { face: (!hasX && hasZ) ? 2 : 0, open: false });
+          }
         }
       }
     } catch {}
@@ -5124,12 +5145,16 @@ async function enterWorld(id, opts = null) {
         onRemoteDoor: (data) => {
           if (!data || !chunkManager) return;
           const bx = data.x | 0, by = data.y | 0, bz = data.z | 0;
-          try {
-            const st = doorMgr.get(bx, by, bz);
-            st.face = (data.face | 0) & 3;
-            st.hinge = data.hinge < 0 ? -1 : 1;
-            st.open = !!data.open;
-          } catch {}
+          if (data.kind === 'gate') {
+            gateMap.set(tkey(bx, by, bz), { face: (data.face | 0) & 3, open: !!data.open });
+          } else {
+            try {
+              const st = doorMgr.get(bx, by, bz);
+              st.face = (data.face | 0) & 3;
+              st.hinge = data.hinge < 0 ? -1 : 1;
+              st.open = !!data.open;
+            } catch {}
+          }
           const cx = Math.floor(bx / 16), cz = Math.floor(bz / 16);
           chunkManager.enqueueMesh(cx, cz, true);
           const c = chunkManager.chunks.get(cx + ',' + cz);
