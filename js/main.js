@@ -421,7 +421,7 @@ function isFluid(id) { return !!BLOCKS[id]?.sivi; }
 function isFloorSolid(x, y, z) {
   const id = getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
   if (!id || isFluid(id)) return false;
-  if (id === 21 || id === 25 || id === 26 || id === 86 || id === 197) return false;
+  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197) return false;
   return true;
 }
 function blockTopHeight(bx, by, bz, wx, wz) {
@@ -501,7 +501,7 @@ function solidAt(x, y, z) {
   const id = getBlock(bx, by, bz);
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
-  if (id === 21 || id === 25 || id === 26 || id === 86 || id === 197 || BLOCKS[id]?.sign) return false; // meşale, kapı (yukarıda test edildi), ateş, merdiven, tabela katı değil
+  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.sign) return false; // meşale, tüm kapılar (yukarıda 3/16 AABB ile test edildi), ateş, merdiven, tabela tam blok katı değil
   const h = blockTopHeight(bx, by, bz, x, z);
   if (h <= 0) return false;
   if ((y - by) < h) return true;
@@ -2816,7 +2816,7 @@ function dropBlockLoot(realId, x, y, z, tool = heldToolId()) {
   else if (realId === 79) effects?.spawnDrop(135, x, y, z, null, 'item'); // zümrüt
   else if (realId === 81) { for (let i = 0; i < 2 + Math.floor(Math.random() * 2); i++) effects?.spawnDrop(137, x, y, z, null, 'item'); } // bakır cevheri: 2-3 ham bakır
   else if (realId === 24) effects?.spawnDrop(22, x, y, z); // yanık fırın -> sönmüş fırın
-  else if (BLOCKS[realId]?.door) { const db = BLOCKS[realId].doorTop ? realId - 1 : realId; effects?.spawnDrop(db, x, y, z); effects?.spawnDrop(db, x, y, z); } // kapı: 2 eşya (ev kuralı)
+  else if (BLOCKS[realId]?.door) { const db = BLOCKS[realId].doorTop ? realId - 1 : realId; effects?.spawnDrop(db, x, y, z); } // kapı: hangi yarı kırılırsa kırılsın yalnızca 1 eşya düşer (MC 1.21.1)
   else if (realId === 15) { const flint = Math.random() < 0.1; effects?.spawnDrop(flint ? 130 : 15, x, y, z, null, flint ? 'item' : 'block'); }
   else effects?.spawnDrop(realId, x, y, z); // yerden toplanır
 }
@@ -2889,16 +2889,37 @@ function breakInstant(hit) {
     furnaceMgr.remove(hit.x, hit.y, hit.z);
     try { if (furnaceUI?.pos && furnaceUI.pos.x === hit.x && furnaceUI.pos.y === hit.y && furnaceUI.pos.z === hit.z) furnaceUI.close(); } catch {}
   }
-  if (realId === 25 || realId === 26) {
-    // Kapı: HANGİ yarı kırılırsa kırılsın iki hücre de gider (iki modda da).
-    // Eski hata: üst yarı kırılınca alt yarıya hiç bakılmıyordu (otherY yanlış hücreydi).
-    const baseY = realId === 25 ? hit.y : hit.y - 1;
+  if (BLOCKS[realId]?.door) {
+    // Kapı (Meşe, Huş, Ladin, Koyu Meşe): HANGİ yarı kırılırsa kırılsın üst + alt tek seferde komple kırılır!
+    const baseY = BLOCKS[realId].doorTop ? hit.y - 1 : hit.y;
     const topY = baseY + 1;
-    try { if (chunkManager.getBlock(hit.x, topY, hit.z) === 26) chunkManager.setBlock(hit.x, topY, hit.z, 0); } catch {}
-    try { if (chunkManager.getBlock(hit.x, baseY, hit.z) === 25) chunkManager.setBlock(hit.x, baseY, hit.z, 0); } catch {}
+    try {
+      const topId = chunkManager.getBlock(hit.x, topY, hit.z);
+      if (BLOCKS[topId]?.door) chunkManager.setBlock(hit.x, topY, hit.z, 0);
+    } catch {}
+    try {
+      const botId = chunkManager.getBlock(hit.x, baseY, hit.z);
+      if (BLOCKS[botId]?.door) chunkManager.setBlock(hit.x, baseY, hit.z, 0);
+    } catch {}
     try { doorMgr.remove(hit.x, baseY, hit.z); } catch {}
     try { popUnsupportedTorches(hit.x, baseY, hit.z); } catch {}
     try { popUnsupportedTorches(hit.x, topY, hit.z); } catch {}
+  } else {
+    // Kapının tam altındaki destek bloğu kırıldıysa üstteki kapının her iki yarısı da otomatik kırılır (MC 1.21.1)
+    try {
+      const aboveId = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+      if (BLOCKS[aboveId]?.door && !BLOCKS[aboveId].doorTop) {
+        const doorBaseY = hit.y + 1;
+        const doorTopY = hit.y + 2;
+        chunkManager.setBlock(hit.x, doorBaseY, hit.z, 0);
+        const topId = chunkManager.getBlock(hit.x, doorTopY, hit.z);
+        if (BLOCKS[topId]?.door) chunkManager.setBlock(hit.x, doorTopY, hit.z, 0);
+        doorMgr.remove(hit.x, doorBaseY, hit.z);
+        if (GAMEMODE === 'survival') effects?.spawnDrop(aboveId, hit.x, doorBaseY, hit.z);
+        try { popUnsupportedTorches(hit.x, doorBaseY, hit.z); } catch {}
+        try { popUnsupportedTorches(hit.x, doorTopY, hit.z); } catch {}
+      }
+    } catch {}
   }
   // Yatak yıkımı (16 renk): diğer yarıyı da kır, 1 ilgili renk yatak düşür
   if (BLOCKS[hit.id]?.bed) {
@@ -3395,7 +3416,7 @@ function pickBlockFromCross() {
   if (!BLOCKS[raw]) return; // eşya değil (donanımsal blok)
   const b = BLOCKS[raw];
   if (!b || b.secilemez || b.gizli) { toast(t('msg.pickNotPickable')); return; }
-  const id = raw === 26 ? 25 : (raw === 24 ? 22 : raw); // kapı üstü→kapı, yanan fırın→fırın
+  const id = BLOCKS[raw]?.doorTop ? (raw - 1) : (raw === 24 ? 22 : raw); // tüm kapı üstleri→alt kapı, yanan fırın→fırın
   const sel = inventory.sel;
   const sameKindBlock = (s) => s && (s.kind || defaultKindOf(s.id)) === 'block' && s.id === id;
   if (GAMEMODE === 'creative') {
