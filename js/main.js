@@ -1496,43 +1496,103 @@ function showSelectedName() {
 }
 
 // ============ KAYIT (IndexedDB) ============
-async function saveAll() {
+let isExitingWorld = false;
+let _autosaveTimer = null;
+
+function buildPlayerSaveSnapshot() {
+  const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  const mapToObj = (m) => {
+    try {
+      const o = {};
+      for (const [k, v] of m) o[k] = v;
+      return o;
+    } catch { return null; }
+  };
+  return {
+    worldId: WORLD_ID,
+    worldName: WORLD_NAME || 'Dünya',
+    seed: SEED_STR,
+    gamemode: GAMEMODE,
+    worldType: WORLD_TYPE === 'flat' ? 'flat' : 'default',
+    pos: [player.pos.x, player.pos.y, player.pos.z],
+    yaw: player.yaw,
+    pitch: player.pitch,
+    selected,
+    inv: inventory ? clone(inventory.serialize()) : null,
+    health: player.health,
+    time: Math.floor(timeOfDay),
+    hunger: player.hunger,
+    saturation: player.saturation,
+    exhaustion: player.exhaustion,
+    xp: xpMgr ? clone(xpMgr.serializePlayer()) : null,
+    effects: statusEffects ? clone(statusEffects.serialize()) : [],
+    furnaces: furnaceMgr ? clone(furnaceMgr.serialize()) : null,
+    doors: doorMgr ? clone(doorMgr.serialize()) : null,
+    torches: mapToObj(torchMap),
+    ladders: mapToObj(ladderMap),
+    gates: clone(mapToObj(gateMap)),
+    dirBlocks: mapToObj(dirBlockMap),
+    stairs: mapToObj(stairMap),
+    beds: mapToObj(bedMap),
+    signs: signMgr ? clone(signMgr.serialize()) : null,
+    persistentLeaves: (() => { try { return [...persistentLeaves].slice(0, 4000); } catch { return []; } })(),
+    chests: chestMgr ? clone(chestMgr.serialize()) : null,
+    tnt: (() => { try { return clone(tntSim.serialize()); } catch { return null; } })(),
+  };
+}
+
+function scheduleSave(delayMs = 300) {
+  if (isExitingWorld || !chunkManager || !worldReady) return;
+  if (_autosaveTimer) clearTimeout(_autosaveTimer);
+  _autosaveTimer = setTimeout(() => {
+    _autosaveTimer = null;
+    if (!isExitingWorld && chunkManager && worldReady) saveAll();
+  }, delayMs);
+}
+
+async function saveAll(snapshotOverride = null) {
   try {
-    if (!chunkManager) return;
-    await chunkManager.persistAllDirty();
+    if (!chunkManager && !snapshotOverride) return;
+    if (isExitingWorld && !snapshotOverride) return;
+    // Deep-cloned anlık görüntü: async IndexedDB yazımı sırasında state sıfırlansa bile kayıt bozulmaz!
+    const snap = snapshotOverride || buildPlayerSaveSnapshot();
+    if (!snap || !snap.worldId) return;
+    if (chunkManager) await chunkManager.persistAllDirty();
     await dbPlayers.put({
-      worldId: WORLD_ID,
-      pos: [player.pos.x, player.pos.y, player.pos.z],
-      yaw: player.yaw, pitch: player.pitch,
-      gamemode: GAMEMODE, selected,
-      inv: inventory ? inventory.serialize() : null,
-      health: player.health, time: Math.floor(timeOfDay),
-      hunger: player.hunger, saturation: player.saturation, exhaustion: player.exhaustion,
-      xp: xpMgr ? xpMgr.serializePlayer() : null,
-      effects: statusEffects ? statusEffects.serialize() : [],
-      furnaces: furnaceMgr ? furnaceMgr.serialize() : null,
-      doors: doorMgr ? doorMgr.serialize() : null,
-      torches: (() => { try { const o = {}; for (const [k, f] of torchMap) o[k] = f; return o; } catch { return null; } })(),
-      ladders: (() => { try { const o = {}; for (const [k, f] of ladderMap) o[k] = f; return o; } catch { return null; } })(),
-      gates: (() => { try { const o = {}; for (const [k, st] of gateMap) o[k] = st; return o; } catch { return null; } })(),
-      dirBlocks: (() => { try { const o = {}; for (const [k, f] of dirBlockMap) o[k] = f; return o; } catch { return null; } })(),
-      stairs: (() => { try { const o = {}; for (const [k, f] of stairMap) o[k] = f; return o; } catch { return null; } })(),
-      beds: (() => { try { const o = {}; for (const [k, f] of bedMap) o[k] = f; return o; } catch { return null; } })(),
-      signs: signMgr ? signMgr.serialize() : null,
-      persistentLeaves: (() => { try { return [...persistentLeaves].slice(0, 4000); } catch { return []; } })(),
-      chests: chestMgr ? chestMgr.serialize() : null,
-      tnt: (() => { try { return tntSim.serialize(); } catch { return null; } })(),
+      worldId: snap.worldId,
+      pos: snap.pos,
+      yaw: snap.yaw, pitch: snap.pitch,
+      gamemode: snap.gamemode, selected: snap.selected,
+      inv: snap.inv,
+      health: snap.health, time: snap.time,
+      hunger: snap.hunger, saturation: snap.saturation, exhaustion: snap.exhaustion,
+      xp: snap.xp,
+      effects: snap.effects,
+      furnaces: snap.furnaces,
+      doors: snap.doors,
+      torches: snap.torches,
+      ladders: snap.ladders,
+      gates: snap.gates,
+      dirBlocks: snap.dirBlocks,
+      stairs: snap.stairs,
+      beds: snap.beds,
+      signs: snap.signs,
+      persistentLeaves: snap.persistentLeaves,
+      chests: snap.chests,
+      tnt: snap.tnt,
     });
-    const prev = await dbWorlds.get(WORLD_ID).catch(() => null);
-    // Kaydın TÜM alanlarını koru (ör. type='flat') — sadece değişenleri güncelle
+    const prev = await dbWorlds.get(snap.worldId).catch(() => null);
+    // Kaydın TÜM alanlarını koru (ör. type='flat', hardcore) — sadece değişenleri güncelle
     await dbWorlds.put({
       ...(prev || {}),
-      id: WORLD_ID, name: prev?.name || WORLD_NAME || 'Dünya', seed: SEED_STR,
-      gamemode: GAMEMODE,
-      type: prev?.type === 'flat' ? 'flat' : (WORLD_TYPE === 'flat' ? 'flat' : 'default'),
+      id: snap.worldId, name: prev?.name || snap.worldName || 'Dünya', seed: snap.seed,
+      gamemode: snap.gamemode,
+      type: prev?.type === 'flat' ? 'flat' : snap.worldType,
       lastPlayed: Date.now(), createdAt: prev?.createdAt || Date.now(),
     });
-  } catch {}
+  } catch (err) {
+    console.warn('[saveAll] kayıt hatası:', err);
+  }
 }
 
 // ============ OLAYLAR + UI DURUMU ============
@@ -2048,7 +2108,9 @@ function refreshMenus() {
   const showPause = !locked && !player.dead && !anyOverlay() && hasStarted && !wantMain;
   lockDbg(`menü kararı: main=${showMain} pause=${showPause} (kilit=${locked} başladı=${hasStarted} anaMenü=${wantMain})`);
   menu.style.display = showMain ? 'flex' : 'none';
+  const wasPauseHidden = pauseEl?.classList.contains('hidden');
   pauseEl?.classList.toggle('hidden', !showPause);
+  if (showPause && wasPauseHidden) scheduleSave(150);
 }
 // Chrome: ESC ile ayrıldıktan ~1.25sn içinde yeniden kilit isteği reddedilir ("user has exited the lock").
 // Bu yüzden reddedilirse 1.4sn sonra TEK SEFER otomatik tekrar deneriz — oyun "takılı" kalmaz.
@@ -4422,7 +4484,7 @@ function resetWorldSessionState() {
   player.vel.set(0, 0, 0);
   playerHurtFlashT = 0;
   selected = 0;
-  try { inventory?.clearAll?.(); if (inventory) inventory.sel = 0; } catch {}
+  try { inventory?.clearAll?.(true); if (inventory) inventory.sel = 0; } catch {}
   try { statusEffects?.clear(); } catch {}
   try { xpMgr?.resetPlayerXP(); xpMgr?.clear(); } catch {}
   try { furnaceMgr?.clear(); } catch {}
@@ -4648,11 +4710,12 @@ async function enterWorld(id, opts = null) {
       say(t('loading.buildingInv'));
       inventory = new InventoryUI({
         getIcon: (id, kind) => iconFor(id, kind),
-        onChange: () => { renderHotbar(); updateHearts(); saveAll(); if (craftTable?.isOpen) renderTableInv(); if (furnaceUI?.isOpen) renderFurnaceInv(); if (typeof chestUI !== 'undefined' && chestUI?.isOpen) { try { chestUI.renderInv(); } catch {} } },
+        onChange: () => { renderHotbar(); updateHearts(); scheduleSave(250); if (craftTable?.isOpen) renderTableInv(); if (furnaceUI?.isOpen) renderFurnaceInv(); if (typeof chestUI !== 'undefined' && chestUI?.isOpen) { try { chestUI.renderInv(); } catch {} } },
         onClose: () => {
           try { craftInv?.close(true); } catch {}
           inventory.close();
           renderHotbar();
+          scheduleSave(150);
           if (!player.dead) tryLock(); else refreshMenus();
         },
       });
@@ -4916,7 +4979,7 @@ async function enterWorld(id, opts = null) {
         player.yaw = saved.yaw ?? player.yaw;
         player.pitch = saved.pitch ?? player.pitch;
         if (saved.inv) inventory.load(saved.inv);
-        else inventory.clearAll();
+        else inventory.clearAll(true);
         if (saved.selected != null) { selected = saved.selected; inventory.sel = selected; }
         player.health = typeof saved.health === 'number' ? Math.max(0, Math.min(20, saved.health)) : 20;
         player.hunger = typeof saved.hunger === 'number' ? Math.max(0, Math.min(20, saved.hunger)) : 20;
@@ -4930,12 +4993,13 @@ async function enterWorld(id, opts = null) {
         player.health = 20;
         player.hunger = 20; player.saturation = 5; player.exhaustion = 0;
         timeOfDay = 1000; // Yeni dünya her zaman sabah (1000) başlar!
-        inventory.clearAll();
+        inventory.clearAll(true);
         inventory.sel = 0; selected = 0;
         xpMgr?.resetPlayerXP();
         statusEffects?.clear();
       }
       selected = inventory.sel || 0;
+      renderHotbar();
     } catch {
       player.pos.copy(spawnPos());
     }
@@ -5283,7 +5347,11 @@ async function enterWorld(id, opts = null) {
 }
 
 // Menüye çık (kayıtlı dünyayı korur, oyun döngüsü + moblar + fizik + ağ tamamen durdurulur!)
+// KESİN SIRA: 1) Bekleyen autosave'i iptal et + açık panellerden imleç eşyasını iade et
+//             2) Deep-clone snapshot al ve await saveAll(snapshot) ile IndexedDB'ye yazılmasını BEKLE
+//             3) isExitingWorld kilidi altında sahneyi imha et ve state'i sessizce (silent) sıfırla!
 async function exitToMenu(save = true) {
+  if (_autosaveTimer) { clearTimeout(_autosaveTimer); _autosaveTimer = null; }
   animating = false;
   if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
   worldReady = false;
@@ -5304,14 +5372,26 @@ async function exitToMenu(save = true) {
   if (localPlayerModel) localPlayerModel.root.visible = false;
   try { await mpMgr?.leave(); } catch {}
   document.exitPointerLock?.();
-  if (save && chunkManager) { try { await saveAll(); } catch {} }
-  try { craftTable?.close(false); } catch {}
+  // Önce açık craft/envanter panellerini kapat (imleçte/2x2'de tutulan eşyalar çantaya geri dönsün)
+  try { craftInv?.close(true); } catch {}
+  try { craftTable?.close(true); } catch {}
   try { furnaceUI?.close(); } catch {}
   try { chestUI?.close(); } catch {}
   try { inventory?.close(); } catch {}
-  resetWorldSessionState();
-  hideBreakBar(); try { effects?.hideCrack(); } catch {}
-  disposeWorld();
+  // Şimdi deep-cloned tam anlık görüntüyü al ve IndexedDB'ye yazımı kesin olarak BEKLE
+  if (save && chunkManager) {
+    const exitSnap = buildPlayerSaveSnapshot();
+    try { await saveAll(exitSnap); } catch {}
+  }
+  // Kayıt bittikten sonra kilitle, dünyayı imha et ve oturum state'ini sessizce sıfırla
+  isExitingWorld = true;
+  try {
+    hideBreakBar(); try { effects?.hideCrack(); } catch {}
+    disposeWorld();
+    resetWorldSessionState();
+  } finally {
+    isExitingWorld = false;
+  }
   wantMain = true;
   justEntered = false;
   hideLoading();

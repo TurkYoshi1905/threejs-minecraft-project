@@ -1221,7 +1221,8 @@ export class InventoryUI {
   renderAll() { this.renderGrid(); this.renderMain(); this.renderHot(); this.renderArmorSlots(); }
 
   // Çanta, hotbar, 4 zırh slotu ve faredeki eşyayı eksiksiz temizle (/clear & dünya sıfırlama)
-  clearAll() {
+  // silent=true iken onChange tetiklenmez (dünya çıkışı/sıfırlamasında IndexedDB kaydının üzerine boş yazılmasını önler!)
+  clearAll(silent = false) {
     this.main.fill(null);
     this.hotbar.fill(null);
     for (const slot of ARMOR_SLOTS) this.armor[slot] = null;
@@ -1229,6 +1230,6 @@ export class InventoryUI {
     this.drag = null;
     try { this.hideGhost?.(); } catch {}
     this.renderAll();
-    this.onChange();
+    if (!silent) this.onChange();
   }
 }

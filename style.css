@@ -845,7 +845,7 @@ body.at-border::after {
   box-shadow: inset 3px 3px 0 #efefef, inset -3px -3px 0 #5b5b5b, 0 18px 50px rgba(0,0,0,0.68);
   border-radius: 2px;
   padding: 10px 12px;
-  width: fit-content;
+  width: min(calc(11 * var(--ui-slot) + 96px), 96vw);
   max-width: 96vw;
   max-height: min(92vh, 760px);
   display: flex;
@@ -856,9 +856,14 @@ body.at-border::after {
   font-size: 13px;
 }
 #invPanel.creative-mode .inv-box {
-  width: fit-content;
+  width: min(calc(11 * var(--ui-slot) + 96px), 96vw);
   max-width: 96vw;
   max-height: min(92vh, 760px);
+}
+#tablePanel .inv-box,
+#furnacePanel .inv-box,
+#chestPanel .inv-box {
+  width: fit-content;
 }
 .inv-title {
   font-family: 'Press Start 2P', monospace; font-size: 11px;
@@ -873,20 +878,22 @@ body.at-border::after {
   flex-shrink: 0;
 }
 .inv-title button:hover { background: #b5b5b5; }
-#invTabs { display: flex; gap: 3px; margin-bottom: 5px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
+#invTabs { display: flex; gap: 3px; margin-bottom: 5px; flex-wrap: wrap; align-items: center; flex-shrink: 0; width: 100%; }
 #invTabs button {
   cursor: pointer; padding: 4px 7px; border: 2px solid;
   border-color: #ededed #525252 #525252 #ededed; background: #b4b4b4; color: #1b1b1b;
   font-size: 11px; font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
 }
 #invTabs button:hover { background: #d0d0d0; }
 #invTabs button.active { background: #f2f2f2; border-color: #2b2b2b; font-weight: bold; }
 #invSearch {
-  flex: 1; min-width: 120px; padding: 4px 8px;
+  flex: 1 1 130px; min-width: 110px; padding: 4px 8px;
   border: 2px solid; border-color: #373737 #e5e5e5 #e5e5e5 #373737;
   background: #1a1a1a; color: #fff; font-size: 12px;
   outline: none;
+  box-sizing: border-box;
 }
 #invSearch:focus { border-color: #373737 #ffffa0 #ffffa0 #373737; }
 #invCursorInfo { font-size: 10px; opacity: 0.78; margin-bottom: 4px; flex-shrink: 0; }
@@ -1048,13 +1055,13 @@ body.at-border::after {
 #craft2Wrap { margin-top: 8px; }
 .craft-row { display: flex; align-items: center; gap: 8px; }
 .craft-row.big { justify-content: center; padding: 6px 0; }
-.craft-grid { display: grid; gap: 3px; background: #8b8b8b; padding: 4px; }
-#craft2Grid { grid-template-columns: repeat(2, 1fr); width: 120px; }
-#craft3Grid { grid-template-columns: repeat(3, 1fr); width: 180px; }
-.craft-grid .inv-slot { min-height: 52px; }
-#craft3Grid .inv-slot { min-height: 54px; }
-.craft-arrow { font-size: 26px; }
-#craft2Out .inv-slot, #craft3Out .inv-slot { width: 56px; height: 56px; }
+.craft-grid { display: grid; gap: 3px; background: #8b8b8b; padding: 4px; border: 2px solid; border-color: #373737 #efefef #efefef #373737; }
+#craft2Grid { grid-template-columns: repeat(2, var(--ui-slot)); grid-auto-rows: var(--ui-slot); width: fit-content; }
+#craft3Grid { grid-template-columns: repeat(3, var(--ui-slot)); grid-auto-rows: var(--ui-slot); width: fit-content; }
+.craft-grid .inv-slot { width: var(--ui-slot); height: var(--ui-slot); min-height: 0; }
+#craft3Grid .inv-slot { width: var(--ui-slot); height: var(--ui-slot); min-height: 0; }
+.craft-arrow { font-size: 24px; line-height: 1; }
+#craft2Out .inv-slot, #craft3Out .inv-slot { width: var(--ui-slot); height: var(--ui-slot); }
 .inv-slot.craft-out { outline: 3px solid #7CFC00; }
 #tableHint { font-size: 12px; opacity: 0.75; margin-bottom: 6px; }
 #furnHint { font-size: 12px; opacity: 0.75; margin-bottom: 6px; }
@@ -1859,30 +1866,34 @@ body.at-border::after {
 /* ================= ENVANTER: ZIRH SUDA ================= */
 .inv-bag-and-armor {
   display: flex;
-  gap: 16px;
+  gap: 14px;
   align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
 }
-.inv-bag-col { flex: 1; min-width: 0; }
+.inv-bag-col { flex: 0 0 auto; min-width: 0; }
 .armor-col {
   width: auto;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  border-left: 2px solid rgba(255, 255, 255, 0.12);
+  gap: 6px;
+  border-left: 2px solid rgba(55, 55, 55, 0.25);
   padding-left: 12px;
 }
 .armor-col .inv-sub { text-align: center; }
 .armor-slots {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 .armor-slot {
-  width: 56px; height: 56px;
-  border: 3px solid #373737 #fff #fff #373737;
-  border-radius: 4px;
+  width: var(--ui-slot); height: var(--ui-slot);
+  box-sizing: border-box;
+  border: 2px solid;
+  border-color: #373737 #fff #fff #373737;
+  border-radius: 2px;
   background: #404040 50% 50% / 75% 75% no-repeat;
   position: relative;
   cursor: pointer;
