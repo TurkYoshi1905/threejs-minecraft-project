@@ -711,7 +711,7 @@ export class MobManager {
     if (mob.breedCd > 0 || mob.loveTimer > 0) return { fed: false };
     mob.loveTimer = 30;
     mob.heartTick = 0;
-    if (hooks.onHeartFx) hooks.onHeartFx(mob.pos.x, mob.pos.y + mob.spec.h * 0.7, mob.pos.z);
+    if (hooks.onHeartFx) hooks.onHeartFx(mob.pos.x, mob.pos.y + (mob.spec.height || 1.2) * 0.75, mob.pos.z);
     return { fed: true, mode: 'love' };
   }
 
@@ -1497,7 +1497,7 @@ export class MobManager {
           m.heartTick = (m.heartTick || 0) + dt;
           if (m.heartTick >= 0.85) {
             m.heartTick = 0;
-            if (hooks.onHeartFx) hooks.onHeartFx(m.pos.x, m.pos.y + m.spec.h * 0.75, m.pos.z);
+            if (hooks.onHeartFx) hooks.onHeartFx(m.pos.x, m.pos.y + (m.spec.height || 1.2) * 0.75, m.pos.z);
           }
           let mate = null, bestMD = 8.5;
           for (const o of this.mobs) {
@@ -1527,12 +1527,12 @@ export class MobManager {
         }
         // 2) Tempt AI: elde sevdiği yem varsa 10 blok içindeki hayvan oyuncuyu takip eder!
         const foods = BREED_FOOD[m.type];
-        if (!handledBreedOrTempt && foods && hooks.heldItemId && foods.includes(hooks.heldItemId) && distP < 10.5) {
+        if (!handledBreedOrTempt && foods && hooks.heldItemId && foods.includes(hooks.heldItemId) && dist < 10.5) {
           handledBreedOrTempt = true;
-          const desiredYaw = Math.atan2(dxP, dzP);
+          const desiredYaw = Math.atan2(dx, dz);
           m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 7);
           m.targetHeadYaw = 0;
-          if (distP > 2.2) {
+          if (dist > 2.2) {
             const spd = m.spec.speed * 0.88;
             moveX = Math.sin(m.yaw) * spd;
             moveZ = Math.cos(m.yaw) * spd;

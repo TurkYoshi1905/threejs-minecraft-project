@@ -24,7 +24,7 @@ import { TNTSim } from './world/tnt.js';
 import { playIgnite, playExplode, playEat, playBowShoot, playHit, playFenceGate } from './core/audio.js';
 import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
-import { MobManager } from './world/mobs.js';
+import { MobManager, BREED_FOOD } from './world/mobs.js';
 import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
 import { XPManager } from './world/xp.js';
@@ -3223,16 +3223,18 @@ function tryPlaceFromCross() {
   if (selSlot && selKind === 'item' && (selSlot.id === 337 || selSlot.id === 205 || selSlot.id === 206 || selSlot.id === 338) && mobMgr) {
     camera.getWorldDirection(_rayDirTmp);
     _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
-    const hitAnimal = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.5);
-    if (hitAnimal) {
+    const hitAnimal = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.8);
+    if (hitAnimal && BREED_FOOD[hitAnimal.type]?.includes(selSlot.id)) {
       const res = mobMgr.feedMob(hitAnimal, selSlot.id, {
         onHeartFx: (hx, hy, hz) => effects?.spawnHeartParticles(hx, hy, hz, 7),
         onGrowthFx: (gx, gy, gz) => effects?.spawnBoneMealParticles(gx - 0.5, gy, gz - 0.5, 10),
       });
       if (res.fed) {
         if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
-        return 'fed';
+        try { if (mpMgr?.active) mpMgr.sendMobEvent({ op: 'feed', netId: hitAnimal.netId, itemId: selSlot.id }); } catch {}
       }
+      // Hayvan bekleme süresinde veya aşk modunda olsa bile asla "Alet yerleştiremezsin" uyarısına düşme!
+      return 'fed';
     }
   }
   // ===== ÇAKMAKTAŞI VE ÇELİK İLE CREEPER ATEŞLEME (MC 1.21.1) =====
@@ -3776,16 +3778,37 @@ document.addEventListener('mousedown', (e) => {
     }
     else { mouseL = true; breakTarget = null; breakProg = 0; }
   } else if (e.button === 2) {
-    // MC 1.21.1: eldeki yemek -> sağ tık BASILI tutarak 1.6sn ye; erken bırakılırsa iptal olur!
+    // 1) ÖNCELİK: Elde hayvan yemi (Buğday/Havuç/Patates/Tohum) varken hayvana nişan alındıysa ÖNCE hayvanı besle!
+    const selR = inventory?.selectedSlot();
+    const selRK = selR ? (selR.kind || defaultKindOf(selR.id)) : null;
+    if (selR && selRK === 'item' && (selR.id === 337 || selR.id === 205 || selR.id === 206 || selR.id === 338) && mobMgr) {
+      camera.getWorldDirection(_rayDirTmp);
+      _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+      const hitA = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.8);
+      if (hitA && BREED_FOOD[hitA.type]?.includes(selR.id)) {
+        const res = mobMgr.feedMob(hitA, selR.id, {
+          onHeartFx: (hx, hy, hz) => effects?.spawnHeartParticles(hx, hy, hz, 7),
+          onGrowthFx: (gx, gy, gz) => effects?.spawnBoneMealParticles(gx - 0.5, gy, gz - 0.5, 10),
+        });
+        if (res.fed) {
+          if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
+          try { if (mpMgr?.active) mpMgr.sendMobEvent({ op: 'feed', netId: hitA.netId, itemId: selR.id }); } catch {}
+        }
+        fpHand?.triggerSwing();
+        mouseR = false;
+        return;
+      }
+    }
+    // 2) MC 1.21.1: eldeki yemek -> sağ tık BASILI tutarak 1.6sn ye; erken bırakılırsa iptal olur!
     if (startEating()) { mouseR = true; return; }
-    // MC 1.21.1: Ender İncisi (tek tık) & Kartopu (tık + basılı tutarak seri atış)
+    // 3) MC 1.21.1: Ender İncisi (tek tık) & Kartopu (tık + basılı tutarak seri atış)
     const thr = tryRightClickThrowable();
     if (thr === 'pearl' || thr === 'pearl_cd') { mouseR = false; return; }
     if (thr === 'snowball' || thr === 'snowball_cd') { mouseR = true; placeCd = 0.18; return; }
-    // MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
+    // 4) MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
     if (r) fpHand?.triggerSwing();
-    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'cmdblock' || r === 'ignited') { mouseR = false; return; }
+    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'cmdblock' || r === 'ignited' || r === 'fed' || r === 'tilled' || r === 'bonemeal' || r === 'planted') { mouseR = false; return; }
     mouseR = true; placeCd = r === 'spawned' ? 0.16 : PLACE_INTERVAL;
   } else if (e.button === 1) {
     // Orta tık (tekerlek): baktığın bloğu elindeki slota al (MC "pick block")
