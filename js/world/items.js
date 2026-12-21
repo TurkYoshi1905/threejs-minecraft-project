@@ -147,6 +147,9 @@ export const ITEMS = {
   336: { ad: 'Kemik Tozu', adEn: 'Bone Meal', tex: 'bone_meal', max: 64 },
   337: { ad: 'Buğday', adEn: 'Wheat', tex: 'wheat', max: 64 },
   338: { ad: 'Buğday Tohumu', adEn: 'Wheat Seeds', tex: 'wheat_seeds', max: 64, plantsCrop: 'wheat' },
+  // --- Savaş Ekipmanları: Kalkan (339) & Yay (364) (MC 1.21.1) ---
+  339: { ad: 'Kalkan', adEn: 'Shield', tex: 'shield_icon', tool: 'shield', maxDur: 336, max: 1, neverWornByMining: true },
+  364: { ad: 'Yay', adEn: 'Bow', tex: 'bow', tool: 'bow', maxDur: 384, max: 1, neverWornByMining: true },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

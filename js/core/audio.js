@@ -212,3 +212,29 @@ export function playLevelUp() {
     o.start(t); o.stop(t + 0.30);
   });
 }
+
+// MC 1.21.1 Kalkan Bloklama Sesi (tok ahşap + metal çarpma tınlaması)
+export function playShieldBlock() {
+  const a = audioCtx(); if (!a) return;
+  const t0 = a.currentTime;
+  const vol = masterGain(window.gameSettings?.volume);
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(190, t0);
+  o.frequency.exponentialRampToValueAtTime(72, t0 + 0.14);
+  g.gain.setValueAtTime(0.28 * vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+  o.connect(g).connect(a.destination);
+  o.start(t0); o.stop(t0 + 0.17);
+  // Metalik kenar tınlaması
+  const o2 = a.createOscillator();
+  const g2 = a.createGain();
+  o2.type = 'square';
+  o2.frequency.setValueAtTime(520, t0);
+  o2.frequency.exponentialRampToValueAtTime(260, t0 + 0.08);
+  g2.gain.setValueAtTime(0.08 * vol, t0);
+  g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+  o2.connect(g2).connect(a.destination);
+  o2.start(t0); o2.stop(t0 + 0.10);
+}

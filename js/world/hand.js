@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
-import { getActiveSkinUrl, loadPixelTexture } from '../core/skins.js';
-import { createExtrudedItemMesh, createLanternMesh, createTorchMesh } from '../core/itemMeshCache.js';
+import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js';
+import { createExtrudedItemMesh, createLanternMesh, createTorchMesh, createShieldMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
 // Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
@@ -120,25 +120,20 @@ function buildHeldBlockMesh(id, atlas) {
   const b = BLOCKS[id];
   if (!b) return null;
 
-  // Meşale: 3D dik prizma
+  // Meşale (Torch): gerçekçi 3D piksel kalınlıklı meşale modeli (alev + kömür uç + ahşap sap)
   if (id === 21) {
-    const g = new THREE.BoxGeometry(0.11, 0.56, 0.11);
-    const rect = atlas.uvMap['torch'] || atlas.uvMap['stone'];
-    const du = rect.u1 - rect.u0, dv = rect.v1 - rect.v0;
-    const uA = rect.u0 + du * (7 / 16), uB = rect.u0 + du * (9 / 16);
-    const uv = g.attributes.uv;
-    for (let f = 0; f < 6; f++) {
-      const o = f * 4;
-      const v0 = f === 2 ? rect.v0 + dv * (8 / 16) : rect.v0;
-      const v1 = f === 3 ? rect.v0 + dv * (2 / 16) : rect.v0 + dv * (10 / 16);
-      uv.setXY(o + 0, uA, v1);
-      uv.setXY(o + 1, uB, v1);
-      uv.setXY(o + 2, uA, v0);
-      uv.setXY(o + 3, uB, v0);
-    }
-    uv.needsUpdate = true;
-    const mat = new THREE.MeshLambertMaterial({ map: atlas.texture, emissive: 0xffffff, emissiveMap: atlas.texture, emissiveIntensity: 0.7 });
-    return new THREE.Mesh(g, mat);
+    const torch = createTorchMesh(1.05);
+    torch.rotation.set(0.18, 0.25, -0.15);
+    torch.position.set(0.02, -0.02, 0);
+    return torch;
+  }
+
+  // Fidanlar (296-299), Yabani Çimen (295), Merdiven (197), Demir Parmaklık (108): elde ince 2D piksel ekstrüzyonlu eşya!
+  if (b.crossPlant || b.ladder || b.bars) {
+    const texName = b.all || 'oak_sapling';
+    const m = createExtrudedItemMesh(`textures/${texName}.png`, 0.56);
+    m.rotation.set(0.06, -0.42, 0.08);
+    return m;
   }
 
   // Yatak (tüm renkler): elde gerçek 3D minyatür yatak (renkli örtü + beyaz yastık + 4 ahşap bacak)
@@ -158,15 +153,6 @@ function buildHeldBlockMesh(id, atlas) {
       grp.add(leg);
     }
     return grp;
-  }
-
-  // Merdiven (197) & Demir Parmaklık (231): elde ince, temiz 2D düzlem (3D küp/çit yığını olmaz!)
-  if (b.ladder || b.bars) {
-    const tex = loadPixelTexture(`textures/${b.all || 'ladder'}.png`);
-    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), mat);
-    mesh.rotation.set(0, -0.35, 0);
-    return mesh;
   }
 
   // Halı (Carpet): ince 1/16 düz kare
@@ -209,14 +195,6 @@ function buildHeldBlockMesh(id, atlas) {
   // Fener (Lantern): temiz, kapalı 3D prizma fener modeli (kırık/boş küp değil!)
   if (b.lantern) {
     return createLanternMesh(1.0);
-  }
-
-  // Meşale (Torch): gerçekçi 3D piksel kalınlıklı meşale modeli (alev + kömür uç + ahşap sap)
-  if (id === 21) {
-    const torch = createTorchMesh(1.05);
-    torch.rotation.set(0.18, 0.25, -0.15);
-    torch.position.set(0.02, -0.02, 0);
-    return torch;
   }
 
   // Tabela (Sign): elde 3D piksel kalınlıklı tabela eşyası
@@ -306,15 +284,35 @@ export class FirstPersonHand {
       this._sleeveMat.needsUpdate = true;
     });
     this.armGroup = new THREE.Group();
-    const armMesh = new THREE.Mesh(steveArmGeometry(4, 12, 4, 40, 16, 64, 64, 1 / 16), armMat);
-    const sleeveMesh = new THREE.Mesh(steveArmGeometry(4.35, 12.35, 4.35, 40, 32, 64, 64, 1 / 16), sleeveMat);
-    this.armGroup.add(armMesh, sleeveMesh);
-    // MC 1.21.1 sağ alt boş el pozisyonu ve açısı
-    this.armGroup.position.set(0.46, -0.44, -0.68);
-    this.armGroup.rotation.set(0.95, 0.25, -0.42);
+    const buildArmMeshes = (slim) => {
+      while (this.armGroup.children.length) this.armGroup.remove(this.armGroup.children[0]);
+      const aw = slim ? 3 : 4;
+      const armMesh = new THREE.Mesh(steveArmGeometry(aw, 12, 4, 40, 16, 64, 64, 1 / 18), armMat);
+      const sleeveMesh = new THREE.Mesh(steveArmGeometry(aw + 0.35, 12.35, 4.35, 40, 32, 64, 64, 1 / 18), sleeveMat);
+      this.armGroup.add(armMesh, sleeveMesh);
+    };
+    buildArmMeshes(getSkinSlim());
+    window.addEventListener('mc-skin-change', (ev) => {
+      buildArmMeshes(typeof ev.detail?.slim === 'boolean' ? ev.detail.slim : getSkinSlim());
+    });
+    // MC 1.21.1 zarif sağ alt boş el perspektifi ve açısı
+    this.armGroup.position.set(0.56, -0.56, -0.82);
+    this.armGroup.rotation.set(0.72, 0.36, -0.34);
 
     this.itemHolder = new THREE.Group();
     this.pivot.add(this.armGroup, this.itemHolder);
+
+    // Sol El (Offhand) görünümü: ekranın sol alt köşesi (Kalkan / Meşale / Blok / Eşya)
+    this.offPivot = new THREE.Group();
+    this.offHolder = new THREE.Group();
+    this.offPivot.add(this.offHolder);
+    this.scene.add(this.offPivot);
+    this._offKey = 'empty';
+    this._offEquipY = 0;
+    this._offIsShield = false;
+    this._mainIsShield = false;
+    this._mainIsBow = false;
+    this._bowStage = -1;
 
     this._blockCache = new Map();
     this._itemCache = new Map();
@@ -357,9 +355,34 @@ export class FirstPersonHand {
     this._activeMesh = null;
     this._isBlock = false;
     this._isTool = false;
+    this._mainIsShield = false;
+    this._mainIsBow = false;
+    this._bowStage = -1;
 
     if (key === 'empty') {
       this.armGroup.visible = true;
+      return;
+    }
+
+    // Kalkan (339): sağ elde 3D kalkan modeli
+    if (slot.kind === 'item' && slot.id === 339) {
+      this.armGroup.visible = false;
+      this._mainIsShield = true;
+      const sh = createShieldMesh(0.76);
+      this._activeMesh = sh;
+      this.itemHolder.add(sh);
+      this.itemHolder.position.set(0.56, -0.36, -0.82);
+      this.itemHolder.rotation.set(0.04, -0.42, 0.06);
+      this.itemHolder.scale.set(1, 1, 1);
+      return;
+    }
+
+    // Yay (364): 3 germe aşaması destekli
+    if (slot.kind === 'item' && slot.id === 364) {
+      this.armGroup.visible = false;
+      this._mainIsBow = true;
+      this._isTool = true;
+      this._setBowTexture(0);
       return;
     }
 
@@ -423,16 +446,78 @@ export class FirstPersonHand {
     placeItemMesh(mesh);
   }
 
+  _setBowTexture(stage) {
+    if (stage === this._bowStage) return;
+    this._bowStage = stage;
+    const texName = stage <= 0 ? 'bow' : stage === 1 ? 'bow_pulling_0' : stage === 2 ? 'bow_pulling_1' : 'bow_pulling_2';
+    while (this.itemHolder.children.length) this.itemHolder.remove(this.itemHolder.children[0]);
+    let mesh = this._itemCache.get(texName);
+    if (!mesh) {
+      mesh = createExtrudedItemMesh(`textures/${texName}.png`, 1.0);
+      this._itemCache.set(texName, mesh);
+    }
+    this._activeMesh = mesh;
+    this.itemHolder.add(mesh);
+    this.itemHolder.position.set(0.46, -0.30, -0.70);
+    this.itemHolder.rotation.set(-0.14, -Math.PI * 0.44, -0.14);
+    this.itemHolder.scale.set(0.64, 0.64, 0.64);
+  }
+
+  // Sol El (Offhand) eşyasını ekranın sol alt köşesinde göster (Kalkan / Meşale / Blok / Eşya)
+  setOffhandSlot(slot) {
+    let key = 'empty';
+    if (slot && slot.id) key = (slot.kind === 'item' ? 'item:' : 'block:') + slot.id;
+    if (key === this._offKey) return;
+    this._offKey = key;
+    this._offEquipY = -0.30;
+    this._offIsShield = false;
+    while (this.offHolder.children.length) this.offHolder.remove(this.offHolder.children[0]);
+    if (key === 'empty') return;
+    if (slot.kind === 'item' && slot.id === 339) {
+      this._offIsShield = true;
+      const sh = createShieldMesh(0.76);
+      this.offHolder.add(sh);
+      this.offHolder.position.set(-0.56, -0.36, -0.82);
+      this.offHolder.rotation.set(0.04, 0.42, -0.06);
+      this.offHolder.scale.set(1, 1, 1);
+      return;
+    }
+    const b = slot.kind === 'block' ? BLOCKS[slot.id] : null;
+    if (slot.kind === 'block' && !(b?.door && !b.doorTop)) {
+      const mesh = buildHeldBlockMesh(slot.id, this.atlas);
+      if (mesh) {
+        this.offHolder.add(mesh);
+        this.offHolder.position.set(-0.48, -0.40, -0.78);
+        this.offHolder.rotation.set(0.10, -Math.PI * 0.25, 0.05);
+        this.offHolder.scale.set(0.95, 0.95, 0.95);
+      }
+      return;
+    }
+    const itemDef = slot.kind === 'item' ? ITEMS[slot.id] : null;
+    const texName = slot.kind === 'block' && b?.door && !b.doorTop ? `${b.doorWood || 'oak'}_door_item` : itemDef?.tex;
+    if (!texName) return;
+    const mesh = createExtrudedItemMesh(`textures/${texName}.png`, 1.0);
+    this.offHolder.add(mesh);
+    this.offHolder.position.set(-0.46, -0.38, -0.74);
+    this.offHolder.rotation.set(0.06, Math.PI * 0.30, 0.12);
+    this.offHolder.scale.set(0.48, 0.48, 0.48);
+  }
+
   update(dt, state) {
-    const { moveSpeed = 0, onGround = false, eating = false, sunIntensity = 1.0, hemiIntensity = 0.8 } = state;
+    const { moveSpeed = 0, onGround = false, eating = false, blocking = false, bowCharge = 0, sunIntensity = 1.0, hemiIntensity = 0.8 } = state;
 
     // Işık senkronizasyonu (gündüz parlak, gece loş)
     this.dir.intensity = Math.max(0.25, sunIntensity * 0.95);
     this.hemi.intensity = Math.max(0.4, hemiIntensity * 0.95);
 
     // Slot değişim kalkışı
-    if (this.equipY < 0) {
-      this.equipY = Math.min(0, this.equipY + dt * 2.2);
+    if (this.equipY < 0) this.equipY = Math.min(0, this.equipY + dt * 2.4);
+    if (this._offEquipY < 0) this._offEquipY = Math.min(0, this._offEquipY + dt * 2.4);
+
+    // Yay germe aşamaları (0: boşta, 1..3: pulling 0/1/2)
+    if (this._mainIsBow) {
+      const stage = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
+      this._setBowTexture(stage);
     }
 
     // Yürüme sallanması (view bobbing)
@@ -445,7 +530,7 @@ export class FirstPersonHand {
     // Savurma (swing) animasyonu
     let swX = 0, swY = 0, swZ = 0, swRotX = 0, swRotY = 0, swRotZ = 0;
     if (this.swinging) {
-      this.swingT += dt * 4.5;
+      this.swingT += dt * 4.6;
       if (this.swingT >= 1) {
         this.swingT = 0;
         this.swinging = false;
@@ -461,18 +546,29 @@ export class FirstPersonHand {
       }
     }
 
-    // Yemek yeme animasyonu (ağıza götürme)
+    // Yemek yeme & Yay germe & Sağ-el Kalkan bloklama ofsetleri
     let eatX = 0, eatY = 0, eatZ = 0, eatRot = 0;
     if (eating) {
       const m = Math.sin(performance.now() * 0.025);
-      eatX = -0.24;
-      eatY = 0.06 + m * 0.035;
-      eatZ = 0.14;
-      eatRot = 0.25 + m * 0.12;
+      eatX = -0.24; eatY = 0.06 + m * 0.035; eatZ = 0.14; eatRot = 0.25 + m * 0.12;
+    } else if (this._mainIsBow && bowCharge > 0.01) {
+      const vib = bowCharge > 0.85 ? (Math.random() - 0.5) * 0.008 : 0;
+      eatX = -0.08 * bowCharge + vib;
+      eatY = 0.04 * bowCharge + vib;
+      eatZ = 0.12 * bowCharge;
+    } else if (this._mainIsShield && blocking) {
+      eatX = -0.22; eatY = 0.14; eatZ = 0.10; eatRot = 0.12;
     }
 
     this.pivot.position.set(bobX + swX + eatX, -bobY + this.equipY + swY + eatY, swZ + eatZ);
     this.pivot.rotation.set(swRotX + eatRot, swRotY, swRotZ);
+
+    // Sol El (Offhand) pozisyonu + Sol-el Kalkan bloklama kalkışı
+    const offBlkX = (this._offIsShield && blocking) ? 0.22 : 0;
+    const offBlkY = (this._offIsShield && blocking) ? 0.15 : 0;
+    const offBlkZ = (this._offIsShield && blocking) ? 0.10 : 0;
+    this.offPivot.position.set(-bobX + offBlkX, -bobY + this._offEquipY + offBlkY, offBlkZ);
+    this.offPivot.rotation.set(0, (this._offIsShield && blocking) ? -0.25 : 0, 0);
   }
 
   render(renderer) {

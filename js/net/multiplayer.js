@@ -152,6 +152,7 @@ export class MultiplayerManager {
     this.onRemoteExplosion = opts.onRemoteExplosion || (() => {});
     this.onAdminAction = opts.onAdminAction || (() => {});
     this.onRemoteDoor = opts.onRemoteDoor || (() => {});
+    this.onRemoteArrow = opts.onRemoteArrow || (() => {});
 
     this.room = null;
     this.roomId = null;
@@ -380,6 +381,9 @@ export class MultiplayerManager {
       if (Array.isArray(data.armor)) p.model.setArmor(data.armor);
       const hKey = data.heldId ? `${data.heldKind || 'block'}:${data.heldId}` : '';
       if (hKey !== p.heldKey) { p.heldKey = hKey; p.model.setHeldItem(data.heldId, data.heldKind); }
+      const oKey = data.offId ? `${data.offKind || 'block'}:${data.offId}` : '';
+      if (oKey !== p.offKey) { p.offKey = oKey; p.model.setOffhandItem?.(data.offId, data.offKind); }
+      p.blocking = !!data.blocking;
       return;
     }
     if (ev === 'sync') {
@@ -396,6 +400,7 @@ export class MultiplayerManager {
     }
     if (ev === 'sign') { this.onRemoteSign(data); return; }
     if (ev === 'explode') { this.onRemoteExplosion(data); return; }
+    if (ev === 'arrow') { this.onRemoteArrow(data, peerKey); return; }
     if (ev === 'cmd') { this._handleAdminPacket(data, peerKey, isP2P); return; }
     if (ev === 'wtime' && !this.isHost) {
       this.onWorldTime(data);
@@ -533,6 +538,7 @@ export class MultiplayerManager {
     const [sendExplode, getExplode] = this.room.makeAction('explode');
     const [sendCmd, getCmd] = this.room.makeAction('cmd');
     const [sendDoor, getDoor] = this.room.makeAction('door');
+    const [sendArrow, getArrow] = this.room.makeAction('arrow');
 
     this._sendState = sendState;
     this._sendSkin = sendSkin;
@@ -552,6 +558,7 @@ export class MultiplayerManager {
     this._sendExplode = sendExplode;
     this._sendCmd = sendCmd;
     this._sendDoor = sendDoor;
+    this._sendArrow = sendArrow;
 
     this.room.onPeerJoin((peerId) => {
       if (this.peers.size + 1 >= this.maxPlayers) return;
@@ -597,6 +604,7 @@ export class MultiplayerManager {
     getExplode((data, peerId) => this._handleIncomingEvent('explode', data, peerId, true));
     getCmd((data, peerId) => this._handleIncomingEvent('cmd', data, peerId, true));
     getDoor((data, peerId) => this._handleIncomingEvent('door', data, peerId, true));
+    getArrow((data, peerId) => this._handleIncomingEvent('arrow', data, peerId, true));
 
     this._pingTimer = setInterval(() => {
       const now = performance.now();
@@ -735,6 +743,8 @@ export class MultiplayerManager {
       isHost: false,
       pingMs: 0,
       heldKey: '',
+      offKey: '',
+      blocking: false,
       bodyYaw: 0,
       limbAmp: 0,
       joinedAnnounced: false,
@@ -1212,6 +1222,11 @@ export class MultiplayerManager {
     this._broadcastEventFallback('xp', payload);
   }
 
+  sendArrow(payload) {
+    if (this._sendArrow) this._sendArrow(payload);
+    this._broadcastEventFallback('arrow', payload);
+  }
+
   sendWorldTime(timeOfDay, weather = 'clear') {
     if (!this.isHost) return;
     // t: makineler arası ortak saat (Date.now) — performance.now() her sayfada farklı sıfırdan başlar
@@ -1440,7 +1455,7 @@ export class MultiplayerManager {
     this.roles.clear();
     this.bans.clear();
     this.muted.clear();
-    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = this._sendSync = this._sendWTime = this._sendMob = this._sendXp = this._sendSign = this._sendExplode = this._sendCmd = this._sendDoor = null;
+    this._sendState = this._sendSkin = this._sendBlock = this._sendChat = this._sendHit = this._sendCrit = this._sendTp = this._sendPing = this._sendPong = this._sendShutdown = this._sendSync = this._sendWTime = this._sendMob = this._sendXp = this._sendSign = this._sendExplode = this._sendCmd = this._sendDoor = this._sendArrow = null;
     this._rtAlias.clear(); this._peerSeq.clear(); this._seenChat.clear();
   }
 }

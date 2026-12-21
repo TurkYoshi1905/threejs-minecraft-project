@@ -202,3 +202,72 @@ export function createTorchMesh(scale = 1.0) {
   add(1.3, 1.3, 1.3, 5.2, _torchFlameCoreMat);
   return grp;
 }
+
+// Paylaşılan 3D Kalkan (Shield — MC 1.21.1: 12x22x1 ahşap gövde + metal çerçeve + arka tutamak)
+let _shieldFaceMat = null;
+let _shieldWoodMat = null;
+let _shieldIronMat = null;
+
+export function createShieldMesh(scale = 1.0) {
+  if (!_shieldFaceMat) {
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load('textures/shield_base.png');
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    _shieldFaceMat = new THREE.MeshLambertMaterial({ map: tex });
+    _shieldWoodMat = new THREE.MeshLambertMaterial({ color: 0x8f6b43 });
+    _shieldIronMat = new THREE.MeshLambertMaterial({ color: 0xa6adb8 });
+  }
+  const grp = new THREE.Group();
+  const S = (1 / 16) * scale;
+  const plateGeo = new THREE.BoxGeometry(12 * S, 22 * S, 1.2 * S);
+  const uv = plateGeo.attributes.uv;
+  const u0 = 1 / 64, u1 = 13 / 64, v1 = 1 - 1 / 64, v0 = 1 - 23 / 64;
+  for (let f = 0; f < 6; f++) {
+    const o = f * 4;
+    uv.setXY(o + 0, u0, v1);
+    uv.setXY(o + 1, u1, v1);
+    uv.setXY(o + 2, u0, v0);
+    uv.setXY(o + 3, u1, v0);
+  }
+  uv.needsUpdate = true;
+  const plate = new THREE.Mesh(plateGeo, [_shieldIronMat, _shieldIronMat, _shieldIronMat, _shieldIronMat, _shieldFaceMat, _shieldWoodMat]);
+  plate.userData.sharedMat = true;
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(2 * S, 6 * S, 5 * S), _shieldWoodMat);
+  handle.position.set(0, 0, -3.1 * S);
+  handle.userData.sharedMat = true;
+  grp.add(plate, handle);
+  return grp;
+}
+
+// Paylaşılan 3D Ok (Arrow — MC 1.21.1: ahşap gövde + metal uç + arkada 45° çapraz tüyler)
+let _arrowShaftGeo = null, _arrowTipGeo = null, _arrowFeatherGeo = null;
+let _arrowShaftMat = null, _arrowTipMat = null, _arrowFeatherMat = null;
+
+export function createArrowMesh(scale = 1.0) {
+  if (!_arrowShaftGeo) {
+    _arrowShaftGeo = new THREE.BoxGeometry(0.055, 0.055, 0.86);
+    _arrowTipGeo = new THREE.BoxGeometry(0.11, 0.11, 0.14);
+    _arrowFeatherGeo = new THREE.PlaneGeometry(0.24, 0.24);
+    _arrowShaftMat = new THREE.MeshLambertMaterial({ color: 0x8b6236 });
+    _arrowTipMat = new THREE.MeshLambertMaterial({ color: 0xbec5cf });
+    _arrowFeatherMat = new THREE.MeshLambertMaterial({ color: 0xf4f4f0, side: THREE.DoubleSide });
+  }
+  const grp = new THREE.Group();
+  const shaft = new THREE.Mesh(_arrowShaftGeo, _arrowShaftMat);
+  shaft.userData.sharedGeo = true; shaft.userData.sharedMat = true;
+  const tip = new THREE.Mesh(_arrowTipGeo, _arrowTipMat);
+  tip.position.z = 0.44;
+  tip.userData.sharedGeo = true; tip.userData.sharedMat = true;
+  const f1 = new THREE.Mesh(_arrowFeatherGeo, _arrowFeatherMat);
+  f1.position.z = -0.34; f1.rotation.y = Math.PI * 0.5; f1.rotation.x = Math.PI * 0.25;
+  f1.userData.sharedGeo = true; f1.userData.sharedMat = true;
+  const f2 = new THREE.Mesh(_arrowFeatherGeo, _arrowFeatherMat);
+  f2.position.z = -0.34; f2.rotation.y = Math.PI * 0.5; f2.rotation.x = -Math.PI * 0.25;
+  f2.userData.sharedGeo = true; f2.userData.sharedMat = true;
+  grp.add(shaft, tip, f1, f2);
+  if (scale !== 1.0) grp.scale.setScalar(scale);
+  return grp;
+}

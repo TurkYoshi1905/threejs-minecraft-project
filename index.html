@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Three.js Minecraft ⛏️</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
-  <link rel="stylesheet" href="style.css?v=50" />
+  <link rel="stylesheet" href="style.css?v=51" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
@@ -376,8 +376,11 @@
     </div>
   </div>
 
-  <!-- Hotbar + XP + Can + Oksijen -->
-  <div id="hotbar"></div>
+  <!-- Hotbar + Sol El (Offhand) + XP + Can + Oksijen -->
+  <div id="hotbarWrap">
+    <div id="offhandHud" class="hidden" title="Sol El (F)"></div>
+    <div id="hotbar"></div>
+  </div>
   <div id="subtitleLine" class="hidden"></div>
   <div id="xpContainer" class="hidden">
     <div id="xpBar"><div id="xpFill"></div></div>
@@ -437,6 +440,8 @@
           <aside class="armor-col" aria-label="Zırh">
             <div class="inv-sub" data-i18n="inv.armor">Zırh</div>
             <div class="armor-slots" id="armorSlots"></div>
+            <div class="inv-sub offhand-lbl">Sol El</div>
+            <div id="offhandSlot" class="inv-slot armor-slot offhand-slot" title="Sol El (F)"></div>
           </aside>
         </div>
       </div>
@@ -595,7 +600,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=50"></script>
+  <script type="module" src="js/main.js?v=51"></script>
   <script type="module" src="js/ui/menu.js?v=42"></script>
 </body>
 </html>

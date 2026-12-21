@@ -38,8 +38,8 @@ const CATS = {
   ]),
   slabs: uniq([182, 162, 163, 164, 165, 183, 184, 185, 166, 167, 186, 192, 193, 194, 187, 188, 189, 195, 196, 197, 143, 144, 145, 146, 147, 148, 149, 169]),
   degerli: uniq([11, 12, 23, 13, 75, 77, 79, 81, 71, 72, 73, 74, 76, 78, 80, 82, 83, 84, 85, 98, 107, 229, 10, 14, 104, 105, 106, 102, 103, 101, 138, 133, 134, 135, 136, 137, 300, 301, 317, 292]),
-  alet: uniq([142, 110, 111, 112, 113, 114, 323, 115, 116, 117, 118, 119, 325, 120, 121, 122, 123, 124, 324, 125, 126, 127, 128, 129, 322, 331, 332, 333, 334, 335, 326, 100, 101, 138, 105, 106, 102, 103, 104, 317, 131, 221, 336, 337, 338, 222, 223, 225, 226, 300, 301, 302, 303]),
-  armor: uniq([312, 313, 314, 315, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 318, 319, 320, 321, 139, 140, 141, 87]),
+  alet: uniq([142, 110, 111, 112, 113, 114, 323, 115, 116, 117, 118, 119, 325, 120, 121, 122, 123, 124, 324, 125, 126, 127, 128, 129, 322, 331, 332, 333, 334, 335, 326, 364, 339, 100, 101, 138, 105, 106, 102, 103, 104, 317, 131, 221, 336, 337, 338, 222, 223, 225, 226, 300, 301, 302, 303]),
+  armor: uniq([339, 312, 313, 314, 315, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 318, 319, 320, 321, 139, 140, 141, 87]),
   yemek: uniq([200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 220, 224, 227, 228]),
   eggs: uniq([230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 304, 305, 306, 307, 308, 309, 310, 311]),
 };
@@ -63,14 +63,16 @@ export class InventoryUI {
     // survival kırarak/toplayarak doldurur.
     this.hotbar = new Array(10).fill(null);
     this.main = new Array(27).fill(null);
-    // Zırh (MC 1.21.1 slotları): baş/gövde/bacak/bot
+    // Zırh (MC 1.21.1 slotları): baş/gövde/bacak/bot + Sol El (Offhand)
     this.armor = { head: null, chest: null, legs: null, feet: null };
+    this.offhand = null;
     this.el = {
       panel: document.getElementById('invPanel'),
       grid: document.getElementById('invGrid'),
       main: document.getElementById('invMain'),
       hot: document.getElementById('invHot'),
       armorSlots: document.getElementById('armorSlots'),
+      offhandSlot: document.getElementById('offhandSlot'),
       tabs: document.getElementById('invTabs'),
       search: document.getElementById('invSearch'),
       mode: document.getElementById('invMode'),
@@ -78,6 +80,7 @@ export class InventoryUI {
     };
     this.el.close.onclick = () => opts.onClose?.();
     this.renderArmorSlots();
+    this.renderOffhandSlot();
     this.el.tabs.querySelectorAll('button[data-tab]').forEach((b) => {
       b.onclick = () => {
         this.tab = b.dataset.tab;
@@ -206,6 +209,7 @@ export class InventoryUI {
       } else {
         for (const slot of ARMOR_SLOTS) this.armor[slot] = null;
       }
+      this.offhand = norm(data.offhand);
     } catch {}
     this.renderAll();
   }
@@ -219,7 +223,63 @@ export class InventoryUI {
     const s = (x) => (x ? { kind: x.kind || kindOf(x.id), id: x.id, count: x.count, dur: x.dur } : null);
     const a = {};
     for (const slot of ARMOR_SLOTS) a[slot] = s(this.armor[slot]);
-    return { hotbar: this.hotbar.map(s), main: this.main.map(s), sel: this.sel, armor: a };
+    return { hotbar: this.hotbar.map(s), main: this.main.map(s), sel: this.sel, armor: a, offhand: s(this.offhand) };
+  }
+
+  // F tuşu ile aktif hotbar slotu veya hedef slot ile sol el (offhand) takası
+  swapOffhand(area = 'hot', index = this.sel) {
+    if (area === 'hot') {
+      const i = Math.max(0, Math.min(9, index));
+      const tmp = this.hotbar[i];
+      this.hotbar[i] = this.offhand;
+      this.offhand = tmp;
+    } else if (area === 'main') {
+      const i = Math.max(0, Math.min(26, index));
+      const tmp = this.main[i];
+      this.main[i] = this.offhand;
+      this.offhand = tmp;
+    } else {
+      return;
+    }
+    this.renderHot();
+    this.renderMain();
+    this.renderOffhandSlot();
+    this.onChange();
+  }
+
+  // Envanterden (offhand -> hotbar -> main) 1 adet belirli eşya tüket (ör. Yay için Ok)
+  consumeItem(id, kind = 'item') {
+    if (this.offhand && this.offhand.id === id && (this.offhand.kind || kindOf(this.offhand.id)) === kind) {
+      this.offhand.count--;
+      if (this.offhand.count <= 0) this.offhand = null;
+      this.renderOffhandSlot();
+      this.onChange();
+      return true;
+    }
+    for (const arr of [this.hotbar, this.main]) {
+      for (let i = 0; i < arr.length; i++) {
+        const s = arr[i];
+        if (s && s.id === id && (s.kind || kindOf(s.id)) === kind) {
+          s.count--;
+          if (s.count <= 0) arr[i] = null;
+          this.renderHot(); this.renderMain();
+          this.onChange();
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  hasItem(id, kind = 'item') {
+    if (this.offhand && this.offhand.id === id && (this.offhand.kind || kindOf(this.offhand.id)) === kind && this.offhand.count > 0) return true;
+    for (const arr of [this.hotbar, this.main]) {
+      for (let i = 0; i < arr.length; i++) {
+        const s = arr[i];
+        if (s && s.id === id && (s.kind || kindOf(s.id)) === kind && s.count > 0) return true;
+      }
+    }
+    return false;
   }
 
   selectedSlot() { return this.hotbar[this.sel] || null; }
@@ -370,7 +430,7 @@ export class InventoryUI {
     if (area === 'hot') return this.hotbar[index] || null;
     if (area === 'main') return this.main[index] || null;
     if (area === 'armor') return this.armor[ARMOR_SLOTS[index]] || null;
-    if (area === 'armor') return this.armor[ARMOR_SLOTS[index]] || null;
+    if (area === 'offhand') return this.offhand || null;
     if (area === 'craft') {
       if (index < 0) return null; // sonuç/çıktı hücresi sürüklenemez
       const c = this.craftUIs[craftPanel];
@@ -487,9 +547,63 @@ export class InventoryUI {
       el.appendChild(d);
     });
   }
+  // ===== SOL EL (OFFHAND) SLOTU =====
+  renderOffhandSlot() {
+    const el = this.el.offhandSlot;
+    if (!el) return;
+    el.innerHTML = '';
+    el.className = 'inv-slot armor-slot offhand-slot';
+    el.dataset.area = 'offhand';
+    el.dataset.index = '0';
+    const item = this.offhand;
+    if (item) {
+      const kind = item.kind || kindOf(item.id);
+      el.dataset.tipId = String(item.id);
+      el.dataset.tipKind = kind;
+      if (typeof item.dur === 'number') el.dataset.tipDur = String(item.dur);
+      else delete el.dataset.tipDur;
+      const img = document.createElement('img');
+      img.src = this.getIcon(item.id, kind);
+      img.alt = nameOf(kind, item.id) || '';
+      img.draggable = false;
+      el.appendChild(img);
+      if (item.count > 1) {
+        const c = document.createElement('span');
+        c.className = 'cnt';
+        c.textContent = item.count;
+        el.appendChild(c);
+      }
+      if (kind === 'item' && ITEMS[item.id]?.maxDur && typeof item.dur === 'number' && item.dur < ITEMS[item.id].maxDur) {
+        const pct = Math.max(0, Math.min(1, item.dur / ITEMS[item.id].maxDur));
+        const bar = document.createElement('div');
+        bar.className = 'dur-bar';
+        const fill = document.createElement('div');
+        fill.className = 'dur-fill';
+        fill.style.width = `${Math.round(pct * 100)}%`;
+        fill.style.background = pct > 0.5 ? '#55ff55' : (pct > 0.25 ? '#ffaa00' : '#ff4444');
+        bar.appendChild(fill);
+        el.appendChild(bar);
+      }
+    } else {
+      delete el.dataset.tipId;
+      delete el.dataset.tipKind;
+      delete el.dataset.tipDur;
+      const ph = document.createElement('img');
+      ph.className = 'armor-placeholder-img';
+      ph.src = 'textures/empty_slot_shield.png';
+      ph.alt = 'Sol El';
+      ph.draggable = false;
+      el.appendChild(ph);
+    }
+    el.onpointerdown = (e) => { e.preventDefault(); this.dragStart('offhand', 0, e); };
+    el.onpointermove = (e) => { if (e.buttons === 1 || e.buttons === 2) { if (!this.drag) this.dragStart('offhand', 0, e); this.dragMove(e); } };
+    el.onpointerup = (e) => { if (this.drag) this.dragEnd(e); };
+    el.oncontextmenu = (e) => e.preventDefault();
+    el.ondragstart = (e) => e.preventDefault();
+  }
   // ===== ARMOR END =====
 
-  // Alan-bağımsız slot yazma (main/hot/craft grid/chest)
+  // Alan-bağımsız slot yazma (main/hot/craft grid/chest/offhand)
   _setSlot(area, index, value, craftPanel = null) {
     if (area === 'hot') { this.hotbar[index] = value; return; }
     if (area === 'main') { this.main[index] = value; return; }
@@ -497,6 +611,11 @@ export class InventoryUI {
       const slotName = ARMOR_SLOTS[index];
       if (slotName) { this.armor[slotName] = value; }
       this.renderArmorSlots();
+      return;
+    }
+    if (area === 'offhand') {
+      this.offhand = value;
+      this.renderOffhandSlot();
       return;
     }
     if (area === 'chest') { this._chestSet(index, value); return; }
@@ -987,6 +1106,67 @@ export class InventoryUI {
       this.onChange();
       return;
     }
+    // Sol El (Offhand) slotu tıklaması: her eşya konulabilir (kalkan, meşale, yemek, blok vb.)
+    if (area === 'offhand') {
+      const cur = this.offhand;
+      const sameStack = (a, b) => a && b && a.id === b.id && (a.kind || kindOf(a.id)) === (b.kind || kindOf(b.id));
+      const isToolSlot = (s) => s && (s.kind || kindOf(s.id)) === 'item' && ITEMS[s.id]?.tool;
+      if (shift && cur) {
+        // Shift+tık: sol eldeki eşyayı çantaya/hotbara taşı
+        const ck = cur.kind || kindOf(cur.id);
+        let placed = false;
+        if (!isToolSlot(cur)) {
+          placed = this.addItem(cur.id, cur.count, ck);
+          if (placed) this.offhand = null;
+        }
+        if (!placed) {
+          for (const bag of [this.main, this.hotbar]) {
+            const empty = bag.findIndex((x) => !x);
+            if (empty >= 0) { bag[empty] = cur; this.offhand = null; placed = true; break; }
+          }
+        }
+        if (placed) { this.renderOffhandSlot(); this.renderMain(); this.renderHot(); this.onChange(); }
+        return;
+      }
+      if (!this.cursor && cur) {
+        if (right && !isToolSlot(cur) && cur.count > 1) {
+          const half = Math.ceil(cur.count / 2);
+          this.cursor = { kind: cur.kind || kindOf(cur.id), id: cur.id, count: half };
+          cur.count -= half;
+          if (cur.count <= 0) this.offhand = null;
+        } else {
+          this.cursor = cur;
+          this.offhand = null;
+        }
+      } else if (this.cursor && !cur) {
+        const ck = this.cursor.kind || kindOf(this.cursor.id);
+        if (right && !isToolSlot(this.cursor)) {
+          this.offhand = { kind: ck, id: this.cursor.id, count: 1 };
+          this.cursor.count--;
+          if (this.cursor.count <= 0) this.cursor = null;
+        } else {
+          this.offhand = this.cursor;
+          this.cursor = null;
+        }
+      } else if (this.cursor && cur) {
+        const ck = this.cursor.kind || kindOf(this.cursor.id);
+        if (sameStack(cur, this.cursor) && !isToolSlot(cur)) {
+          const mx = maxOf(ck, cur.id);
+          const take = right ? (cur.count < mx ? 1 : 0) : Math.min(this.cursor.count, mx - cur.count);
+          cur.count += take;
+          this.cursor.count -= take;
+          if (this.cursor.count <= 0) this.cursor = null;
+        } else if (!right) {
+          this.offhand = this.cursor;
+          this.cursor = cur;
+        }
+      }
+      this.renderOffhandSlot();
+      if (!this.cursor) this.hideGhost();
+      else this.refreshGhost();
+      this.onChange();
+      return;
+    }
     const arr = area === 'hot' ? this.hotbar : this.main;
     if (shift) { this.quickMove(area, index); return; }
     const cur = arr[index];
@@ -1218,14 +1398,15 @@ export class InventoryUI {
     this.el.hot.innerHTML = '';
     this.hotbar.forEach((s, i) => this.el.hot.appendChild(this.slotEl(s, 'hot', i)));
   }
-  renderAll() { this.renderGrid(); this.renderMain(); this.renderHot(); this.renderArmorSlots(); }
+  renderAll() { this.renderGrid(); this.renderMain(); this.renderHot(); this.renderArmorSlots(); this.renderOffhandSlot(); }
 
-  // Çanta, hotbar, 4 zırh slotu ve faredeki eşyayı eksiksiz temizle (/clear & dünya sıfırlama)
+  // Çanta, hotbar, 4 zırh slotu, sol el (offhand) ve faredeki eşyayı eksiksiz temizle (/clear & dünya sıfırlama)
   // silent=true iken onChange tetiklenmez (dünya çıkışı/sıfırlamasında IndexedDB kaydının üzerine boş yazılmasını önler!)
   clearAll(silent = false) {
     this.main.fill(null);
     this.hotbar.fill(null);
     for (const slot of ARMOR_SLOTS) this.armor[slot] = null;
+    this.offhand = null;
     this.cursor = null;
     this.drag = null;
     try { this.hideGhost?.(); } catch {}

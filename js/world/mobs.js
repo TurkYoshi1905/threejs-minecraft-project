@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, isOpaque } from './blocks.js';
 import { playHit, playCreeperHiss, playBowShoot, playExplode, playShear } from '../core/audio.js';
 import { getCachedTexture } from '../core/textureCache.js';
+import { createExtrudedItemMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birleşik Canavar & Hayvan Sistemi (4 Canavar + 7 Hayvan):
 // - Faithful 1.21.1 entity dokularıyla eklemli 3D modeller
@@ -9,12 +10,12 @@ import { getCachedTexture } from '../core/textureCache.js';
 // - Hayvanlarda hasar alınca 4.5-6 sn panik kaçış (Flee AI) + koyun kırkma + gerçek eşya düşürme
 
 const PX = 1 / 16;
-const BASE_MAX_HOSTILE = 14;
-const BASE_MAX_PASSIVE = 10;
+const BASE_MAX_HOSTILE = 18;
+const BASE_MAX_PASSIVE = 14;
 const MIN_SPAWN_DIST = 24;   // MC 1.21.1: hiçbir mob oyuncuya 24 bloktan yakında doğmaz
-const MAX_SPAWN_DIST = 56;
+const MAX_SPAWN_DIST = 96;   // MC 1.21.1: 24-96 blok arası aktif doğma bandı
 const DESPAWN_DIST = 128;    // MC 1.21.1: tüm oyunculardan 128+ blok uzak düşman mob despawn olur
-const SOFT_DESPAWN_DIST = 34;
+const SOFT_DESPAWN_DIST = 48;
 
 // MC 1.21.1 Hayvan Yem / Çiftleştirme Eşleşmeleri (Tempt + Breeding + Baby Growth)
 export const BREED_FOOD = {
@@ -107,16 +108,20 @@ function buildSkeletonModel(mat) {
   const head = makePart(8, 8, 8, 0, 0, 64, 32, mat, 0, 24, 0, 0, 4, 0);
   const armL = makePart(2, 12, 2, 40, 16, 64, 32, mat, 5, 22, 0, 0, -5, 0);
   const armR = makePart(2, 12, 2, 40, 16, 64, 32, mat, -5, 22, 0, 0, -5, 0);
-  armL.pivot.rotation.x = -Math.PI * 0.42;
-  armR.pivot.rotation.x = -Math.PI * 0.42;
-  const bow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.14), new THREE.MeshLambertMaterial({ color: 0x6b4a26 }));
-  bow.position.set(0, -0.58, 0.18);
-  armR.pivot.add(bow);
+  // Boşta/dolaşırken kollar doğal olarak aşağıda durur; nişan alırken öne kalkar!
+  const bowIdle = createExtrudedItemMesh('textures/bow.png', 0.62);
+  bowIdle.position.set(0, -0.58, 0.14);
+  bowIdle.rotation.set(0.18, -Math.PI * 0.5, 0);
+  const bowPull = createExtrudedItemMesh('textures/bow_pulling_2.png', 0.62);
+  bowPull.position.set(0, -0.58, 0.14);
+  bowPull.rotation.set(0.18, -Math.PI * 0.5, 0);
+  bowPull.visible = false;
+  armR.pivot.add(bowIdle, bowPull);
   const legL = makePart(2, 12, 2, 0, 16, 64, 32, mat, 2, 12, 0, 0, -6, 0);
   const legR = makePart(2, 12, 2, 0, 16, 64, 32, mat, -2, 12, 0, 0, -6, 0);
   const fire = createFireSprite();
   root.add(body.pivot, head.pivot, armL.pivot, armR.pivot, legL.pivot, legR.pivot, fire);
-  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], fire };
+  return { root, head: head.pivot, limbs: [legL.pivot, legR.pivot], arms: [armL.pivot, armR.pivot], bowIdle, bowPull, fire };
 }
 
 function buildCreeperModel(mat) {
@@ -829,7 +834,8 @@ export class MobManager {
     const id = getBlock(bx, by, bz);
     if (!id) return false;
     const b = BLOCKS[id];
-    if (!b || b.sivi || b.desteksiz || id === 86) return false;
+    // Geçilebilir bitki/ot/fidan/ekin/meşale/ateş/tabela/merdiven/halı moblar için ASLA katı değildir!
+    if (!b || b.sivi || b.desteksiz || b.passable || b.sign || b.ladder || b.carpet || id === 21 || id === 86) return false;
     return true;
   }
 
@@ -982,27 +988,31 @@ export class MobManager {
     const type = r < 0.28 ? 'zombie' : r < 0.50 ? 'skeleton' : r < 0.66 ? 'creeper' : r < 0.80 ? 'spider' : r < 0.88 ? 'slime' : r < 0.94 ? 'drowned' : 'enderman';
     const packSize = Math.min(hostileCap - hostileCount, 1 + Math.floor(Math.random() * 2));
 
-    const angle = Math.random() * Math.PI * 2;
-    const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
-    const centerX = Math.floor(playerPos.x + Math.cos(angle) * dist);
-    const centerZ = Math.floor(playerPos.z + Math.sin(angle) * dist);
-
-    for (let p = 0; p < packSize; p++) {
-      const sx = centerX + Math.floor((Math.random() - 0.5) * 6);
-      const sz = centerZ + Math.floor((Math.random() - 0.5) * 6);
-      const baseY = Math.floor(playerPos.y);
-      let sy = null;
-      for (let y = baseY + 14; y >= baseY - 14; y--) {
-        if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz)) && getBlock(sx, y, sz) === 0 && getBlock(sx, y + 1, sz) === 0) {
-          sy = y; break;
+    const isAirOrPassable = (id) => id === 0 || !!BLOCKS[id]?.passable;
+    for (let attempt = 0; attempt < 5 && hostileCount < hostileCap; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = MIN_SPAWN_DIST + Math.random() * (MAX_SPAWN_DIST - MIN_SPAWN_DIST);
+      const centerX = Math.floor(playerPos.x + Math.cos(angle) * dist);
+      const centerZ = Math.floor(playerPos.z + Math.sin(angle) * dist);
+      let spawnedAny = false;
+      for (let p = 0; p < packSize; p++) {
+        const sx = centerX + Math.floor((Math.random() - 0.5) * 6);
+        const sz = centerZ + Math.floor((Math.random() - 0.5) * 6);
+        const baseY = Math.floor(playerPos.y);
+        let sy = null;
+        for (let y = baseY + 26; y >= baseY - 26; y--) {
+          if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz)) && isAirOrPassable(getBlock(sx, y, sz)) && isAirOrPassable(getBlock(sx, y + 1, sz))) {
+            sy = y; break;
+          }
         }
+        if (sy === null) continue;
+        if (this._minDistToPlayers(sx + 0.5, sy, sz + 0.5, hooks) < MIN_SPAWN_DIST) continue;
+        if (isNearLight && isNearLight(sx, sy, sz)) continue;
+        this.summon(type, sx + 0.5, sy, sz + 0.5);
+        hostileCount++;
+        spawnedAny = true;
       }
-      if (sy === null) continue;
-      // 24 blok güvenli alan: hiçbir oyuncuya 24 bloktan daha yakında doğmasın!
-      if (this._minDistToPlayers(sx + 0.5, sy, sz + 0.5, hooks) < MIN_SPAWN_DIST) continue;
-      // Işık seviyesi 0 kuralı: meşale/lav/fener/ışıktaşı aydınlattığı yerde düşman mob doğmaz!
-      if (isNearLight && isNearLight(sx, sy, sz)) continue;
-      this.summon(type, sx + 0.5, sy, sz + 0.5);
+      if (spawnedAny) break;
     }
   }
 
@@ -1017,25 +1027,30 @@ export class MobManager {
     const playerPos = this._spawnCenter(hooks);
     const type = PASSIVE_TYPES[Math.floor(Math.random() * PASSIVE_TYPES.length)];
     const packSize = countOverride || Math.min(passiveCap - passiveCount, 1 + Math.floor(Math.random() * 2));
-    const angle = Math.random() * Math.PI * 2;
-    // MC 1.21.1: pasif hayvanlar da 24 blok güvenli yarıçapın dışında doğar!
-    const dist = MIN_SPAWN_DIST + Math.random() * 32;
-    const cx = Math.floor(playerPos.x + Math.cos(angle) * dist);
-    const cz = Math.floor(playerPos.z + Math.sin(angle) * dist);
-
-    for (let p = 0; p < packSize; p++) {
-      const sx = cx + Math.floor((Math.random() - 0.5) * 6);
-      const sz = cz + Math.floor((Math.random() - 0.5) * 6);
-      const baseY = Math.floor(playerPos.y);
-      let sy = null;
-      for (let y = baseY + 36; y >= baseY - 36; y--) {
-        if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz), true) && getBlock(sx, y, sz) === 0 && getBlock(sx, y + 1, sz) === 0) {
-          sy = y; break;
+    const isAirOrPassable = (id) => id === 0 || !!BLOCKS[id]?.passable;
+    for (let attempt = 0; attempt < 4 && passiveCount < passiveCap; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = MIN_SPAWN_DIST + Math.random() * 52;
+      const cx = Math.floor(playerPos.x + Math.cos(angle) * dist);
+      const cz = Math.floor(playerPos.z + Math.sin(angle) * dist);
+      let spawnedAny = false;
+      for (let p = 0; p < packSize; p++) {
+        const sx = cx + Math.floor((Math.random() - 0.5) * 6);
+        const sz = cz + Math.floor((Math.random() - 0.5) * 6);
+        const baseY = Math.floor(playerPos.y);
+        let sy = null;
+        for (let y = baseY + 36; y >= baseY - 36; y--) {
+          if (this._isValidSpawnFloor(getBlock(sx, y - 1, sz), true) && isAirOrPassable(getBlock(sx, y, sz)) && isAirOrPassable(getBlock(sx, y + 1, sz))) {
+            sy = y; break;
+          }
         }
+        if (sy === null) continue;
+        if (this._minDistToPlayers(sx + 0.5, sy, sz + 0.5, hooks) < MIN_SPAWN_DIST) continue;
+        this.summon(type, sx + 0.5, sy, sz + 0.5);
+        passiveCount++;
+        spawnedAny = true;
       }
-      if (sy === null) continue;
-      if (this._minDistToPlayers(sx + 0.5, sy, sz + 0.5, hooks) < MIN_SPAWN_DIST) continue;
-      this.summon(type, sx + 0.5, sy, sz + 0.5);
+      if (spawnedAny) break;
     }
   }
 
@@ -1423,7 +1438,7 @@ export class MobManager {
           }
           if (tdist < m.spec.range && m.attackCd <= 0) {
             m.attackCd = m.spec.cd;
-            if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, 'Sinirli Kurt');
+            if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, 'Sinirli Kurt', { sourcePos: m.pos });
           }
         } else if (m.type === 'creeper') {
           if (tdist < 3.2 || m.forcedFuse) {
@@ -1445,13 +1460,26 @@ export class MobManager {
             moveZ = (tdz / tdist) * m.spec.speed;
           }
         } else if (m.type === 'skeleton') {
+          m._aiming = tdist < 18;
           if (tdist > 11) { moveX = (tdx / tdist) * m.spec.speed; moveZ = (tdz / tdist) * m.spec.speed; }
           else if (tdist < 5.5) { moveX = -(tdx / tdist) * m.spec.speed * 0.7; moveZ = -(tdz / tdist) * m.spec.speed * 0.7; }
           else { moveX = -(tdz / tdist) * m.spec.speed * 0.45; moveZ = (tdx / tdist) * m.spec.speed * 0.45; }
           m.attackCd -= dt;
           if (m.attackCd <= 0 && tdist < 18) {
             m.attackCd = m.spec.cd;
-            this._shootArrow(m, tgtGolem ? hostileMobTarget.pos : playerPos, tgtGolem ? hostileMobTarget : null);
+            if (!tgtGolem && hooks.onSkeletonArrow) {
+              const ox = m.pos.x, oy = m.pos.y + 1.52, oz = m.pos.z;
+              const tx = playerPos.x, ty = playerPos.y + 1.05, tz = playerPos.z;
+              const adx = tx - ox, ady = ty - oy, adz = tz - oz;
+              const hd = Math.hypot(adx, adz) || 1;
+              const spd = 22;
+              const vx = (adx / hd) * spd + (Math.random() - 0.5) * 1.1;
+              const vz = (adz / hd) * spd + (Math.random() - 0.5) * 1.1;
+              const vy = (ady / hd) * spd + hd * 0.34;
+              hooks.onSkeletonArrow({ x: ox, y: oy, z: oz }, { x: vx, y: vy, z: vz }, 3 * hardMul);
+            } else {
+              this._shootArrow(m, tgtGolem ? hostileMobTarget.pos : playerPos, tgtGolem ? hostileMobTarget : null);
+            }
           }
         } else {
           const swimSpd = (m.spec.swimmer && inWat) ? m.spec.speed * 1.45 : m.spec.speed;
@@ -1464,7 +1492,7 @@ export class MobManager {
           if (tdist < m.spec.range && m.attackCd <= 0) {
             m.attackCd = m.spec.cd;
             if (tgtGolem) this.hitMob(hostileMobTarget, m.spec.dmg, { x: tdx, z: tdz }, hooks);
-            else if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, m.type);
+            else if (damagePlayer) damagePlayer(m.spec.dmg * hardMul, m.type, { sourcePos: m.pos });
           }
         }
       } else if (m.aiState === 'flee' && m.fleeTimer > 0) {
@@ -1525,15 +1553,15 @@ export class MobManager {
             }
           }
         }
-        // 2) Tempt AI: elde sevdiği yem varsa 10 blok içindeki hayvan oyuncuyu takip eder!
+        // 2) Tempt AI: elde sevdiği yem varsa 10 blok içindeki hayvan oyuncuyu seri şekilde takip eder!
         const foods = BREED_FOOD[m.type];
         if (!handledBreedOrTempt && foods && hooks.heldItemId && foods.includes(hooks.heldItemId) && dist < 10.5) {
           handledBreedOrTempt = true;
           const desiredYaw = Math.atan2(dx, dz);
-          m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 7);
+          m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 8);
           m.targetHeadYaw = 0;
-          if (dist > 2.2) {
-            const spd = m.spec.speed * 0.88;
+          if (dist > 2.0) {
+            const spd = m.spec.speed * 1.18;
             moveX = Math.sin(m.yaw) * spd;
             moveZ = Math.cos(m.yaw) * spd;
           }
@@ -1738,6 +1766,19 @@ export class MobManager {
         m.model.arms[0].rotation.x = sw;
         m.model.arms[1].rotation.x = sw;
       }
+      // İskelet MC 1.21.1 kol & yay animasyonu: boşta kollar aşağıda, nişan alınca iki kol öne kalkıp yayı gerer!
+      if (m.type === 'skeleton' && m.model.arms) {
+        const aiming = !!m._aiming;
+        m._aiming = false;
+        const tL = aiming ? -1.42 : (spd > 0.15 ? -Math.sin(m.walkPhase) * 0.35 : 0);
+        const tR = aiming ? -1.48 : (spd > 0.15 ? Math.sin(m.walkPhase) * 0.35 : 0);
+        m.model.arms[0].rotation.x += (tL - m.model.arms[0].rotation.x) * Math.min(1, dt * 10);
+        m.model.arms[1].rotation.x += (tR - m.model.arms[1].rotation.x) * Math.min(1, dt * 10);
+        if (m.model.bowIdle && m.model.bowPull) {
+          m.model.bowIdle.visible = !aiming;
+          m.model.bowPull.visible = aiming;
+        }
+      }
       // At kuyruk sallanması
       if (m.model.tail) {
         m.model.tail.rotation.z = Math.sin(performance.now() * 0.005 + m.walkPhase) * (spd > 0.2 ? 0.25 : 0.08);
@@ -1798,7 +1839,7 @@ export class MobManager {
       if (!a.fromGolem && gamemode === 'survival' && !playerDead) {
         const dx = a.pos.x - playerPos.x, dz = a.pos.z - playerPos.z;
         if (dx * dx + dz * dz < 0.45 * 0.45 && a.pos.y >= playerPos.y && a.pos.y <= playerPos.y + 1.8) {
-          if (damagePlayer) damagePlayer(3 * hardMul, 'skeleton');
+          if (damagePlayer) damagePlayer(3 * hardMul, 'skeleton', { sourcePos: a.pos, isProjectile: true });
           this.scene.remove(a.mesh);
           this.arrows.splice(i, 1);
           continue;

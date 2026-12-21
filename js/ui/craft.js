@@ -220,6 +220,17 @@ for (const [mat, hoeId] of HOE_TIERS) {
 RECIPES.push({ out: { id: 326, count: 1 }, p: [[335, 317]] });
 RECIPES.push({ out: { id: 326, count: 1 }, p: [[317, 335]] });
 
+// ===== MC 1.21.1 KALKAN (339), YAY (364) VE OK (222) TARİFLERİ =====
+// Kalkan: 6 Tahta + 1 Demir Külçesi (Y düzeni — tüm 4 ahşap türü)
+for (const p of ALL_PLANKS) {
+  RECIPES.push({ out: { id: 339, count: 1 }, p: [[p, 102, p], [p, p, p], [0, p, 0]] });
+}
+// Yay: 3 Çubuk (100) + 3 İp (223) (sol ve sağ simetrik D düzeni)
+RECIPES.push({ out: { id: 364, count: 1 }, p: [[0, 100, 223], [100, 0, 223], [0, 100, 223]] });
+RECIPES.push({ out: { id: 364, count: 1 }, p: [[223, 100, 0], [223, 0, 100], [223, 100, 0]] });
+// Ok: 1 Çakmaktaşı (130) + 1 Çubuk (100) + 1 Tüy (226) -> 4 Ok (222)
+RECIPES.push({ out: { id: 222, count: 4 }, p: [[130], [100], [226]] });
+
 function normalize(grid, size) {
   // grid: size*size, 0/boş veya id. Dolu alanı kırp, id listesi döndür.
   let minR = size, maxR = -1, minC = size, maxC = -1;
@@ -271,6 +282,10 @@ function matchMixedPlankRecipe(n) {
   if (h === 3 && w === 2 && isP(n[0][0]) && isP(n[0][1]) &&
       ((n[1][0] === 0 && n[1][1] === 100 && n[2][0] === 0 && n[2][1] === 100) ||
        (n[1][0] === 100 && n[1][1] === 0 && n[2][0] === 100 && n[2][1] === 0))) return { id: 331, count: 1 };
+  // Karışık tahta Kalkan (6 tahta + 1 demir külçesi)
+  if (h === 3 && w === 3 && isP(n[0][0]) && n[0][1] === 102 && isP(n[0][2]) &&
+      isP(n[1][0]) && isP(n[1][1]) && isP(n[1][2]) &&
+      n[2][0] === 0 && isP(n[2][1]) && n[2][2] === 0) return { id: 339, count: 1 };
   return null;
 }
 

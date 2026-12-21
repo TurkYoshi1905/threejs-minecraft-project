@@ -584,18 +584,51 @@ html, body {
   pointer-events: none;
 }
 
-#hotbar {
+#hotbarWrap {
   position: fixed;
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+}
+
+#hotbar {
+  position: relative;
   display: flex;
   gap: 4px;
-  z-index: 10;
   background: rgba(0,0,0,0.45);
   padding: 5px;
   border-radius: 8px;
   border: 2px solid rgba(255,255,255,0.4);
+}
+
+#offhandHud {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.45);
+  padding: 5px;
+  border-radius: 8px;
+  border: 2px solid rgba(255,255,255,0.45);
+}
+#offhandHud.hidden { display: none !important; }
+#offhandHud .slot {
+  width: 52px;
+  height: 52px;
+}
+#offhandHud .offhand-key {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  font-size: 10px;
+  color: rgba(255,255,255,0.85);
+  text-shadow: 1px 1px 1px #000;
+  pointer-events: none;
 }
 
 .slot {
@@ -2044,6 +2077,9 @@ body.at-border::after {
   padding-left: 12px;
 }
 .armor-col .inv-sub { text-align: center; }
+.armor-col .offhand-lbl { margin-top: 4px; font-size: 10px; }
+.offhand-slot { background-color: #464646; }
+.offhand-slot .armor-placeholder-img { width: 72%; height: 72%; opacity: 0.65; image-rendering: pixelated; }
 .armor-slots {
   display: flex;
   flex-direction: column;
@@ -3561,7 +3597,7 @@ body.at-border::after {
   #invCursorInfo {
     display: none;
   }
-  #hotbar {
+  #hotbarWrap {
     transform: translateX(-50%) scale(0.92);
     transform-origin: bottom center;
   }

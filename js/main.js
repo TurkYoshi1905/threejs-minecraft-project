@@ -21,10 +21,11 @@ import { ChestManager } from './world/chests.js';
 import { ChestUI } from './ui/chest.js';
 import { FallSim, FluidSim, isFluidBlock, fluidInfo, fluidTypeOf, FLUID_WATER, FLUID_LAVA, WATER_SOURCE_ID, LAVA_SOURCE_ID, OBSIDIAN_ID } from './world/sim.js';
 import { TNTSim } from './world/tnt.js';
-import { playIgnite, playExplode, playEat, playBowShoot, playHit, playFenceGate } from './core/audio.js';
+import { playIgnite, playExplode, playEat, playBowShoot, playHit, playFenceGate, playShieldBlock } from './core/audio.js';
 import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
 import { MobManager, BREED_FOOD } from './world/mobs.js';
+import { ArrowManager } from './world/arrows.js';
 import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
 import { XPManager } from './world/xp.js';
@@ -142,9 +143,15 @@ const player = {
   oxygen: 300, drownTimer: 0,
   sneaking: false,
   sprinting: false,
-  // MC 1.21.1 açlık (başlangıç doygunluğu 5)
+  // MC 1.21.1 açlık (başlangıç doygunluğu 5) + Kalkan & Yay durumu (v28.0)
   hunger: 20, saturation: 5, exhaustion: 0,
-  eating: null, // { id, elapsed, dur, slot }
+  eating: null, // { id, elapsed, dur, slotIdx, offhand }
+  blocking: false,
+  shieldDisableT: 0,
+  bowCharging: false,
+  bowCharge: 0,
+  bowSlotIdx: -1,
+  bowFromOffhand: false,
 };
 let currentEye = EYE;
 let lastWTime = 0;
@@ -172,6 +179,7 @@ let craftTable = null; // masa 3x3
 let invRecipeBook = null;
 let tableRecipeBook = null;
 let mpMgr = null;
+let arrowMgr = null;
 let mpApplyingRemote = false;
 let playerHurtFlashT = 0;
 let furnaceMgr = new FurnaceManager();
@@ -606,18 +614,26 @@ function movePlayer(dt, allowInput = true) {
   }
   // Hedef hızı belirle (yumuşak geçiş için)
   const baseF = getBaseFov();
+  const sprintKick = cameraMode === 0 ? FOV_SPRINT_BOOST : 3.0; // F5'te abartılı FOV küçülmesini önle!
   if (player.flying) {
     targetSpeed = 12;
-    targetFov = baseF + FOV_FLY_BOOST;
-  } else if (player.sprinting && !player.sneaking) {
+    targetFov = baseF + (cameraMode === 0 ? FOV_FLY_BOOST : 2.5);
+  } else if (player.sprinting && !player.sneaking && !player.blocking && !player.bowCharging) {
     targetSpeed = 5.612;
-    targetFov = baseF + FOV_SPRINT_BOOST;
+    targetFov = baseF + sprintKick;
   } else if (player.sneaking) {
     targetSpeed = 3.15;
     targetFov = baseF;
   } else {
     targetSpeed = 4.5;
     targetFov = baseF;
+  }
+  if (player.blocking || player.bowCharging) {
+    targetSpeed *= 0.35;
+    player.sprinting = false;
+  }
+  if (player.bowCharging) {
+    targetFov = Math.max(35, baseF - Math.min(1, player.bowCharge) * 8);
   }
   // Yumuşak geçiş: mevcut hızı hedef hızla eşitle (MC anlık değil, yumuşak ivme)
   const speedLerp = Math.min(1, dt * 12);
@@ -1095,9 +1111,9 @@ function updateHungerTick(dt) {
 }
 function addExhaustion(n) { player.exhaustion = Math.min(40, (player.exhaustion || 0) + n); }
 
-// ============ YEME ANIMASYONU (MC 1.21.1: Yalnızca sağ tık basılı tutarak 1.6s) ============
-function startEating() {
-  const sel = inventory?.selectedSlot();
+// ============ YEME ANIMASYONU (MC 1.21.1: Yalnızca sağ tık basılı tutarak 1.6s, ana el + sol el) ============
+function startEating(fromOffhand = false) {
+  const sel = fromOffhand ? inventory?.offhand : inventory?.selectedSlot();
   if (!sel || (sel.kind || 'item') !== 'item') return false;
   const id = sel.id;
   const food = ITEMS[id]?.food;
@@ -1105,7 +1121,7 @@ function startEating() {
   if (player.dead) return false;
   // Altın Elma (210) tokken de yenebilir (MC 1.21.1)
   if (GAMEMODE === 'survival' && player.hunger >= 20 && id !== 210) { toast(t('hunger.full')); return false; }
-  player.eating = { id, slotIdx: inventory.sel, elapsed: 0, dur: 1.6, soundAcc: 0, partAcc: 0 };
+  player.eating = { id, slotIdx: inventory.sel, offhand: !!fromOffhand, elapsed: 0, dur: 1.6, soundAcc: 0, partAcc: 0 };
   showEatOverlay(id, 0);
   try { playEat(); } catch {}
   return true;
@@ -1118,6 +1134,7 @@ function cancelEating() {
 function finishEating() {
   if (!player.eating) return;
   const id = player.eating.id;
+  const fromOff = !!player.eating.offhand;
   const food = ITEMS[id]?.food;
   player.eating = null;
   hideEatOverlay();
@@ -1132,21 +1149,25 @@ function finishEating() {
     statusEffects.give('regeneration', 5, 2);
     statusEffects.give('absorption', 120, 1);
   }
-  const sel = inventory?.selectedSlot();
+  const sel = fromOff ? inventory?.offhand : inventory?.selectedSlot();
   if (sel && sel.id === id && (sel.kind || 'item') === 'item') {
     if (GAMEMODE === 'survival') {
       sel.count = Math.max(0, (sel.count || 1) - 1);
-      if (sel.count <= 0) inventory.hotbar[inventory.sel] = null;
+      if (sel.count <= 0) {
+        if (fromOff) inventory.offhand = null;
+        else inventory.hotbar[inventory.sel] = null;
+      }
     }
-    try { inventory.renderHot(); } catch {}
+    try { inventory.renderHot(); inventory.renderOffhandSlot?.(); } catch {}
     renderHotbar();
   }
 }
 function updateEating(dt) {
   if (!player.eating) return;
-  const sel = inventory?.selectedSlot();
+  const fromOff = !!player.eating.offhand;
+  const sel = fromOff ? inventory?.offhand : inventory?.selectedSlot();
   // Sağ tık bırakıldıysa, kilit açıldıysa veya elde başka eşyaya geçildiyse yeme iptal!
-  if (!mouseR || !locked || anyOverlay() || !sel || sel.id !== player.eating.id || inventory.sel !== player.eating.slotIdx) {
+  if (!mouseR || !locked || anyOverlay() || !sel || sel.id !== player.eating.id || (!fromOff && inventory.sel !== player.eating.slotIdx)) {
     cancelEating();
     return;
   }
@@ -1282,10 +1303,55 @@ function updateModeBadge() {
   if (cw) cw.style.display = (GAMEMODE === 'survival' && !IS_SPECTATOR) ? '' : 'none';
   if (GAMEMODE !== 'survival' || IS_SPECTATOR) try { invRecipeBook?.toggle(false); } catch {}
 }
-function damage(n, reason) {
-  if (GAMEMODE !== 'survival' || IS_SPECTATOR || player.dead || n <= 0) return;
+function damageShieldDurability(pts = 1) {
+  if (GAMEMODE !== 'survival' || !inventory) return;
+  const main = inventory.selectedSlot();
+  const off = inventory.offhand;
+  const target = (main && main.id === 339) ? main : ((off && off.id === 339) ? off : null);
+  if (!target) return;
+  const loss = Math.max(1, Math.round(pts));
+  target.dur = (typeof target.dur === 'number' ? target.dur : (ITEMS[339]?.maxDur || 336)) - loss;
+  if (target.dur <= 0) {
+    if (target === main) inventory.hotbar[inventory.sel] = null;
+    else inventory.offhand = null;
+    player.blocking = false;
+    toast('Kalkan kırıldı!');
+  }
+  try { inventory.renderHot(); inventory.renderOffhandSlot?.(); } catch {}
+  renderHotbar();
+}
+
+function damage(n, reason, opts = {}) {
+  if (GAMEMODE !== 'survival' || IS_SPECTATOR || player.dead || n <= 0) return false;
   // Ateş direnci efekti: ateş ve lav hasarını tamamen engeller (MC)
-  if (statusEffects.has('fire_resistance') && (reason === t('msg.fire') || reason === t('subtitle.ignite'))) return;
+  if (statusEffects.has('fire_resistance') && (reason === t('msg.fire') || reason === t('subtitle.ignite'))) return false;
+  // MC 1.21.1 Kalkan (Shield) Bloklaması — ön yarım küre kontrolü (dot > 0)
+  if (player.blocking && player.shieldDisableT <= 0 && !opts.unblockable) {
+    let fromFront = true;
+    if (opts.sourcePos) {
+      const fx = -Math.sin(player.yaw);
+      const fz = -Math.cos(player.yaw);
+      const dx = opts.sourcePos.x - player.pos.x;
+      const dz = opts.sourcePos.z - player.pos.z;
+      fromFront = (dx * fx + dz * fz) > -0.15;
+    }
+    if (fromFront && (opts.sourcePos || opts.isProjectile || opts.isExplosion)) {
+      try { playShieldBlock(); } catch {}
+      damageShieldDurability(Math.max(1, Math.round(n)));
+      if (opts.isAxe) {
+        player.shieldDisableT = 5.0;
+        player.blocking = false;
+        toast('Kalkan balta ile devre dışı bırakıldı (5 sn)!');
+      }
+      if (opts.isExplosion) {
+        // Patlamalarda %75 hasar azaltma (MC 1.21.1)
+        n = n * 0.25;
+      } else {
+        // Yakın dövüş & ok: %100 bloklama!
+        return 'blocked';
+      }
+    }
+  }
   // Zırh azaltması + Direnç efekti (%20/seviye, maks %80)
   const armorPts = inventory?.armorPoints ? inventory.armorPoints() : 0;
   const pen = armorReduction(armorPts);
@@ -1297,6 +1363,7 @@ function damage(n, reason) {
   hurtFlash();
   try { showSubtitle('subtitle.hurt'); } catch {}
   if (player.health <= 0) kill(reason);
+  return true;
 }
 function kill(reason = t('death.defaultReason')) {
   if (player.dead) return;
@@ -1568,7 +1635,32 @@ function renderHotbar() {
     };
     hotbarEl.appendChild(d);
   });
-  try { fpHand?.setHeldSlot(inventory ? inventory.selectedSlot() : null); } catch {}
+  // Sol El (Offhand) HUD slotu: doluysa hotbar'ın hemen solunda görünür (MC 1.21.1)
+  const offHud = document.getElementById('offhandHud');
+  if (offHud) {
+    const off = inventory ? inventory.offhand : null;
+    if (off && off.id) {
+      offHud.classList.remove('hidden');
+      const ok = off.kind || defaultKindOf(off.id);
+      const oLabel = slotName(off);
+      const oCnt = off.count > 1 ? `<span class="cnt2">${off.count}</span>` : '';
+      let oDur = '';
+      if (ok === 'item' && ITEMS[off.id]?.tool) {
+        const max = ITEMS[off.id].maxDur, cur = off.dur ?? max;
+        const f = Math.max(0, Math.min(1, cur / max));
+        const col = f > 0.6 ? '#5dd65d' : f > 0.25 ? '#e6c832' : '#e03232';
+        oDur = `<div class="dur"><div class="dur-fill" style="width:${f * 100}%;background:${col}"></div></div>`;
+      }
+      offHud.innerHTML = `<div class="slot" data-tip-id="${off.id}" data-tip-kind="${ok}"${typeof off.dur === 'number' ? ` data-tip-dur="${off.dur}"` : ''}><img src="${iconFor(off.id, ok)}" alt="${oLabel}"><span class="offhand-key">F</span>${oCnt}${oDur}</div>`;
+    } else {
+      offHud.classList.add('hidden');
+      offHud.innerHTML = '';
+    }
+  }
+  try {
+    fpHand?.setHeldSlot(inventory ? inventory.selectedSlot() : null);
+    fpHand?.setOffhandSlot(inventory ? inventory.offhand : null);
+  } catch {}
 }
 
 // MC 1.21.1: envanterde seçili eşyanın adı kısa süreyle görünür (seçim değişince),
@@ -2384,6 +2476,8 @@ let cameraMode = 0; // 0: 1. Şahıs, 1: Arkadan 3. Şahıs, 2: Önden 3. Şahı
 let localPlayerModel = null;
 let localPlayerSlim = null;
 let localHeldKey = '';
+let localOffKey = '';
+let smoothCamDist = 4.0;
 let localWalkPhase = 0;
 let localPrevX = 0, localPrevZ = 0;
 let localSwingT = 0;
@@ -2400,6 +2494,7 @@ function ensureLocalPlayerModel() {
     localPlayerModel.setCape(getActiveCapeUrl());
     localPlayerSlim = wantSlim;
     localHeldKey = '';
+    localOffKey = '';
     localPlayerModel.root.visible = false;
     scene.add(localPlayerModel.root);
   }
@@ -2476,6 +2571,30 @@ window.addEventListener('keydown', (e) => {
     cycleCameraMode();
     return;
   }
+  // MC 1.21.1 F Tuşu: Aktif el <-> Sol El (Offhand) hızlı eşya takası (oyun içi & envanter hover)
+  if (e.code === 'KeyF' && worldReady && !chat?.isOpen && !typingTarget(e)) {
+    if (locked && !anyOverlay() && !player.dead && !IS_SPECTATOR) {
+      e.preventDefault();
+      cancelEating();
+      player.blocking = false;
+      player.bowCharging = false;
+      player.bowCharge = 0;
+      inventory?.swapOffhand('hot', selected);
+      renderHotbar();
+      return;
+    }
+    if (inventory?.isOpen) {
+      const hovered = document.querySelector('#invPanel .inv-slot:hover');
+      const area = hovered?.dataset?.area;
+      const idx = hovered?.dataset?.index != null ? Number(hovered.dataset.index) : -1;
+      if ((area === 'hot' || area === 'main') && idx >= 0) {
+        e.preventDefault();
+        inventory.swapOffhand(area, idx);
+        renderHotbar();
+        return;
+      }
+    }
+  }
   if (e.code === 'Tab' && worldReady && mpMgr?.active && !anyOverlay() && !chat?.isOpen) {
     e.preventDefault();
     if (!tabListOpen) {
@@ -2510,7 +2629,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   lockDbg(locked ? 'kilit ALINDI' : 'kilit BIRAKILDI');
   if (locked) { hasStarted = true; wantMain = false; justEntered = false; mouseGuard = true; }
-  else { mouseL = false; mouseR = false; placeCd = 0; hideBreakBar(); effects?.hideCrack(); }
+  else { mouseL = false; mouseR = false; player.blocking = false; player.bowCharging = false; player.bowCharge = 0; placeCd = 0; hideBreakBar(); effects?.hideCrack(); }
   refreshMenus();
 });
 let mouseGuard = true; // kilit sonrasi ilk olaydaki sicrama artigi yoksay
@@ -3778,9 +3897,32 @@ document.addEventListener('mousedown', (e) => {
     }
     else { mouseL = true; breakTarget = null; breakProg = 0; }
   } else if (e.button === 2) {
-    // 1) ÖNCELİK: Elde hayvan yemi (Buğday/Havuç/Patates/Tohum) varken hayvana nişan alındıysa ÖNCE hayvanı besle!
+    // 0) MC 1.21.1 YAY (364) GERME & KALKAN (339) BLOKLAMA (Ana El önceliği)
     const selR = inventory?.selectedSlot();
     const selRK = selR ? (selR.kind || defaultKindOf(selR.id)) : null;
+    if (selR && selRK === 'item' && selR.id === 364) {
+      if (GAMEMODE === 'creative' || inventory?.hasItem(222, 'item')) {
+        player.bowCharging = true;
+        player.bowCharge = 0;
+        player.bowSlotIdx = inventory.sel;
+        player.bowFromOffhand = false;
+        mouseR = true;
+        return;
+      } else {
+        toast('Okun yok!');
+        return;
+      }
+    }
+    if (selR && selRK === 'item' && selR.id === 339) {
+      if (player.shieldDisableT <= 0) {
+        player.blocking = true;
+        mouseR = true;
+      } else {
+        toast(`Kalkan devre dışı (${Math.ceil(player.shieldDisableT)} sn)`);
+      }
+      return;
+    }
+    // 1) ÖNCELİK: Elde hayvan yemi (Buğday/Havuç/Patates/Tohum) varken hayvana nişan alındıysa ÖNCE hayvanı besle!
     if (selR && selRK === 'item' && (selR.id === 337 || selR.id === 205 || selR.id === 206 || selR.id === 338) && mobMgr) {
       camera.getWorldDirection(_rayDirTmp);
       _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
@@ -3800,16 +3942,58 @@ document.addEventListener('mousedown', (e) => {
       }
     }
     // 2) MC 1.21.1: eldeki yemek -> sağ tık BASILI tutarak 1.6sn ye; erken bırakılırsa iptal olur!
-    if (startEating()) { mouseR = true; return; }
+    if (startEating(false)) { mouseR = true; return; }
     // 3) MC 1.21.1: Ender İncisi (tek tık) & Kartopu (tık + basılı tutarak seri atış)
     const thr = tryRightClickThrowable();
     if (thr === 'pearl' || thr === 'pearl_cd') { mouseR = false; return; }
     if (thr === 'snowball' || thr === 'snowball_cd') { mouseR = true; placeCd = 0.18; return; }
     // 4) MC: sağ basılı tutunca sürekli koy — ilk bloğu hemen koy, gerisi döngüde
     const r = tryPlaceFromCross();
-    if (r) fpHand?.triggerSwing();
-    if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'cmdblock' || r === 'ignited' || r === 'fed' || r === 'tilled' || r === 'bonemeal' || r === 'planted') { mouseR = false; return; }
-    mouseR = true; placeCd = r === 'spawned' ? 0.16 : PLACE_INTERVAL;
+    if (r && r !== 'none') {
+      fpHand?.triggerSwing();
+      if (r === 'table' || r === 'furnace' || r === 'door' || r === 'chest' || r === 'bucket' || r === 'fire' || r === 'bed' || r === 'sheared' || r === 'cmdblock' || r === 'ignited' || r === 'fed' || r === 'tilled' || r === 'bonemeal' || r === 'planted') { mouseR = false; return; }
+      mouseR = true; placeCd = r === 'spawned' ? 0.16 : PLACE_INTERVAL;
+      return;
+    }
+    // 5) SOL EL (OFFHAND) SAĞ TIK FALLBACK (Ana elde geçerli etkileşim yoksa sol eli kullan: Kalkan / Yay / Yemek / Blok-Meşale!)
+    const off = inventory?.offhand;
+    if (off && off.id) {
+      const offK = off.kind || defaultKindOf(off.id);
+      if (offK === 'item' && off.id === 339) {
+        if (player.shieldDisableT <= 0) { player.blocking = true; mouseR = true; }
+        else toast(`Kalkan devre dışı (${Math.ceil(player.shieldDisableT)} sn)`);
+        return;
+      }
+      if (offK === 'item' && off.id === 364) {
+        if (GAMEMODE === 'creative' || inventory?.hasItem(222, 'item')) {
+          player.bowCharging = true;
+          player.bowCharge = 0;
+          player.bowSlotIdx = -1;
+          player.bowFromOffhand = true;
+          mouseR = true;
+        } else toast('Okun yok!');
+        return;
+      }
+      if (offK === 'item' && ITEMS[off.id]?.food) {
+        if (startEating(true)) { mouseR = true; return; }
+      }
+      if (offK === 'block' && BLOCKS[off.id]) {
+        // Geçici olarak aktif hotbar ile sol eli takas edip tryPlaceFromCross çalıştır, sonra geri takas et!
+        const prevMain = inventory.hotbar[inventory.sel];
+        inventory.hotbar[inventory.sel] = inventory.offhand;
+        const ro = tryPlaceFromCross();
+        inventory.offhand = inventory.hotbar[inventory.sel];
+        inventory.hotbar[inventory.sel] = prevMain;
+        inventory.renderOffhandSlot?.();
+        renderHotbar();
+        if (ro && ro !== 'none') {
+          fpHand?.triggerSwing();
+          mouseR = false;
+          return;
+        }
+      }
+    }
+    mouseR = true; placeCd = PLACE_INTERVAL;
   } else if (e.button === 1) {
     // Orta tık (tekerlek): baktığın bloğu elindeki slota al (MC "pick block")
     e.preventDefault();
@@ -3956,9 +4140,69 @@ function tryRightClickThrowable() {
   return null;
 }
 
+function releaseBow() {
+  if (!player.bowCharging || !arrowMgr) {
+    player.bowCharging = false;
+    player.bowCharge = 0;
+    return;
+  }
+  const charge = Math.min(1, player.bowCharge);
+  const fromOff = !!player.bowFromOffhand;
+  player.bowCharging = false;
+  player.bowCharge = 0;
+  if (charge < 0.15) return; // Çok kısa basışta ok fırlatma (MC 1.21.1)
+
+  if (GAMEMODE === 'survival') {
+    if (!inventory?.consumeItem(222, 'item')) return;
+    const bowSlot = fromOff ? inventory.offhand : inventory.selectedSlot();
+    if (bowSlot && bowSlot.id === 364) {
+      bowSlot.dur = (typeof bowSlot.dur === 'number' ? bowSlot.dur : (ITEMS[364]?.maxDur || 384)) - 1;
+      if (bowSlot.dur <= 0) {
+        if (fromOff) inventory.offhand = null;
+        else inventory.hotbar[inventory.sel] = null;
+        toast('Yay kırıldı!');
+      }
+    }
+    try { inventory.renderHot(); inventory.renderOffhandSlot?.(); } catch {}
+    renderHotbar();
+  }
+
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const start = new THREE.Vector3(player.pos.x, player.pos.y + currentEye - 0.08, player.pos.z).addScaledVector(dir, 0.52);
+  // MC 1.21.1 hız & hasar formülü: tam germe = ~36 blk/sn, 9-10 hasar + kritik!
+  const power = Math.min(1, (charge * charge + charge * 2) / 3);
+  const speed = 10 + power * 28;
+  const crit = charge >= 0.96;
+  const dmg = crit ? (9 + (Math.random() < 0.5 ? 1 : 0)) : Math.max(2, Math.round(1 + power * 6));
+  const vel = { x: dir.x * speed, y: dir.y * speed + 1.2, z: dir.z * speed };
+
+  arrowMgr.spawnArrow(start, vel, {
+    crit,
+    damage: dmg,
+    canPickup: GAMEMODE === 'survival',
+    fromPlayer: true,
+    ownerName: getPlayerName(),
+  });
+  try { playBowShoot(); } catch {}
+  if (mpMgr?.active) {
+    mpMgr.sendArrow({
+      x: start.x, y: start.y, z: start.z,
+      vx: vel.x, vy: vel.y, vz: vel.z,
+      crit, dmg,
+    });
+  }
+}
+
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0) { mouseL = false; hideBreakBar(); }
-  if (e.button === 2) { mouseR = false; placeCd = 0; cancelEating(); }
+  if (e.button === 2) {
+    if (player.bowCharging) releaseBow();
+    player.blocking = false;
+    mouseR = false;
+    placeCd = 0;
+    cancelEating();
+  }
 });
 
 let subtitleT;
@@ -4058,16 +4302,20 @@ function animate() {
     const sign = cameraMode === 1 ? -1 : 1; // 1: arkaya (-fwd), 2: öne (+fwd)
     const camDir = new THREE.Vector3(fwdX * sign, fwdY * sign, fwdZ * sign).normalize();
     const maxCamDist = 4.0;
-    let camDist = maxCamDist;
+    let targetCamDist = maxCamDist;
     if (chunkManager) {
       const origin = new THREE.Vector3(headX, headY, headZ);
       const hitCam = raycastVoxel(origin, camDir, maxCamDist);
       if (hitCam) {
         const hx = hitCam.x + 0.5 - headX, hy = hitCam.y + 0.5 - headY, hz = hitCam.z + 0.5 - headZ;
         const proj = hx * camDir.x + hy * camDir.y + hz * camDir.z;
-        camDist = Math.max(0.45, Math.min(maxCamDist, proj - 0.65));
+        targetCamDist = Math.max(0.55, Math.min(maxCamDist, proj - 0.65));
       }
     }
+    // Duvara çarpınca anında çekil, duvar açılınca yumuşakça uzaklaş (sıfır kamera sıçraması!)
+    if (targetCamDist < smoothCamDist) smoothCamDist = targetCamDist;
+    else smoothCamDist += (targetCamDist - smoothCamDist) * Math.min(1, dt * 10);
+    const camDist = smoothCamDist;
     camera.position.set(headX + camDir.x * camDist, headY + camDir.y * camDist, headZ + camDir.z * camDist);
     if (cameraMode === 1) {
       camera.rotation.set(player.pitch, player.yaw, 0);
@@ -4091,6 +4339,14 @@ function animate() {
       if (hKey !== localHeldKey) {
         localHeldKey = hKey;
         m.setHeldItem(selId, selKind);
+      }
+      const off = inventory ? inventory.offhand : null;
+      const offId = off ? off.id : 0;
+      const offKind = off ? (off.kind || defaultKindOf(off.id)) : '';
+      const oKey = offId ? `${offKind}:${offId}` : '';
+      if (oKey !== localOffKey) {
+        localOffKey = oKey;
+        m.setOffhandItem?.(offId, offKind);
       }
       m.setArmor(getEquippedArmorIds());
       m.setHurt(playerHurtFlashT > 0);
@@ -4522,9 +4778,20 @@ function animate() {
           }
           return false;
         },
-        damagePlayer: (n, mobType) => {
+        damagePlayer: (n, mobType, dOpts) => {
           const names = { zombie: 'Zombi', skeleton: 'İskelet', creeper: 'Creeper', spider: 'Örümcek' };
-          damage(n, names[mobType] || mobType);
+          return damage(n, names[mobType] || mobType, dOpts);
+        },
+        onSkeletonArrow: (pos, vel, dmg) => {
+          if (arrowMgr) {
+            arrowMgr.spawnArrow(pos, vel, {
+              crit: false,
+              damage: dmg,
+              canPickup: false, // İskelet okları yerden toplanamaz (MC 1.21.1)
+              fromPlayer: false,
+            });
+            try { playBowShoot(); } catch {}
+          }
         },
         spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
         onMobKill: (m) => { const xp = xpForMobKill(m); if (xp > 0) spawnXpAt(m.pos.x, m.pos.y + 0.5, m.pos.z, xp); },
@@ -4564,7 +4831,7 @@ function animate() {
             const impact = Math.max(0, 1 - d / (power * 2.2));
             const baseCreep = (IS_HARDCORE || DIFFICULTY === 'hard') ? 28 : 18;
             const dmg = Math.max(2, Math.round(impact * baseCreep));
-            damage(dmg, 'Creeper');
+            damage(dmg, 'Creeper', { isExplosion: true, sourcePos: { x: ex, y: ey, z: ez } });
             const inv = 1 / Math.max(0.4, d);
             player.vel.x += (player.pos.x - ex) * inv * impact * 10;
             player.vel.z += (player.pos.z - ez) * inv * impact * 10;
@@ -4620,13 +4887,85 @@ function animate() {
     });
   }
 
+  // Kalkan devre dışı sayacı & Yay germe (Bow Charge 0..1) + 3D Oklar (ArrowManager)
+  if (!paused) {
+    if (player.shieldDisableT > 0) player.shieldDisableT = Math.max(0, player.shieldDisableT - simDt);
+    if (player.bowCharging) {
+      const bowSlot = player.bowFromOffhand ? inventory?.offhand : inventory?.selectedSlot();
+      if (!mouseR || !locked || anyOverlay() || !bowSlot || bowSlot.id !== 364 || (!player.bowFromOffhand && inventory?.sel !== player.bowSlotIdx)) {
+        player.bowCharging = false;
+        player.bowCharge = 0;
+      } else {
+        player.bowCharge = Math.min(1, player.bowCharge + simDt);
+      }
+    }
+    if (player.blocking) {
+      const mSlot = inventory?.selectedSlot();
+      const oSlot = inventory?.offhand;
+      const hasShield = (mSlot && mSlot.id === 339) || (oSlot && oSlot.id === 339);
+      if (!mouseR || !locked || anyOverlay() || !hasShield || player.shieldDisableT > 0) {
+        player.blocking = false;
+      }
+    }
+    if (arrowMgr && chunkManager) {
+      arrowMgr.update(simDt, {
+        getBlock: simGet,
+        playerPos: player.pos,
+        playerHeight: currentPlayerHeight(),
+        playerRadius: PW,
+        mobMgr,
+        mpMgr,
+        onPickupArrow: () => {
+          if (GAMEMODE !== 'survival' || player.dead || IS_SPECTATOR) return false;
+          const added = inventory?.addItem(222, 1, 'item');
+          if (added) { renderHotbar(); try { playHit(); } catch {} }
+          return !!added;
+        },
+        onHitPlayer: (a) => {
+          const res = damage(a.damage, a.ownerName || 'İskelet', { sourcePos: a.pos, isProjectile: true });
+          if (res === 'blocked') return 'blocked';
+          return true;
+        },
+        onHitMob: (m, a) => {
+          if (mpMgr?.active && !mpMgr.isHost) {
+            mpMgr.sendMobEvent({ op: 'hit', netId: m.netId, dmg: a.damage, kx: a.vel.x, kz: a.vel.z, crit: !!a.crit });
+            m.hurtTimer = 0.28;
+          } else {
+            mobMgr.hitMob(m, a.damage, { x: a.vel.x, z: a.vel.z }, {
+              spawnDrop: (id, x, y, z, kind = 'item') => effects?.spawnDrop(id, x, y, z, null, kind),
+              onMobKill: (km) => { const xp = xpForMobKill(km); if (xp > 0) spawnXpAt(km.pos.x, km.pos.y + 0.5, km.pos.z, xp); },
+            });
+          }
+          try { playHit(); } catch {}
+          if (a.crit) {
+            effects?.spawnCritParticles(m.pos.x, m.pos.y + (m.spec?.height || 1.5) * 0.65, m.pos.z);
+            if (mpMgr?.active) mpMgr.sendCrit(m.pos.x, m.pos.y + (m.spec?.height || 1.5) * 0.65, m.pos.z);
+          }
+        },
+        onHitRemotePlayer: (pid, rp, a) => {
+          if (mpMgr?.active && rp) {
+            mpMgr.hitPeer(rp, a.damage, a.vel, { crit: !!a.crit });
+            try { playHit(); } catch {}
+            if (a.crit) effects?.spawnCritParticles(a.pos.x, a.pos.y, a.pos.z);
+          }
+        },
+        onCritFx: (cx, cy, cz) => {
+          try { effects?.spawnCritParticles(cx, cy, cz); } catch {}
+        },
+      });
+    }
+  }
+
   // Birinci şahıs oyuncu eli & elde tutulan eşya animasyonu
   if (fpHand) {
-    if (mouseL && locked && !fpHand.swinging && GAMEMODE === 'survival') fpHand.triggerSwing();
+    if (mouseL && locked && !fpHand.swinging && !player.dead && !IS_SPECTATOR) fpHand.triggerSwing();
     fpHand.update(dt, {
       moveSpeed: locked ? Math.hypot(player.vel.x, player.vel.z) : 0,
       onGround: player.onGround && !player.flying,
       eating: !!player.eating,
+      blocking: !!player.blocking,
+      bowCharge: player.bowCharging ? player.bowCharge : 0,
+      bowFromOffhand: !!player.bowFromOffhand,
       sunIntensity: sun.intensity,
       hemiIntensity: hemi.intensity,
     });
@@ -4778,6 +5117,10 @@ function resetWorldSessionState() {
   player.sprinting = false;
   player.inWater = false;
   player.inLava = false;
+  player.blocking = false;
+  player.shieldDisableT = 0;
+  player.bowCharging = false;
+  player.bowCharge = 0;
   player.vel.set(0, 0, 0);
   playerHurtFlashT = 0;
   selected = 0;
@@ -4789,6 +5132,7 @@ function resetWorldSessionState() {
   try { chestMgr?.clear(); } catch {}
   try { farmingMgr?.clear(); } catch {}
   try { mobMgr?.clear(); if (mobMgr) mobMgr.remoteDriven = false; } catch {}
+  try { arrowMgr?.clear(); } catch {}
   try { fallSim?.clear(); fluidSim?.clear(); tntSim?.clear(); } catch {}
   try { effects?.clearAll?.(); } catch {}
   clearPlayerProjectiles();
@@ -4808,7 +5152,8 @@ function resetWorldSessionState() {
   mpSessionEdits.clear();
   for (const L of torchLights) L.intensity = 0;
   localHeldKey = '';
-  try { localPlayerModel?.setArmor([0, 0, 0, 0]); localPlayerModel?.setHeldItem(0, ''); } catch {}
+  localOffKey = '';
+  try { localPlayerModel?.setArmor([0, 0, 0, 0]); localPlayerModel?.setHeldItem(0, ''); localPlayerModel?.setOffhandItem?.(0, ''); } catch {}
 }
 
 // Dünyaya gir (ilk giriş veya reload'sız geçiş). Buton tıklamasından çağrılır.
@@ -4886,6 +5231,7 @@ async function enterWorld(id, opts = null) {
     if (!border) border = new WorldBorder(scene);
     if (!sky) sky = new Sky(scene);
     if (!mobMgr) mobMgr = new MobManager(scene);
+    if (!arrowMgr) arrowMgr = new ArrowManager(scene);
     if (!fpHand) fpHand = new FirstPersonHand(atlas);
     if (torchLights.length === 0) {
       for (let i = 0; i < 5; i++) {
@@ -5461,6 +5807,7 @@ async function enterWorld(id, opts = null) {
         },
         getLocalState: () => {
           const sel = inventory ? inventory.selectedSlot() : null;
+          const off = inventory ? inventory.offhand : null;
           return {
             x: player.pos.x,
             y: player.pos.y,
@@ -5473,14 +5820,26 @@ async function enterWorld(id, opts = null) {
             inWater: !!player.inWater,
             swimming: !!player.swimming,
             onGround: !!player.onGround,
+            blocking: !!player.blocking,
             hurt: playerHurtFlashT > 0,
             invisible: statusEffects.has('invisibility'),
             heldId: sel ? sel.id : 0,
             heldKind: sel ? (sel.kind || defaultKindOf(sel.id)) : '',
+            offId: off ? off.id : 0,
+            offKind: off ? (off.kind || defaultKindOf(off.id)) : '',
             armor: getEquippedArmorIds(),
             gamemode: IS_SPECTATOR ? 'spectator' : GAMEMODE,
             name: getPlayerName(),
           };
+        },
+        onRemoteArrow: (data) => {
+          if (!arrowMgr || !data) return;
+          arrowMgr.spawnArrow(
+            { x: data.x, y: data.y, z: data.z },
+            { x: data.vx, y: data.vy, z: data.vz },
+            { crit: !!data.crit, damage: data.dmg || 6, canPickup: false, fromPlayer: false, remote: true }
+          );
+          try { playBowShoot(); } catch {}
         },
         // Host -> Yeni katılan / tekrar giren (Rejoin) istemciye otoriter tam dünya durumu
         getFullWorldSnapshot: () => {

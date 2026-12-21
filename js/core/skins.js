@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getCachedTexture } from './textureCache.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
-import { createExtrudedItemMesh, createLanternMesh, createTorchMesh } from './itemMeshCache.js';
+import { createExtrudedItemMesh, createLanternMesh, createTorchMesh, createShieldMesh } from './itemMeshCache.js';
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
@@ -338,7 +338,9 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   lArm.position.y = -4 * S;
   const lSleeve = new THREE.Mesh(mcBoxGeo(armW, 12, 4, 48, 48, 64, 64, S, 0.45), overMat);
   lSleeve.position.y = -4 * S;
-  leftArmPivot.add(lArm, lSleeve);
+  const offhandSlot = new THREE.Group();
+  offhandSlot.position.set(0, -10 * S, 3 * S);
+  leftArmPivot.add(lArm, lSleeve, offhandSlot);
   root.add(leftArmPivot);
 
   // Sağ Bacak (kalça pivot: x = -2px, y = 12px)
@@ -443,6 +445,59 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
     aBootsR.visible = aBootsL.visible = !!mB;
   };
 
+  const build3pHeldMesh = (id, kind) => {
+    if (!id) return null;
+    if (kind === 'item' && id === 339) {
+      const sh = createShieldMesh(0.82);
+      sh.position.set(0, 0.05, 0.16);
+      sh.rotation.set(0, Math.PI * 0.5, 0);
+      return sh;
+    }
+    if (kind === 'item') {
+      const it = ITEMS[id];
+      const texName = it?.tex || 'stick';
+      const isTool = !!it?.tool;
+      const sz = isTool ? 0.62 : 0.36;
+      const mesh = createExtrudedItemMesh(`textures/${texName}.png`, sz);
+      if (isTool) {
+        mesh.rotation.set(0.18, -Math.PI * 0.5, 0.0);
+        mesh.position.set(0, 0.14, 0.24);
+      } else {
+        mesh.rotation.set(0.08, -Math.PI * 0.5, 0.0);
+        mesh.position.set(0, 0.02, 0.14);
+      }
+      return mesh;
+    }
+    if (id === 215) {
+      const lantern = createLanternMesh(0.75);
+      lantern.position.set(0, -0.02, 0.12);
+      return lantern;
+    }
+    if (id === 21) {
+      const torch = createTorchMesh(0.82);
+      torch.position.set(0, 0.06, 0.14);
+      torch.rotation.set(0.28, 0, 0);
+      return torch;
+    }
+    const b = BLOCKS[id];
+    if (b?.crossPlant || b?.ladder || b?.bars || b?.sign || (b?.door && !b.doorTop)) {
+      const tex = b.sign ? (b.icon || 'oak_sign') : (b.door ? `${b.doorWood || 'oak'}_door_item` : (b.all || 'oak_sapling'));
+      const mesh = createExtrudedItemMesh(`textures/${tex}.png`, 0.42);
+      mesh.rotation.set(0.12, -Math.PI * 0.5, 0);
+      mesh.position.set(0, 0.04, 0.16);
+      return mesh;
+    }
+    const sideName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';
+    const topName = faceTextureName(id, 'py') || sideName;
+    const sideMat = new THREE.MeshLambertMaterial({ map: loadPixelTexture(`textures/${sideName}.png`), transparent: true, alphaTest: 0.4 });
+    const topMat = topName === sideName ? sideMat : new THREE.MeshLambertMaterial({ map: loadPixelTexture(`textures/${topName}.png`), transparent: true, alphaTest: 0.4 });
+    const h = b?.carpet ? 0.05 : b?.slab ? 0.14 : 0.28;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, h, 0.28), [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+    mesh.position.set(0, -0.02, 0.10);
+    mesh.rotation.set(0.25, 0.55, 0);
+    return mesh;
+  };
+
   let lastHeldKey = '';
   const setHeldItem = (id, kind) => {
     const k = id ? `${kind || 'block'}:${id}` : '';
@@ -459,52 +514,28 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
         }
       } catch {}
     }
-    if (!id) return;
-    if (kind === 'item') {
-      const it = ITEMS[id];
-      const texName = it?.tex || 'stick';
-      const isTool = !!it?.tool;
-      // Tek draw-call önbellekli 3D ekstrüzyonlu alet/eşya modeli!
-      // Kabza (-0.5,-0.5) avuç içinde, keskin uç (+0.5,+0.5) -PI/2 Y dönüşüyle +Z (ileri) ve +Y (yukarı) bakar!
-      const sz = isTool ? 0.62 : 0.36;
-      const mesh = createExtrudedItemMesh(`textures/${texName}.png`, sz);
-      if (isTool) {
-        mesh.rotation.set(0.18, -Math.PI * 0.5, 0.0);
-        mesh.position.set(0, 0.14, 0.24);
-      } else {
-        mesh.rotation.set(0.08, -Math.PI * 0.5, 0.0);
-        mesh.position.set(0, 0.02, 0.14);
-      }
-      heldSlot.add(mesh);
-    } else if (id === 215) {
-      // Kapalı 3D prizma Fener modeli (3. şahıs / MP)
-      const lantern = createLanternMesh(0.75);
-      lantern.position.set(0, -0.02, 0.12);
-      heldSlot.add(lantern);
-    } else if (id === 21) {
-      // 3D piksel kalınlıklı Meşale modeli (3. şahıs / MP)
-      const torch = createTorchMesh(0.82);
-      torch.position.set(0, 0.06, 0.14);
-      torch.rotation.set(0.28, 0, 0);
-      heldSlot.add(torch);
-    } else if (BLOCKS[id]?.sign) {
-      const signTex = `textures/${BLOCKS[id].icon || 'oak_sign'}.png`;
-      const mesh = createExtrudedItemMesh(signTex, 0.42);
-      mesh.rotation.set(0.12, -Math.PI * 0.5, 0);
-      mesh.position.set(0, 0.04, 0.16);
-      heldSlot.add(mesh);
-    } else {
-      const b = BLOCKS[id];
-      const sideName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';
-      const topName = faceTextureName(id, 'py') || sideName;
-      const sideMat = new THREE.MeshLambertMaterial({ map: loadPixelTexture(`textures/${sideName}.png`), transparent: true, alphaTest: 0.4 });
-      const topMat = topName === sideName ? sideMat : new THREE.MeshLambertMaterial({ map: loadPixelTexture(`textures/${topName}.png`), transparent: true, alphaTest: 0.4 });
-      const h = b?.carpet ? 0.05 : b?.slab ? 0.14 : 0.28;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, h, 0.28), [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
-      mesh.position.set(0, -0.02, 0.10);
-      mesh.rotation.set(0.25, 0.55, 0);
-      heldSlot.add(mesh);
+    const m = build3pHeldMesh(id, kind);
+    if (m) heldSlot.add(m);
+  };
+
+  let lastOffKey = '';
+  const setOffhandItem = (id, kind) => {
+    const k = id ? `${kind || 'block'}:${id}` : '';
+    if (k === lastOffKey) return;
+    lastOffKey = k;
+    while (offhandSlot.children.length) {
+      const ch = offhandSlot.children[0];
+      offhandSlot.remove(ch);
+      try {
+        if (!ch.userData?.sharedGeo) ch.geometry?.dispose?.();
+        if (!ch.userData?.sharedMat) {
+          if (Array.isArray(ch.material)) ch.material.forEach((mm) => mm.dispose());
+          else ch.material?.dispose?.();
+        }
+      } catch {}
     }
+    const m = build3pHeldMesh(id, kind);
+    if (m) offhandSlot.add(m);
   };
 
   let lastCapeKey = '';
@@ -547,12 +578,13 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   return {
     root,
     slim,
-    parts: { head: headPivot, torso: torsoPivot, cape: capePivot, rightArm: rightArmPivot, leftArm: leftArmPivot, rightLeg: rightLegPivot, leftLeg: leftLegPivot, heldSlot },
+    parts: { head: headPivot, torso: torsoPivot, cape: capePivot, rightArm: rightArmPivot, leftArm: leftArmPivot, rightLeg: rightLegPivot, leftLeg: leftLegPivot, heldSlot, offhandSlot },
     setSkin,
     setCape,
     setHurt,
     setArmor,
     setHeldItem,
+    setOffhandItem,
     dispose() {
       baseMat.dispose();
       overMat.dispose();
