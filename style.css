@@ -3632,10 +3632,17 @@ body.at-border::after {
 }
 .setting-label-wrap {
   flex: 1;
-  min-width: 0;
+  min-width: 120px;
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+.setting-row .mc-input,
+#playerNameInput {
+  width: clamp(190px, 36%, 280px) !important;
+  flex: 0 0 auto !important;
+  box-sizing: border-box;
+  margin: 0 !important;
 }
 .setting-sub {
   font-family: system-ui, -apple-system, sans-serif;

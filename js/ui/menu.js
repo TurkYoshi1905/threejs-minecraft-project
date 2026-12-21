@@ -617,9 +617,9 @@ function renderSettings() {
   } else if (settingsTab === 'player') {
     box.appendChild(sectionLabel(cleanLabel(t('settings.catPlayer'))));
     const nameRow = document.createElement('div');
-    nameRow.className = 'setting-row';
+    nameRow.className = 'setting-row setting-card';
     nameRow.appendChild(iconSpan('👤'));
-    nameRow.appendChild(labelSpan(t('settings.playerName')));
+    nameRow.appendChild(labelSpan(t('settings.playerName'), t('settings.playerNameHint')));
     const nameInput = document.createElement('input');
     nameInput.className = 'mc-input';
     nameInput.id = 'playerNameInput';
@@ -631,9 +631,9 @@ function renderSettings() {
     nameRow.appendChild(nameInput);
     box.appendChild(nameRow);
     const langRow = document.createElement('div');
-    langRow.className = 'setting-row';
+    langRow.className = 'setting-row setting-card';
     langRow.appendChild(iconSpan('🌐'));
-    langRow.appendChild(labelSpan(t('settings.language')));
+    langRow.appendChild(labelSpan(t('settings.language'), getLang() === 'en' ? 'Interface & item names language' : 'Arayüz ve eşya isimleri dili'));
     const wrap = document.createElement('div');
     wrap.className = 'setting-slider-wrap';
     for (const [lang, label] of [['tr', 'Türkçe'], ['en', 'English']]) {
