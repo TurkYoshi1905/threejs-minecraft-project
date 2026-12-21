@@ -293,6 +293,64 @@ export class Effects {
     }
   }
 
+  // Resmi Faithful 1.21.1 Kalp partikülleri (hayvan çiftleştirme / aşk modu)
+  spawnHeartParticles(x, y, z, count = 7) {
+    const budget = particleBudget();
+    if (budget <= 0) return;
+    if (!this._heartTex) {
+      const loader = new THREE.TextureLoader();
+      const t = loader.load('textures/particle_heart.png');
+      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
+      t.colorSpace = THREE.SRGBColorSpace;
+      this._heartTex = t;
+    }
+    const n = Math.max(3, Math.round(count * budget));
+    for (let i = 0; i < n; i++) {
+      if (this.critParts.length > 140) {
+        const old = this.critParts.shift();
+        this.scene.remove(old.m);
+        try { old.m.material.dispose(); } catch {}
+      }
+      const mat = new THREE.SpriteMaterial({ map: this._heartTex, transparent: true, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.24 + Math.random() * 0.12;
+      sp.scale.set(sz, sz, 1);
+      sp.position.set(x + (Math.random() - 0.5) * 0.8, y + 0.5 + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.8);
+      this.scene.add(sp);
+      const maxLife = 0.75 + Math.random() * 0.35;
+      this.critParts.push({ m: sp, life: maxLife, maxLife, vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.7, (Math.random() - 0.5) * 0.6) });
+    }
+  }
+
+  // Resmi Faithful 1.21.1 Yeşil Büyüme / Kemik Tozu parıltı partikülleri
+  spawnBoneMealParticles(x, y, z, count = 12) {
+    const budget = particleBudget();
+    if (budget <= 0) return;
+    if (!this._boneTex) {
+      const loader = new THREE.TextureLoader();
+      const t = loader.load('textures/particle_bonemeal.png');
+      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
+      t.colorSpace = THREE.SRGBColorSpace;
+      this._boneTex = t;
+    }
+    const n = Math.max(5, Math.round(count * budget));
+    for (let i = 0; i < n; i++) {
+      if (this.critParts.length > 140) {
+        const old = this.critParts.shift();
+        this.scene.remove(old.m);
+        try { old.m.material.dispose(); } catch {}
+      }
+      const mat = new THREE.SpriteMaterial({ map: this._boneTex, color: 0x55ff55, transparent: true, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.18 + Math.random() * 0.14;
+      sp.scale.set(sz, sz, 1);
+      sp.position.set(x + 0.5 + (Math.random() - 0.5) * 0.95, y + 0.25 + Math.random() * 0.75, z + 0.5 + (Math.random() - 0.5) * 0.95);
+      this.scene.add(sp);
+      const maxLife = 0.55 + Math.random() * 0.35;
+      this.critParts.push({ m: sp, life: maxLife, maxLife, vel: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.7 + Math.random() * 0.9, (Math.random() - 0.5) * 0.8) });
+    }
+  }
+
   // MC gibi 6 yüzlü mini blok: [sağ, sol, üst, alt, ön, arka]
   // Eşyalar (id>=100) için düz item ikonlu küçük kutu.
   dropMats(id, kind = null) {

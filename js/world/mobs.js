@@ -16,6 +16,15 @@ const MAX_SPAWN_DIST = 56;
 const DESPAWN_DIST = 128;    // MC 1.21.1: tüm oyunculardan 128+ blok uzak düşman mob despawn olur
 const SOFT_DESPAWN_DIST = 34;
 
+// MC 1.21.1 Hayvan Yem / Çiftleştirme Eşleşmeleri (Tempt + Breeding + Baby Growth)
+export const BREED_FOOD = {
+  cow: [337],         // Buğday
+  sheep: [337],       // Buğday
+  pig: [205, 206],    // Havuç / Patates
+  chicken: [338],     // Buğday Tohumu
+};
+const BABY_MAX_AGE = 1200; // 20 dk doğal büyüme (her beslemede kalan süre %10 kısalır)
+
 function lerpAngle(a, b, t) {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (d < -Math.PI) d += Math.PI * 2;
@@ -653,6 +662,11 @@ export class MobManager {
       sheared: false,
       woolRegrowT: 0,
       woolColor,
+      isBaby: !!extra?.isBaby,
+      babyAge: extra?.babyAge || 0,
+      breedCd: extra?.breedCd || 0,
+      loveTimer: 0,
+      heartTick: 0,
       dead: false,
       deathTimer: 0,
       farTimer: 0,
@@ -661,6 +675,10 @@ export class MobManager {
       _lastNetZ: z,
       _lastNetYaw: 0,
     };
+    if (mob.isBaby) {
+      mob.model.root.scale.setScalar(0.5);
+      if (mob.model.head) mob.model.head.scale.setScalar(1.65);
+    }
     mob.targetYaw = mob.yaw;
     this.mobs.push(mob);
     if (forcedNetId === null && this.onSpawn) {
@@ -672,6 +690,29 @@ export class MobManager {
   findByNetId(netId) {
     for (const m of this.mobs) if (m.netId === netId) return m;
     return null;
+  }
+
+  // Hayvan besleme (Aşk Modu / Çiftleştirme & Bebek Büyütme — MC 1.21.1)
+  feedMob(mob, itemId, hooks = {}) {
+    if (!mob || mob.dead) return { fed: false };
+    const foods = BREED_FOOD[mob.type];
+    if (!foods || !foods.includes(itemId)) return { fed: false };
+    if (mob.isBaby) {
+      const rem = Math.max(0, BABY_MAX_AGE - (mob.babyAge || 0));
+      mob.babyAge = (mob.babyAge || 0) + Math.max(120, rem * 0.25); // Her beslemede belirgin büyüme ilerlemesi
+      if (hooks.onGrowthFx) hooks.onGrowthFx(mob.pos.x, mob.pos.y + 0.4, mob.pos.z);
+      if (mob.babyAge >= BABY_MAX_AGE) {
+        mob.isBaby = false;
+        mob.model.root.scale.setScalar(1);
+        if (mob.model.head) mob.model.head.scale.setScalar(1);
+      }
+      return { fed: true, mode: 'grow' };
+    }
+    if (mob.breedCd > 0 || mob.loveTimer > 0) return { fed: false };
+    mob.loveTimer = 30;
+    mob.heartTick = 0;
+    if (hooks.onHeartFx) hooks.onHeartFx(mob.pos.x, mob.pos.y + mob.spec.h * 0.7, mob.pos.z);
+    return { fed: true, mode: 'love' };
   }
 
   killByNetId(netId) {
@@ -1439,41 +1480,101 @@ export class MobManager {
           m.aiTimer = 2.0 + Math.random() * 2.5;
         }
       } else {
-        // Gerçek MC 1.21.1 Wander AI (idle <-> hedefe yürüme)
-        m.aiTimer -= dt;
-        if (m.aiState === 'idle') {
-          if (Math.random() < dt * 0.8) m.targetHeadYaw = (Math.random() - 0.5) * 1.1;
-          if (m.aiTimer <= 0) {
-            const target = this._pickWanderTarget(m, getBlock);
-            if (target) {
-              m.aiState = 'wander';
-              m.wanderTarget = target;
-              m.aiTimer = 4.0 + Math.random() * 4.0;
-            } else {
-              m.aiTimer = 2.0 + Math.random() * 2.0;
-            }
+        // Bebek büyümesi & çiftleştirme bekleme süresi
+        if (m.breedCd > 0) m.breedCd = Math.max(0, m.breedCd - dt);
+        if (m.isBaby) {
+          m.babyAge = (m.babyAge || 0) + dt;
+          if (m.babyAge >= BABY_MAX_AGE) {
+            m.isBaby = false;
+            m.model.root.scale.setScalar(1);
+            if (m.model.head) m.model.head.scale.setScalar(1);
           }
-        } else {
-          // 'wander'
-          const wt = m.wanderTarget;
-          if (!wt || m.aiTimer <= 0) {
-            m.aiState = 'idle';
-            m.aiTimer = 2.5 + Math.random() * 3.5;
-            m.wanderTarget = null;
-          } else {
-            const wdx = wt.x - m.pos.x, wdz = wt.z - m.pos.z;
-            const wd = Math.hypot(wdx, wdz);
-            if (wd < 0.7) {
-              m.aiState = 'idle';
-              m.aiTimer = 2.5 + Math.random() * 4.0;
-              m.wanderTarget = null;
+        }
+        let handledBreedOrTempt = false;
+        // 1) Aşk Modu: aynı türden eş ara ve bebek doğur (MC 1.21.1)
+        if (m.loveTimer > 0) {
+          m.loveTimer = Math.max(0, m.loveTimer - dt);
+          m.heartTick = (m.heartTick || 0) + dt;
+          if (m.heartTick >= 0.85) {
+            m.heartTick = 0;
+            if (hooks.onHeartFx) hooks.onHeartFx(m.pos.x, m.pos.y + m.spec.h * 0.75, m.pos.z);
+          }
+          let mate = null, bestMD = 8.5;
+          for (const o of this.mobs) {
+            if (o === m || o.dead || o.type !== m.type || o.isBaby || o.loveTimer <= 0) continue;
+            const d = Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z);
+            if (d < bestMD) { bestMD = d; mate = o; }
+          }
+          if (mate) {
+            handledBreedOrTempt = true;
+            const mdx = mate.pos.x - m.pos.x, mdz = mate.pos.z - m.pos.z;
+            m.yaw = lerpAngle(m.yaw, Math.atan2(mdx, mdz), dt * 8);
+            if (bestMD < 1.65) {
+              const bx = (m.pos.x + mate.pos.x) * 0.5;
+              const by = Math.max(m.pos.y, mate.pos.y);
+              const bz = (m.pos.z + mate.pos.z) * 0.5;
+              this.summon(m.type, bx, by, bz, null, { isBaby: true, woolColor: Math.random() < 0.5 ? m.woolColor : mate.woolColor });
+              m.loveTimer = 0; mate.loveTimer = 0;
+              m.breedCd = 300; mate.breedCd = 300;
+              if (hooks.onHeartFx) hooks.onHeartFx(bx, by + 0.8, bz);
+              if (hooks.onBreedXp) hooks.onBreedXp(bx, by + 0.5, bz, 1 + Math.floor(Math.random() * 7));
             } else {
-              const desiredYaw = Math.atan2(wdx, wdz);
-              m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 6);
-              m.targetHeadYaw = 0;
-              const spd = m.spec.speed * 0.58;
+              const spd = m.spec.speed * 0.9;
               moveX = Math.sin(m.yaw) * spd;
               moveZ = Math.cos(m.yaw) * spd;
+            }
+          }
+        }
+        // 2) Tempt AI: elde sevdiği yem varsa 10 blok içindeki hayvan oyuncuyu takip eder!
+        const foods = BREED_FOOD[m.type];
+        if (!handledBreedOrTempt && foods && hooks.heldItemId && foods.includes(hooks.heldItemId) && distP < 10.5) {
+          handledBreedOrTempt = true;
+          const desiredYaw = Math.atan2(dxP, dzP);
+          m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 7);
+          m.targetHeadYaw = 0;
+          if (distP > 2.2) {
+            const spd = m.spec.speed * 0.88;
+            moveX = Math.sin(m.yaw) * spd;
+            moveZ = Math.cos(m.yaw) * spd;
+          }
+        }
+        // 3) Standart MC 1.21.1 Wander AI (idle <-> hedefe yürüme)
+        if (!handledBreedOrTempt) {
+          m.aiTimer -= dt;
+          if (m.aiState === 'idle') {
+            if (Math.random() < dt * 0.8) m.targetHeadYaw = (Math.random() - 0.5) * 1.1;
+            if (m.aiTimer <= 0) {
+              const target = this._pickWanderTarget(m, getBlock);
+              if (target) {
+                m.aiState = 'wander';
+                m.wanderTarget = target;
+                m.aiTimer = 4.0 + Math.random() * 4.0;
+              } else {
+                m.aiTimer = 2.0 + Math.random() * 2.0;
+              }
+            }
+          } else {
+            // 'wander'
+            const wt = m.wanderTarget;
+            if (!wt || m.aiTimer <= 0) {
+              m.aiState = 'idle';
+              m.aiTimer = 2.5 + Math.random() * 3.5;
+              m.wanderTarget = null;
+            } else {
+              const wdx = wt.x - m.pos.x, wdz = wt.z - m.pos.z;
+              const wd = Math.hypot(wdx, wdz);
+              if (wd < 0.7) {
+                m.aiState = 'idle';
+                m.aiTimer = 2.5 + Math.random() * 4.0;
+                m.wanderTarget = null;
+              } else {
+                const desiredYaw = Math.atan2(wdx, wdz);
+                m.yaw = lerpAngle(m.yaw, desiredYaw, dt * 6);
+                m.targetHeadYaw = 0;
+                const spd = m.spec.speed * 0.58;
+                moveX = Math.sin(m.yaw) * spd;
+                moveZ = Math.cos(m.yaw) * spd;
+              }
             }
           }
         }

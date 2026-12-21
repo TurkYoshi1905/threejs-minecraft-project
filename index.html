@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Three.js Minecraft ⛏️</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
-  <link rel="stylesheet" href="style.css?v=47" />
+  <link rel="stylesheet" href="style.css?v=48" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
@@ -538,6 +538,20 @@
     </div>
   </div>
 
+  <!-- Sunucudan Atılma / Banlanma Tam Ekran Paneli -->
+  <div id="disconnectModal" class="hidden" role="dialog" aria-modal="true">
+    <div class="dc-panel">
+      <div class="dc-icon" id="dcIcon">⛔</div>
+      <h2 class="dc-title" id="dcTitle">Sunucudan Atıldın</h2>
+      <div class="dc-reason-box">
+        <div class="dc-reason-label">Sebep</div>
+        <div class="dc-reason-text" id="dcReason">Bir yetkili tarafından sunucudan atıldın.</div>
+        <div class="dc-by" id="dcBy"></div>
+      </div>
+      <button id="dcBackBtn" class="mc-btn green big" type="button">Ana Menüye Dön</button>
+    </div>
+  </div>
+
   <!-- Ölüm ekranı -->
   <div id="deathScreen" class="hidden">
     <h1 id="deathTitle" data-i18n="death.title">💀 Öldün!</h1>
@@ -581,7 +595,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=47"></script>
+  <script type="module" src="js/main.js?v=48"></script>
   <script type="module" src="js/ui/menu.js?v=42"></script>
 </body>
 </html>

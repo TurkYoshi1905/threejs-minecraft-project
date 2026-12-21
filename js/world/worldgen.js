@@ -338,5 +338,19 @@ export function generateChunk(cx, cz, seedStr, seedNum) {
       }
     }
   }
+
+  // Yabani Çimen / Kısa Ot (Short Grass — ID 295): çimen bloklarının üzerinde doğal kümeler hâlinde
+  for (let lx = 0; lx < 16; lx++) {
+    for (let lz = 0; lz < 16; lz++) {
+      const wx = cx * 16 + lx, wz = cz * 16 + lz;
+      const h = heightAt(wx, wz, seedStr);
+      if (h <= SEA_LEVEL || h >= MAX_Y - 2) continue;
+      const topId = blocks[(h - MIN_Y) * 256 + lz * 16 + lx];
+      if (topId !== 1) continue; // yalnızca yeşil çim bloğu (kar biyomu hariç)
+      if (blocks[(h + 1 - MIN_Y) * 256 + lz * 16 + lx] !== 0) continue;
+      const gRoll = hash3(wx, h, wz, seedNum ^ 0x71e3a219);
+      if (gRoll < 0.14) set(lx, h + 1, lz, 295);
+    }
+  }
   return blocks;
 }

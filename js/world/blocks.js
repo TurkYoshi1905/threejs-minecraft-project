@@ -258,6 +258,23 @@ export function bedFootIdOfColor(ci) { return BED_FOOT_BY_COLOR[ci & 15] || 190;
 // Netherite Bloğu (ID 292): 9 külçe <-> blok, yüksek patlama direnci (obsidyen deseni)
 BLOCKS[292] = { ad: 'Netherite Bloğu', adEn: 'Block of Netherite', all: 'netherite_block', blast: 40 };
 
+// ===== MC 1.21.1 TARIM, FİDAN & YABANİ ÇİMEN BLOKLARI (ID 293-299 & 340-363 — ITEMS ile 0 çakışma!) =====
+BLOCKS[293] = { ad: 'Tarla Arazisi', adEn: 'Farmland', top: 'farmland', side: 'dirt', bottom: 'dirt', farmland: true, moist: false, saydam: true, blast: 0.6 };
+BLOCKS[294] = { ad: 'Islak Tarla Arazisi', adEn: 'Moist Farmland', top: 'farmland_moist', side: 'dirt', bottom: 'dirt', farmland: true, moist: true, saydam: true, gizli: true, blast: 0.6 };
+BLOCKS[295] = { ad: 'Yabani Çimen', adEn: 'Short Grass', all: 'short_grass', crossPlant: true, passable: true, saydam: true, cutout: true, blast: 0 };
+BLOCKS[296] = { ad: 'Meşe Fidanı', adEn: 'Oak Sapling', all: 'oak_sapling', sapling: 'oak', crossPlant: true, passable: true, saydam: true, cutout: true, blast: 0 };
+BLOCKS[297] = { ad: 'Huş Fidanı', adEn: 'Birch Sapling', all: 'birch_sapling', sapling: 'birch', crossPlant: true, passable: true, saydam: true, cutout: true, blast: 0 };
+BLOCKS[298] = { ad: 'Ladin Fidanı', adEn: 'Spruce Sapling', all: 'spruce_sapling', sapling: 'spruce', crossPlant: true, passable: true, saydam: true, cutout: true, blast: 0 };
+BLOCKS[299] = { ad: 'Koyu Meşe Fidanı', adEn: 'Dark Oak Sapling', all: 'dark_oak_sapling', sapling: 'dark_oak', crossPlant: true, passable: true, saydam: true, cutout: true, blast: 0 };
+
+// Ekin Aşamaları (340-347 Buğday, 348-355 Havuç, 356-363 Patates — gizli, tohum/ürünle ekilir)
+for (let s = 0; s <= 7; s++) {
+  BLOCKS[340 + s] = { ad: 'Buğday Ekini', adEn: 'Wheat Crop', all: `wheat_stage${s}`, crop: 'wheat', stage: s, passable: true, saydam: true, cutout: true, gizli: true, blast: 0 };
+  const cTex = s < 2 ? 0 : s < 4 ? 1 : s < 7 ? 2 : 3;
+  BLOCKS[348 + s] = { ad: 'Havuç Ekini', adEn: 'Carrot Crop', all: `carrots_stage${cTex}`, crop: 'carrot', stage: s, passable: true, saydam: true, cutout: true, gizli: true, blast: 0 };
+  BLOCKS[356 + s] = { ad: 'Patates Ekini', adEn: 'Potato Crop', all: `potatoes_stage${cTex}`, crop: 'potato', stage: s, passable: true, saydam: true, cutout: true, gizli: true, blast: 0 };
+}
+
 export function defaultKindOf(id) {
   return BLOCKS[id] ? 'block' : 'item';
 }
@@ -328,6 +345,10 @@ export const BREAK_TIME = {
   99: 0.45, // kova bloğu
   162: 3.0, 163: 3.0, 164: 3.0, 165: 2.25, 166: 1.2, 167: 2.25, 168: Infinity,
   170: 2.25, 171: 2.25, 172: 2.25, 173: 2.25, 174: 2.25, 175: 1.2,
+  293: 0.9, 294: 0.9, 295: 0, 296: 0, 297: 0, 298: 0, 299: 0,
+  340: 0, 341: 0, 342: 0, 343: 0, 344: 0, 345: 0, 346: 0, 347: 0,
+  348: 0, 349: 0, 350: 0, 351: 0, 352: 0, 353: 0, 354: 0, 355: 0,
+  356: 0, 357: 0, 358: 0, 359: 0, 360: 0, 361: 0, 362: 0, 363: 0,
   176: 0.45, 177: 2.25, 178: 3.0, 179: 3.0, 180: 0.15, 181: 0.45,
   182: 3.0, 183: 3.0, 184: 2.25, 185: 3.0,
   186: 3.0, 187: 3.0, 188: 2.25, 189: 3.0,

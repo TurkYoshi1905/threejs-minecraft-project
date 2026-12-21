@@ -209,17 +209,110 @@ function iconSpan(icon) {
   s.textContent = icon;
   return s;
 }
-function labelSpan(text) {
+function labelSpan(text, sub = '') {
+  const wrap = document.createElement('div');
+  wrap.className = 'setting-label-wrap';
   const s = document.createElement('span');
   s.className = 'setting-label';
   s.textContent = text;
-  return s;
+  wrap.appendChild(s);
+  if (sub) {
+    const d = document.createElement('span');
+    d.className = 'setting-sub';
+    d.textContent = sub;
+    wrap.appendChild(d);
+  }
+  return wrap;
 }
-function enumRow({ icon, label, values, get, set }) {
+function sliderRow({ icon, label, sub = '', min, max, step = 1, unit = '', get, set }) {
   const row = document.createElement('div');
-  row.className = 'setting-row';
+  row.className = 'setting-row setting-card';
   row.appendChild(iconSpan(icon));
-  row.appendChild(labelSpan(label));
+  row.appendChild(labelSpan(label, sub));
+  const cur = Math.max(min, Math.min(max, Number(get()) || min));
+  const ctrl = document.createElement('div');
+  ctrl.className = 'setting-slider-wrap';
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.className = 'setting-range';
+  range.min = String(min);
+  range.max = String(max);
+  range.step = String(step);
+  range.value = String(cur);
+  const badge = document.createElement('span');
+  badge.className = 'setting-val-pill';
+  const syncFill = (v) => {
+    const pct = ((v - min) / Math.max(1e-6, max - min)) * 100;
+    range.style.setProperty('--pct', pct.toFixed(1) + '%');
+    badge.textContent = unit === '%' ? `%${Math.round(v)}` : `${v}${unit}`;
+  };
+  syncFill(cur);
+  range.oninput = (e) => {
+    const v = Number(e.target.value);
+    set(v);
+    syncFill(v);
+    saveGameSettings();
+  };
+  ctrl.append(range, badge);
+  row.appendChild(ctrl);
+  return row;
+}
+function toggleRow({ icon, label, sub = '', get, set }) {
+  const row = document.createElement('div');
+  row.className = 'setting-row setting-card';
+  row.appendChild(iconSpan(icon));
+  row.appendChild(labelSpan(label, sub));
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  const sync = () => {
+    const on = !!get();
+    btn.className = 'setting-switch' + (on ? ' on' : '');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.innerHTML = `<span class="sw-track"><span class="sw-thumb"></span></span><span class="sw-text">${on ? t('settings.on') : t('settings.off')}</span>`;
+  };
+  sync();
+  btn.onclick = () => {
+    set(!get());
+    saveGameSettings();
+    sync();
+  };
+  row.appendChild(btn);
+  return row;
+}
+function segmentedRow({ icon, label, sub = '', options, get, set }) {
+  const row = document.createElement('div');
+  row.className = 'setting-row setting-card';
+  row.appendChild(iconSpan(icon));
+  row.appendChild(labelSpan(label, sub));
+  const seg = document.createElement('div');
+  seg.className = 'setting-seg';
+  const renderBtns = () => {
+    const cur = get();
+    seg.innerHTML = '';
+    for (const opt of options) {
+      const val = typeof opt === 'object' ? opt.value : opt;
+      const lbl = typeof opt === 'object' ? opt.label : String(opt);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'setting-seg-btn' + (cur === val ? ' active' : '');
+      b.textContent = lbl;
+      b.onclick = () => {
+        set(val);
+        saveGameSettings();
+        renderBtns();
+      };
+      seg.appendChild(b);
+    }
+  };
+  renderBtns();
+  row.appendChild(seg);
+  return row;
+}
+function enumRow({ icon, label, sub = '', values, get, set }) {
+  const row = document.createElement('div');
+  row.className = 'setting-row setting-card';
+  row.appendChild(iconSpan(icon));
+  row.appendChild(labelSpan(label, sub));
   const value = document.createElement('button');
   value.type = 'button';
   value.className = 'setting-value';
@@ -347,23 +440,87 @@ function renderSettings() {
   const gs = window.gameSettings;
 
   if (settingsTab === 'game') {
-    box.appendChild(sectionLabel(cleanLabel(t('settings.catGame'))));
-    box.appendChild(fovRow());
-    box.appendChild(enumRow({ icon: '🔭', label: t('settings.renderDist'), values: [4, 6, 8, 10, 12, 16], get: () => gs.renderDistance, set: (v) => { gs.renderDistance = +v; } }));
-    box.appendChild(enumRow({ icon: '☀️', label: getLang() === 'en' ? 'Brightness / Gamma' : 'Parlaklık / Gamma', values: ['%0', '%25', '%50', '%75', '%100'], get: () => `%${Math.round((gs.brightness ?? 55) / 25) * 25}`, set: (v) => { gs.brightness = +v.replace('%', ''); } }));
-    box.appendChild(enumRow({ icon: '🌗', label: getLang() === 'en' ? 'Lighting Quality' : 'Gölge & Işık Kalitesi', values: ['Düşük', 'Orta', 'Yüksek'], get: () => gs.shadowQuality === 'yuksek' ? 'Yüksek' : (gs.shadowQuality === 'dusuk' ? 'Düşük' : 'Orta'), set: (v) => { gs.shadowQuality = v === 'Yüksek' ? 'yuksek' : (v === 'Düşük' ? 'dusuk' : 'orta'); } }));
-    box.appendChild(enumRow({ icon: '📊', label: getLang() === 'en' ? 'Show FPS Counter' : 'FPS Göstergesi', values: [t('settings.off'), t('settings.on')], get: () => gs.showFps ? t('settings.on') : t('settings.off'), set: (v) => { gs.showFps = v === t('settings.on'); } }));
-    box.appendChild(enumRow({ icon: '🖥️', label: t('settings.graphics'), values: [t('settings.fast'), t('settings.fancy')], get: () => gs.graphics === 'güzel' ? t('settings.fancy') : t('settings.fast'), set: (v) => { applyGraphics(v === t('settings.fancy') ? 'güzel' : 'hizli'); } }));
-    box.appendChild(enumRow({ icon: '✨', label: t('settings.particles'), values: [t('settings.particlesFull'), t('settings.particlesReduced'), t('settings.particlesOff')], get: () => gs.particles === 'azaltilmis' ? t('settings.particlesReduced') : (gs.particles === 'kapali' ? t('settings.particlesOff') : t('settings.particlesFull')), set: (v) => { gs.particles = v === t('settings.particlesFull') ? 'tam' : (v === t('settings.particlesReduced') ? 'azaltilmis' : 'kapali'); } }));
-  } else if (settingsTab === 'controls') {
-    box.appendChild(sectionLabel(cleanLabel(t('settings.catControls'))));
-    box.appendChild(enumRow({ icon: '🖱️', label: t('settings.invertMouse'), values: [t('settings.off'), t('settings.on')], get: () => gs.invertMouse ? t('settings.on') : t('settings.off'), set: (v) => { gs.invertMouse = v === t('settings.on'); } }));
-    box.appendChild(enumRow({ icon: '⚡', label: t('settings.mouseSens'), values: ['%25', '%50', '%75', '%100', '%125', '%150', '%200'], get: () => `%${Math.round(gs.mouseSensitivity || 100)}`, set: (v) => { gs.mouseSensitivity = +v.replace('%', ''); } }));
-    box.appendChild(sectionLabel(getLang() === 'en' ? 'Keybindings (Click to Rebind)' : 'Tuş Atamaları (Değiştirmek İçin Tıkla)'));
     const en = getLang() === 'en';
+    box.appendChild(sectionLabel(cleanLabel(t('settings.catGame'))));
+    box.appendChild(sliderRow({
+      icon: '👁️', label: t('settings.fov'),
+      sub: en ? 'Camera field of view angle (30° – 110°)' : 'Kamera görüş açısı genişliği (30° – 110°)',
+      min: 30, max: 110, step: 1, unit: '°',
+      get: () => typeof gs.fov === 'number' ? gs.fov : 70,
+      set: (v) => { gs.fov = Math.round(v); },
+    }));
+    box.appendChild(sliderRow({
+      icon: '🔭', label: t('settings.renderDist'),
+      sub: en ? 'How many chunks are rendered around you' : 'Çevrende aynı anda çizilen chunk yarıçapı',
+      min: 4, max: 16, step: 2, unit: ' ch',
+      get: () => gs.renderDistance || 6,
+      set: (v) => { gs.renderDistance = Math.round(v); },
+    }));
+    box.appendChild(sliderRow({
+      icon: '☀️', label: en ? 'Brightness / Gamma' : 'Parlaklık / Gamma',
+      sub: en ? 'Adjust cave and night visibility' : 'Gece ve gölge içi aydınlık seviyesi',
+      min: 0, max: 100, step: 5, unit: '%',
+      get: () => typeof gs.brightness === 'number' ? gs.brightness : 55,
+      set: (v) => { gs.brightness = Math.round(v); },
+    }));
+    box.appendChild(segmentedRow({
+      icon: '🌗', label: en ? 'Lighting Quality' : 'Gölge & Işık Kalitesi',
+      sub: en ? 'Soft face shading and shadow detail' : 'Blok yüzeyi gölgelendirme ve ışık kalitesi',
+      options: [
+        { value: 'dusuk', label: en ? 'Low' : 'Düşük' },
+        { value: 'orta', label: en ? 'Medium' : 'Orta' },
+        { value: 'yuksek', label: en ? 'High' : 'Yüksek' },
+      ],
+      get: () => gs.shadowQuality || 'orta',
+      set: (v) => { gs.shadowQuality = v; },
+    }));
+    box.appendChild(segmentedRow({
+      icon: '🖥️', label: t('settings.graphics'),
+      sub: en ? 'Quick visual preset for shadows, clouds & particles' : 'Gölge, bulut ve partikül için hızlı kalite profili',
+      options: [
+        { value: 'hizli', label: t('settings.fast') },
+        { value: 'güzel', label: t('settings.fancy') },
+      ],
+      get: () => gs.graphics === 'güzel' ? 'güzel' : 'hizli',
+      set: (v) => { applyGraphics(v); },
+    }));
+    box.appendChild(segmentedRow({
+      icon: '✨', label: t('settings.particles'),
+      sub: en ? 'Block break, crit, heart and bone meal particles' : 'Blok kırma, kritik vuruş, kalp ve kemik tozu efektleri',
+      options: [
+        { value: 'tam', label: t('settings.particlesFull') },
+        { value: 'azaltilmis', label: t('settings.particlesReduced') },
+        { value: 'kapali', label: t('settings.particlesOff') },
+      ],
+      get: () => gs.particles || 'tam',
+      set: (v) => { gs.particles = v; },
+    }));
+    box.appendChild(toggleRow({
+      icon: '📊', label: en ? 'Show FPS Counter' : 'FPS Göstergesi',
+      sub: en ? 'Display live frame rate in top-left corner' : 'Sol üstte anlık kare hızı ve gecikme (ms) gösterir',
+      get: () => !!gs.showFps,
+      set: (v) => { gs.showFps = !!v; },
+    }));
+  } else if (settingsTab === 'controls') {
+    const en = getLang() === 'en';
+    box.appendChild(sectionLabel(cleanLabel(t('settings.catControls'))));
+    box.appendChild(sliderRow({
+      icon: '⚡', label: t('settings.mouseSens'),
+      sub: en ? 'Camera turn speed with mouse movement' : 'Fare hareketiyle kamera dönme hassasiyeti',
+      min: 25, max: 200, step: 5, unit: '%',
+      get: () => Math.round(gs.mouseSensitivity || 100),
+      set: (v) => { gs.mouseSensitivity = Math.round(v); },
+    }));
+    box.appendChild(toggleRow({
+      icon: '🖱️', label: t('settings.invertMouse'),
+      sub: en ? 'Reverse vertical mouse look axis' : 'Dikey fare bakış yönünü ters çevirir',
+      get: () => !!gs.invertMouse,
+      set: (v) => { gs.invertMouse = !!v; },
+    }));
+    box.appendChild(sectionLabel(en ? 'Keybindings (Click to Rebind)' : 'Tuş Atamaları (Değiştirmek İçin Tıkla)'));
     for (const kb of KEYBIND_META) {
       const row = document.createElement('div');
-      row.className = 'setting-row';
+      row.className = 'setting-row setting-card';
       row.appendChild(iconSpan(kb.icon));
       row.appendChild(labelSpan(en ? kb.en : kb.tr));
       const btn = document.createElement('button');
@@ -386,9 +543,9 @@ function renderSettings() {
       box.appendChild(row);
     }
     const rstRow = document.createElement('div');
-    rstRow.className = 'setting-row';
+    rstRow.className = 'setting-row setting-card';
     rstRow.appendChild(iconSpan('↺'));
-    rstRow.appendChild(labelSpan(en ? 'Reset All Keybindings' : 'Tüm Tuşları Varsayılana Sıfırla'));
+    rstRow.appendChild(labelSpan(en ? 'Reset All Keybindings' : 'Tüm Tuşları Varsayılana Sıfırla', en ? 'Restore default WASD & shortcut bindings' : 'Varsayılan WASD ve kısayol tuşlarına dön'));
     const rstBtn = document.createElement('button');
     rstBtn.type = 'button';
     rstBtn.className = 'setting-value';
@@ -397,16 +554,66 @@ function renderSettings() {
     rstRow.appendChild(rstBtn);
     box.appendChild(rstRow);
   } else if (settingsTab === 'audio') {
+    const en = getLang() === 'en';
     box.appendChild(sectionLabel(cleanLabel(t('settings.catAudio'))));
-    box.appendChild(enumRow({ icon: '🔊', label: t('settings.volume'), values: ['%0', '%25', '%50', '%75', '%100'], get: () => Math.round(gs.volume) + '%', set: (v) => { gs.volume = +v.replace('%', ''); } }));
-    box.appendChild(enumRow({ icon: '💬', label: t('settings.subtitles'), values: [t('settings.off'), t('settings.on')], get: () => gs.subtitles ? t('settings.on') : t('settings.off'), set: (v) => { gs.subtitles = v === t('settings.on'); } }));
+    box.appendChild(sliderRow({
+      icon: '🔊', label: t('settings.volume'),
+      sub: en ? 'Master volume for all game sounds' : 'Blok, mob ve arayüz sesleri ana seviyesi',
+      min: 0, max: 100, step: 5, unit: '%',
+      get: () => typeof gs.volume === 'number' ? Math.round(gs.volume) : 100,
+      set: (v) => { gs.volume = Math.round(v); },
+    }));
+    box.appendChild(toggleRow({
+      icon: '💬', label: t('settings.subtitles'),
+      sub: en ? 'Show accessibility text cues for game sounds' : 'Oyun içi ses olayları için alt yazı ipuçları gösterir',
+      get: () => !!gs.subtitles,
+      set: (v) => { gs.subtitles = !!v; },
+    }));
   } else if (settingsTab === 'performance') {
+    const en = getLang() === 'en';
     box.appendChild(sectionLabel(cleanLabel(t('settings.catPerformance'))));
-    box.appendChild(enumRow({ icon: '🌫️', label: t('settings.renderScale'), values: ['%50', '%75', '%100'], get: () => '%' + (typeof gs.renderScale === 'number' ? gs.renderScale : 100), set: (v) => { gs.renderScale = +v.replace('%', ''); } }));
-    box.appendChild(enumRow({ icon: '🌑', label: t('settings.shadows'), values: [t('settings.on'), t('settings.off')], get: () => gs.shadows === 'kapali' ? t('settings.off') : t('settings.on'), set: (v) => { gs.shadows = v === t('settings.off') ? 'kapali' : 'acik'; } }));
-    box.appendChild(enumRow({ icon: '☁️', label: t('settings.clouds'), values: [t('settings.on'), t('settings.off')], get: () => gs.clouds === 'kapali' ? t('settings.off') : t('settings.on'), set: (v) => { gs.clouds = v === t('settings.off') ? 'kapali' : 'acik'; } }));
-    box.appendChild(enumRow({ icon: '🧱', label: t('settings.chunkLoad'), values: [t('settings.chunkSpeedCalm'), t('settings.chunkSpeedBalanced'), t('settings.chunkSpeedFast')], get: () => gs.chunkLoad === 'sakin' ? t('settings.chunkSpeedCalm') : gs.chunkLoad === 'hizli' ? t('settings.chunkSpeedFast') : t('settings.chunkSpeedBalanced'), set: (v) => { gs.chunkLoad = v === t('settings.chunkSpeedCalm') ? 'sakin' : v === t('settings.chunkSpeedFast') ? 'hizli' : 'dengeli'; } }));
-    box.appendChild(enumRow({ icon: '⏱️', label: t('settings.fpsLimit'), values: [t('settings.fpsUnlimited'), '144', '60', '30'], get: () => (+gs.fpsLimit) > 0 ? String(gs.fpsLimit) : t('settings.fpsUnlimited'), set: (v) => { gs.fpsLimit = v === t('settings.fpsUnlimited') ? 0 : +v; } }));
+    box.appendChild(sliderRow({
+      icon: '🌫️', label: t('settings.renderScale'),
+      sub: en ? 'Lower scale boosts FPS on integrated GPUs' : 'Düşük ölçek dahili ekran kartlarında FPS artırır',
+      min: 50, max: 100, step: 5, unit: '%',
+      get: () => typeof gs.renderScale === 'number' ? gs.renderScale : 100,
+      set: (v) => { gs.renderScale = Math.round(v); },
+    }));
+    box.appendChild(toggleRow({
+      icon: '🌑', label: t('settings.shadows'),
+      sub: en ? 'Real-time directional sunlight shadows' : 'Gerçek zamanlı güneş gölgelendirmesi',
+      get: () => gs.shadows !== 'kapali',
+      set: (v) => { gs.shadows = v ? 'acik' : 'kapali'; },
+    }));
+    box.appendChild(toggleRow({
+      icon: '☁️', label: t('settings.clouds'),
+      sub: en ? 'Animated 3D clouds drifting in the sky' : 'Gökyüzünde süzülen 3D Minecraft bulutları',
+      get: () => gs.clouds !== 'kapali',
+      set: (v) => { gs.clouds = v ? 'acik' : 'kapali'; },
+    }));
+    box.appendChild(segmentedRow({
+      icon: '🧱', label: t('settings.chunkLoad'),
+      sub: en ? 'Chunk generation speed per frame' : 'Kare başına yeni chunk üretim hızı',
+      options: [
+        { value: 'sakin', label: t('settings.chunkSpeedCalm') },
+        { value: 'dengeli', label: t('settings.chunkSpeedBalanced') },
+        { value: 'hizli', label: t('settings.chunkSpeedFast') },
+      ],
+      get: () => gs.chunkLoad || 'dengeli',
+      set: (v) => { gs.chunkLoad = v; },
+    }));
+    box.appendChild(segmentedRow({
+      icon: '⏱️', label: t('settings.fpsLimit'),
+      sub: en ? 'Cap maximum frames per second' : 'Maksimum kare hızı sınırı (pil/ısı tasarrufu)',
+      options: [
+        { value: 0, label: t('settings.fpsUnlimited') },
+        { value: 144, label: '144' },
+        { value: 60, label: '60' },
+        { value: 30, label: '30' },
+      ],
+      get: () => (+gs.fpsLimit) || 0,
+      set: (v) => { gs.fpsLimit = +v; },
+    }));
   } else if (settingsTab === 'player') {
     box.appendChild(sectionLabel(cleanLabel(t('settings.catPlayer'))));
     const nameRow = document.createElement('div');

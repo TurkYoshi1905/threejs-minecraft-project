@@ -192,11 +192,33 @@ const COMPRESS_BLOCKS = [
   [106, 84],  // 9 ham altın -> ham altın bloğu
   [137, 85],  // 9 ham bakır -> ham bakır bloğu
   [317, 292], // 9 Netherite Külçesi -> Netherite Bloğu
+  [337, 216], // 9 Buğday -> Saman Balyası (tersi 1 Saman Balyası -> 9 Buğday)
 ];
 for (const [itemId, blockId] of COMPRESS_BLOCKS) {
   RECIPES.push({ out: { id: blockId, count: 1 }, p: [[itemId, itemId, itemId], [itemId, itemId, itemId], [itemId, itemId, itemId]] });
   RECIPES.push({ out: { id: itemId, count: 9 }, p: [[blockId]] });
 }
+
+// ===== MC 1.21.1 ÇAPA (HOE) TARİFLERİ, KEMİK TOZU & EKMEK =====
+// 1 Kemik (221) -> 3 Kemik Tozu (336)
+RECIPES.push({ out: { id: 336, count: 3 }, p: [[221]] });
+// 3 Buğday (337) yatay -> 1 Ekmek (201)
+RECIPES.push({ out: { id: 201, count: 1 }, p: [[337, 337, 337]] });
+// Tahta / Taş / Demir / Altın / Elmas Çapa (2 malzeme + 2 çubuk, sol ve sağ yönlü)
+const HOE_TIERS = [
+  [7, 331], [66, 331], [69, 331], [179, 331], // 4 ahşap tahta -> Tahta Çapa
+  [4, 332],   // Kırık Taş -> Taş Çapa
+  [102, 333], // Demir Külçesi -> Demir Çapa
+  [103, 334], // Altın Külçesi -> Altın Çapa
+  [104, 335], // Elmas -> Elmas Çapa
+];
+for (const [mat, hoeId] of HOE_TIERS) {
+  RECIPES.push({ out: { id: hoeId, count: 1 }, p: [[mat, mat], [0, 100], [0, 100]] });
+  RECIPES.push({ out: { id: hoeId, count: 1 }, p: [[mat, mat], [100, 0], [100, 0]] });
+}
+// Elmas Çapa (335) + Netherite Külçesi (317) -> Netherite Çapa (326)
+RECIPES.push({ out: { id: 326, count: 1 }, p: [[335, 317]] });
+RECIPES.push({ out: { id: 326, count: 1 }, p: [[317, 335]] });
 
 function normalize(grid, size) {
   // grid: size*size, 0/boş veya id. Dolu alanı kırp, id listesi döndür.
@@ -245,6 +267,10 @@ function matchMixedPlankRecipe(n) {
   if (h === 3 && w === 2 && isP(n[0][0]) && isP(n[0][1]) &&
       ((isP(n[1][0]) && n[1][1] === 100 && n[2][0] === 0 && n[2][1] === 100) ||
        (n[1][0] === 100 && isP(n[1][1]) && n[2][0] === 100 && n[2][1] === 0))) return { id: 120, count: 1 };
+  // Karışık tahta Çapa (2 tahta + 2 çubuk)
+  if (h === 3 && w === 2 && isP(n[0][0]) && isP(n[0][1]) &&
+      ((n[1][0] === 0 && n[1][1] === 100 && n[2][0] === 0 && n[2][1] === 100) ||
+       (n[1][0] === 100 && n[1][1] === 0 && n[2][0] === 100 && n[2][1] === 0))) return { id: 331, count: 1 };
   return null;
 }
 

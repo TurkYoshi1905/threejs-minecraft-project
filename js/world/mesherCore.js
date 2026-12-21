@@ -21,6 +21,7 @@ const TINTS = {
   spruce_leaves: [97 / 255, 153 / 255, 97 / 255],     // #619961
   water_still: [63 / 255, 118 / 255, 228 / 255],      // #3F76E4
   water_flow: [63 / 255, 118 / 255, 228 / 255],       // #3F76E4
+  short_grass: [124 / 255, 189 / 255, 107 / 255],     // #7CBD6B biyom yeşili yabani ot
 };
 const WHITE = [1, 1, 1];
 
@@ -569,6 +570,59 @@ function addCarpet(bucket, wx, y, wz, rect, light) {
   addSubBox(bucket, wx, y, wz, wx + 1, y + 1 / 16, wz + 1, rect, light, true);
 }
 
+// MC 1.21.1 Tarla Arazisi (Farmland): 15/16 (0.9375) yükseklik, üstte sürülmüş kuru/ıslak doku, yan/alt toprak
+function addFarmland(bucket, wx, y, wz, topRect, dirtRect, light) {
+  const h = 15 / 16;
+  const x0 = wx, x1 = wx + 1, y0 = y, y1 = y + h, z0 = wz, z1 = wz + 1;
+  const uv = (r) => [[r.u0, r.v0], [r.u1, r.v0], [r.u1, r.v1], [r.u0, r.v1]];
+  // Üst (+Y) -> sürülmüş tarla dokusu
+  const sT = 1.0 * light;
+  pushQuad(bucket, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], uv(topRect), sT, sT, sT);
+  // Alt (-Y) -> toprak
+  const sB = 0.55 * light;
+  pushQuad(bucket, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], uv(dirtRect), sB, sB, sB);
+  // 4 yan yüz -> toprak (15/16 yükseklik)
+  const sX = 0.80 * light, sZ = 0.72 * light;
+  pushQuad(bucket, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], uv(dirtRect), sX, sX, sX);
+  pushQuad(bucket, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], uv(dirtRect), sX, sX, sX);
+  pushQuad(bucket, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], uv(dirtRect), sZ, sZ, sZ);
+  pushQuad(bucket, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], uv(dirtRect), sZ, sZ, sZ);
+}
+
+// MC 1.21.1 Çapraz Bitki (Short Grass & Fidanlar): 45° kesişen iki çift-yüzlü piksel düzlem
+function addCrossPlant(bucket, wx, y, wz, rect, tint, light) {
+  const m = 0.14;
+  const x0 = wx + m, x1 = wx + 1 - m, z0 = wz + m, z1 = wz + 1 - m, y0 = y, y1 = y + 0.92;
+  const uv = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]];
+  const r = tint[0] * light * 0.94, g = tint[1] * light * 0.94, b = tint[2] * light * 0.94;
+  // Köşegen 1 (iki yüz)
+  pushQuad(bucket, [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [0.7, 0.2, -0.7], uv, r, g, b);
+  pushQuad(bucket, [x1, y0, z1], [x0, y0, z0], [x0, y1, z0], [x1, y1, z1], [-0.7, 0.2, 0.7], uv, r, g, b);
+  // Köşegen 2 (iki yüz)
+  pushQuad(bucket, [x0, y0, z1], [x1, y0, z0], [x1, y1, z0], [x0, y1, z1], [0.7, 0.2, 0.7], uv, r, g, b);
+  pushQuad(bucket, [x1, y0, z0], [x0, y0, z1], [x0, y1, z1], [x1, y1, z0], [-0.7, 0.2, -0.7], uv, r, g, b);
+}
+
+// MC 1.21.1 Ekin (Buğday/Havuç/Patates): # (hash) düzeninde 4 çift-yüzlü dikey düzlem (y - 1/16 tarla tabanına oturur)
+function addCropGrid(bucket, wx, y, wz, rect, light) {
+  const y0 = y - 1 / 16, y1 = y0 + 1.0;
+  const o1 = 4 / 16, o2 = 12 / 16;
+  const uv = [[rect.u0, rect.v0], [rect.u1, rect.v0], [rect.u1, rect.v1], [rect.u0, rect.v1]];
+  const s = 0.95 * light;
+  // X sabit 2 düzlem (o1 ve o2)
+  for (const ox of [o1, o2]) {
+    const px = wx + ox;
+    pushQuad(bucket, [px, y0, wz], [px, y0, wz + 1], [px, y1, wz + 1], [px, y1, wz], [1, 0, 0], uv, s, s, s);
+    pushQuad(bucket, [px, y0, wz + 1], [px, y0, wz], [px, y1, wz], [px, y1, wz + 1], [-1, 0, 0], uv, s, s, s);
+  }
+  // Z sabit 2 düzlem (o1 ve o2)
+  for (const oz of [o1, o2]) {
+    const pz = wz + oz;
+    pushQuad(bucket, [wx, y0, pz], [wx + 1, y0, pz], [wx + 1, y1, pz], [wx, y1, pz], [0, 0, 1], uv, s, s, s);
+    pushQuad(bucket, [wx + 1, y0, pz], [wx, y0, pz], [wx, y1, pz], [wx + 1, y1, pz], [0, 0, -1], uv, s, s, s);
+  }
+}
+
 // MC 1.21.1 3D Fener Prizması: koyu demir taban + sıcak parlayan cam çekirdek + 4 demir köşe direği + üst kapak + asma halkası/zincir
 function addLantern(bucket, wx, y, wz, uvMap, ceilingAbove) {
   const iron = uvMap['lantern_iron'] || uvMap['iron_block'] || uvMap['stone'];
@@ -785,6 +839,39 @@ export function buildChunkGeometry(
           const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
           const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
           addFenceGate(op, wx, y, wz, rect, st, faceLight);
+          continue;
+        }
+
+        // Tarla Arazisi (Farmland — 15/16 yükseklik)
+        if (b.farmland) {
+          const wx = baseWX + lx;
+          const topRect = uvMap[b.top] || uvMap['farmland'] || uvMap['dirt'];
+          const dirtRect = uvMap['dirt'] || topRect;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addFarmland(op, wx, y, wz, topRect, dirtRect, faceLight);
+          continue;
+        }
+
+        // Çapraz Bitkiler (Yabani Çimen & Fidanlar)
+        if (b.crossPlant) {
+          const wx = baseWX + lx;
+          const tex = b.all || 'short_grass';
+          const rect = uvMap[tex] || uvMap['short_grass'] || uvMap['oak_sapling'];
+          const tint = TINTS[tex] || WHITE;
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addCrossPlant(op, wx, y, wz, rect, tint, faceLight);
+          continue;
+        }
+
+        // Ekinler (Buğday, Havuç, Patates — # hash düzeni)
+        if (b.crop) {
+          const wx = baseWX + lx;
+          const rect = uvMap[b.all] || uvMap['wheat_stage0'];
+          const blocked = colBlocked[(lz * 16 + lx) * WORLD_HEIGHT + yi];
+          const faceLight = Math.max(blocked, torchLightAt(wx, y, wz) * 0.97 + 0.03);
+          addCropGrid(op, wx, y, wz, rect, faceLight);
           continue;
         }
 

@@ -3571,3 +3571,244 @@ body.at-border::after {
   .skin-store-dialog { height: 94vh; }
   .ss-preview-stage { width: 195px; height: 220px; }
 }
+
+
+/* =====================================================================
+   v27.0: MODERN PC AYARLAR UI (TÜM 7 SEKME) & DISCONNECT (KICK/BAN) MODALI
+   ===================================================================== */
+.settings-shell {
+  background: linear-gradient(180deg, #171a20 0%, #111419 100%) !important;
+  border: 2px solid #2b313d !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+.settings-sidebar {
+  background: #101318 !important;
+  border-right: 1px solid #252b36 !important;
+}
+.settings-tab {
+  border-radius: 6px !important;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.1s !important;
+}
+.settings-tab:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+.settings-tab.active {
+  background: linear-gradient(90deg, rgba(76, 175, 80, 0.22), rgba(76, 175, 80, 0.07)) !important;
+  border-color: #58b957 !important;
+  box-shadow: inset 3px 0 0 #6be068 !important;
+}
+.settings-content {
+  scrollbar-width: thin;
+  scrollbar-color: #363d4d #13161c;
+}
+.settings-content::-webkit-scrollbar { width: 8px; }
+.settings-content::-webkit-scrollbar-track { background: #13161c; }
+.settings-content::-webkit-scrollbar-thumb { background: #363d4d; border-radius: 4px; }
+.settings-content::-webkit-scrollbar-thumb:hover { background: #4d566c; }
+
+.setting-row.setting-card {
+  background: rgba(28, 32, 41, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 8px !important;
+  padding: 12px 15px !important;
+  gap: 14px !important;
+  transition: border-color 0.15s, background 0.15s !important;
+}
+.setting-row.setting-card:hover {
+  background: rgba(35, 40, 52, 0.92) !important;
+  border-color: rgba(107, 224, 104, 0.35) !important;
+}
+.setting-icon-row {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 16px;
+}
+.setting-label-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.setting-sub {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11.5px;
+  color: #8f99ad;
+  line-height: 1.35;
+}
+.setting-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.setting-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: clamp(120px, 16vw, 190px);
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #59c958 0%, #59c958 var(--pct, 50%), #2a303d var(--pct, 50%), #2a303d 100%);
+  outline: none;
+  cursor: pointer;
+}
+.setting-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #82ef80;
+  border: 2px solid #162a16;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.setting-val-pill {
+  min-width: 58px;
+  padding: 5px 8px;
+  text-align: center;
+  background: #101319;
+  border: 1px solid #343c4c;
+  border-radius: 5px;
+  color: #eef3ff;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  box-sizing: border-box;
+}
+.setting-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  background: #12151c;
+  border: 1px solid #303746;
+  border-radius: 99px;
+  padding: 4px 11px 4px 5px;
+  color: #b4bdd0;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.setting-switch .sw-track {
+  width: 34px;
+  height: 18px;
+  border-radius: 99px;
+  background: #2f3644;
+  position: relative;
+  transition: background 0.18s;
+}
+.setting-switch .sw-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #cfd6e6;
+  transition: transform 0.18s, background 0.18s;
+}
+.setting-switch.on {
+  border-color: #4db84c;
+  background: rgba(66, 166, 65, 0.16);
+  color: #dcffdc;
+}
+.setting-switch.on .sw-track { background: #48b347; }
+.setting-switch.on .sw-thumb { transform: translateX(16px); background: #fff; }
+
+.setting-seg {
+  display: inline-flex;
+  background: #101319;
+  border: 1px solid #2e3545;
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.setting-seg-btn {
+  background: transparent;
+  color: #a9b3c6;
+  border: none;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+  white-space: nowrap;
+}
+.setting-seg-btn:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.setting-seg-btn.active {
+  background: #3d8c3c;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* ===== SUNUCUDAN ATILMA / BANLANMA TAM EKRAN MODALI ===== */
+#disconnectModal {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  background: radial-gradient(circle at 50% 40%, rgba(28, 18, 22, 0.92), rgba(8, 9, 12, 0.98));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+#disconnectModal.hidden { display: none !important; }
+.dc-panel {
+  width: min(500px, 92vw);
+  background: #1c1f27;
+  border: 3px solid #0e1014;
+  box-shadow: inset 2px 2px 0 #3a404f, inset -2px -2px 0 #101218, 0 24px 64px rgba(0, 0, 0, 0.85);
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.dc-icon { font-size: 42px; line-height: 1; }
+.dc-title {
+  margin: 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 18px;
+  color: #ffb84d;
+  text-shadow: 2px 2px 0 #141414;
+}
+#disconnectModal.dc-ban .dc-title { color: #ff5c5c; }
+.dc-reason-box {
+  width: 100%;
+  background: #111319;
+  border: 2px solid #2f3544;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dc-reason-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #8b95aa;
+  font-weight: 700;
+}
+.dc-reason-text {
+  font-size: 14px;
+  color: #f4f6fa;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dc-by {
+  font-size: 11px;
+  color: #9ba5b9;
+  margin-top: 4px;
+}

@@ -137,6 +137,16 @@ export const ITEMS = {
   328: { ad: 'Huş Tabelası', adEn: 'Birch Sign', tex: 'birch_sign', max: 16, signWood: 'birch' },
   329: { ad: 'Ladin Tabelası', adEn: 'Spruce Sign', tex: 'spruce_sign', max: 16, signWood: 'spruce' },
   330: { ad: 'Koyu Meşe Tabelası', adEn: 'Dark Oak Sign', tex: 'dark_oak_sign', max: 16, signWood: 'dark_oak' },
+  // --- Çapalar (Hoe Seti — MC 1.21.1, ID 331-335; 326 Netherite Çapa zaten mevcut) ---
+  331: { ad: 'Tahta Çapa', adEn: 'Wooden Hoe', tex: 'wooden_hoe', tool: 'hoe', tier: 1, speed: 2, damage: 1, maxDur: 59, max: 1 },
+  332: { ad: 'Taş Çapa', adEn: 'Stone Hoe', tex: 'stone_hoe', tool: 'hoe', tier: 2, speed: 4, damage: 1, maxDur: 131, max: 1 },
+  333: { ad: 'Demir Çapa', adEn: 'Iron Hoe', tex: 'iron_hoe', tool: 'hoe', tier: 3, speed: 6, damage: 1, maxDur: 250, max: 1 },
+  334: { ad: 'Altın Çapa', adEn: 'Golden Hoe', tex: 'golden_hoe', tool: 'hoe', tier: 1, speed: 12, damage: 1, maxDur: 32, max: 1 },
+  335: { ad: 'Elmas Çapa', adEn: 'Diamond Hoe', tex: 'diamond_hoe', tool: 'hoe', tier: 4, speed: 8, damage: 1, maxDur: 1561, max: 1 },
+  // --- Tarım Eşyaları (Kemik Tozu, Buğday, Buğday Tohumu — ID 336-338) ---
+  336: { ad: 'Kemik Tozu', adEn: 'Bone Meal', tex: 'bone_meal', max: 64 },
+  337: { ad: 'Buğday', adEn: 'Wheat', tex: 'wheat', max: 64 },
+  338: { ad: 'Buğday Tohumu', adEn: 'Wheat Seeds', tex: 'wheat_seeds', max: 64, plantsCrop: 'wheat' },
 };
 
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'];

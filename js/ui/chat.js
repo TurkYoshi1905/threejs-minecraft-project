@@ -529,9 +529,8 @@ export class ChatUI {
       case 'say': {
         const text = a.join(' ').trim();
         if (!text) return { text: 'Kullanım: /say <mesaj>', cls: 'err' };
-        const line = `[Sunucu] ${text}`;
-        try { A.onChatSend?.(line); } catch {}
-        return { text: line, cls: 'sys' };
+        try { A.onChatSend?.(text, { system: true }); } catch {}
+        return { text: `[Sunucu] ${text}`, cls: 'sys' };
       }
       case 'msg': {
         const target = a[0];
@@ -595,7 +594,11 @@ export class ChatUI {
         if (!window.__mp?.active) return { text: 'Bu komut yalnızca Çok Oyunculu sunucularda çalışır.', cls: 'err' };
         const tgt = a[0];
         if (!tgt) return { text: `Kullanım: /${cmd} <oyuncu> [sebep]`, cls: 'err' };
-        const reason = a.slice(1).join(' ');
+        if (tgt.toLowerCase() === getPlayerName().toLowerCase()) {
+          if (cmd === 'kick') return { text: 'Kendini sunucudan atamazsın!', cls: 'err' };
+          if (cmd === 'ban') return { text: 'Kendini yasaklayamazsın!', cls: 'err' };
+        }
+        const reason = a.slice(1).join(' ').trim();
         const perm = window.__mp.canExecuteCommand(getPlayerName(), cmd, tgt);
         if (!perm.ok) return { text: perm.reason, cls: 'err' };
         if (cmd === 'op') window.__mp.sendAdminCommand({ op: 'set_role', cmd, target: tgt, role: 'op' });

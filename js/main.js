@@ -33,6 +33,7 @@ import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
 import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js';
 import { SignManager } from './world/signs.js';
+import { FarmingManager, FARMLAND_DRY, FARMLAND_MOIST, SHORT_GRASS_ID, SAPLING_IDS, isFarmlandId, isSaplingId, isCropId, cropDropsFor } from './world/farming.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
 const BUILD = 'v20';
@@ -181,6 +182,7 @@ const chestMgr = new ChestManager();
 const fallSim = new FallSim();
 const fluidSim = new FluidSim(); // MC 1.21.1 sıvı motoru (su + lav, kaynak/akan seviyeli)
 const tntSim = new TNTSim();
+const farmingMgr = new FarmingManager();
 const BUCKET_BLOCK_ID = 99; // kova bloğu (boş kova yere yerleştirilebilir, MC)
 const flashLights = []; // patlama flaş ışıkları (kısa ömürlü, fade-out)
 
@@ -421,7 +423,7 @@ function isFluid(id) { return !!BLOCKS[id]?.sivi; }
 function isFloorSolid(x, y, z) {
   const id = getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
   if (!id || isFluid(id)) return false;
-  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197) return false;
+  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.passable) return false;
   return true;
 }
 function blockTopHeight(bx, by, bz, wx, wz) {
@@ -442,7 +444,8 @@ function blockTopHeight(bx, by, bz, wx, wz) {
     const st = gateMap.get(gk);
     return (st && st.open) ? 0 : 1.5;
   }
-  if (b.sign) return 0;
+  if (b.sign || b.passable) return 0;
+  if (b.farmland) return 15 / 16;
   if (b.slab) return 0.5;
   if (b.bed) return 9 / 16;
   if (b.stair) {
@@ -501,7 +504,7 @@ function solidAt(x, y, z) {
   const id = getBlock(bx, by, bz);
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
-  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.sign) return false; // meşale, tüm kapılar (yukarıda 3/16 AABB ile test edildi), ateş, merdiven, tabela tam blok katı değil
+  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.sign || BLOCKS[id]?.passable) return false; // meşale, tüm kapılar, ateş, merdiven, tabela, ot/fidan/ekin katı değil
   const h = blockTopHeight(bx, by, bz, x, z);
   if (h <= 0) return false;
   if ((y - by) < h) return true;
@@ -935,6 +938,22 @@ function movePlayer(dt, allowInput = true) {
       // Düşme hasarı (survival, suya düşmede yok). MC: 4 blok=1 kalp
       const drop = player.fallStart - player.pos.y;
       player.fallStart = player.pos.y;
+      // MC 1.21.1 Tarla Zıplayarak Bozma (Trampling): tarla üstüne zıplanıp inilince Toprak (2) olur ve üstündeki ekin düşer!
+      if (drop > 0.75 && !player.flying) {
+        const fx = Math.floor(player.pos.x), fy = Math.floor(player.pos.y - 0.12), fz = Math.floor(player.pos.z);
+        const fBid = getBlock(fx, fy, fz);
+        if (isFarmlandId(fBid)) {
+          chunkManager.setBlock(fx, fy, fz, 2);
+          farmingMgr.onBlockRemoved(fx, fy, fz);
+          farmingMgr.registerDirtCandidate(fx, fy, fz);
+          const cropAbove = getBlock(fx, fy + 1, fz);
+          if (isCropId(cropAbove)) {
+            chunkManager.setBlock(fx, fy + 1, fz, 0);
+            farmingMgr.onBlockRemoved(fx, fy + 1, fz);
+            if (GAMEMODE === 'survival') spawnBlockDrop(cropAbove, fx, fy + 1, fz);
+          }
+        }
+      }
       if (drop > 3 && GAMEMODE === 'survival' && !player.dead
         && !inWater(player.pos.x, player.pos.y, player.pos.z)
         && !inLava(player.pos.x, player.pos.y, player.pos.z)) {
@@ -1609,6 +1628,7 @@ function buildPlayerSaveSnapshot() {
     signs: signMgr ? clone(signMgr.serialize()) : null,
     persistentLeaves: (() => { try { return [...persistentLeaves].slice(0, 4000); } catch { return []; } })(),
     chests: chestMgr ? clone(chestMgr.serialize()) : null,
+    farming: farmingMgr ? clone(farmingMgr.serialize()) : null,
     tnt: (() => { try { return clone(tntSim.serialize()); } catch { return null; } })(),
   };
 }
@@ -1651,6 +1671,7 @@ async function saveAll(snapshotOverride = null) {
       signs: snap.signs,
       persistentLeaves: snap.persistentLeaves,
       chests: snap.chests,
+      farming: snap.farming,
       tnt: snap.tnt,
     });
     const prev = await dbWorlds.get(snap.worldId).catch(() => null);
@@ -2892,6 +2913,22 @@ function dropBlockLoot(realId, x, y, z, tool = heldToolId()) {
   else if (realId === 24) effects?.spawnDrop(22, x, y, z); // yanık fırın -> sönmüş fırın
   else if (BLOCKS[realId]?.door) { const db = BLOCKS[realId].doorTop ? realId - 1 : realId; effects?.spawnDrop(db, x, y, z); } // kapı: hangi yarı kırılırsa kırılsın yalnızca 1 eşya düşer (MC 1.21.1)
   else if (realId === 15) { const flint = Math.random() < 0.1; effects?.spawnDrop(flint ? 130 : 15, x, y, z, null, flint ? 'item' : 'block'); }
+  else if (realId === SHORT_GRASS_ID) { if (Math.random() < 0.125) effects?.spawnDrop(338, x, y, z, null, 'item'); } // Yabani Çimen: %12.5 Buğday Tohumu
+  else if (isFarmlandId(realId)) { effects?.spawnDrop(2, x, y, z, null, 'block'); } // Tarla kırılınca Toprak düşer (MC)
+  else if (isCropId(realId)) {
+    for (const d of cropDropsFor(realId)) {
+      for (let i = 0; i < d.count; i++) effects?.spawnDrop(d.id, x, y, z, null, d.kind);
+    }
+  }
+  else if (LEAF_IDS.has(realId)) {
+    // Elle yaprak kırılınca %5 ilgili fidan + %2 çubuk + meşede %0.5 elma (MC 1.21.1)
+    if (Math.random() < 0.05) {
+      const sap = realId === 67 ? SAPLING_IDS.birch : realId === 70 ? SAPLING_IDS.spruce : SAPLING_IDS.oak;
+      effects?.spawnDrop(sap, x, y, z, null, 'block');
+    }
+    if (Math.random() < 0.02) effects?.spawnDrop(100, x, y, z, null, 'item');
+    if (realId === 6 && Math.random() < 0.005) effects?.spawnDrop(200, x, y, z, null, 'item');
+  }
   else effects?.spawnDrop(realId, x, y, z); // yerden toplanır
 }
 
@@ -2927,6 +2964,16 @@ function breakInstant(hit) {
   if (isFluid(hit.id)) {
     if (GAMEMODE === 'creative') {
       chunkManager.setBlock(hit.x, hit.y, hit.z, 0);
+  farmingMgr.onBlockRemoved(hit.x, hit.y, hit.z);
+  // Tarla/çim/toprak kırıldığında üstündeki ekin, fidan veya yabani ot da kırılıp düşsün
+  try {
+    const abId = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+    if (abId && (isCropId(abId) || isSaplingId(abId) || abId === SHORT_GRASS_ID)) {
+      chunkManager.setBlock(hit.x, hit.y + 1, hit.z, 0);
+      farmingMgr.onBlockRemoved(hit.x, hit.y + 1, hit.z);
+      if (GAMEMODE === 'survival') spawnBlockDrop(abId, hit.x, hit.y + 1, hit.z);
+    }
+  } catch {}
       hideBreakBar();
       try { effects?.hideCrack(); } catch {}
       return;
@@ -2938,6 +2985,16 @@ function breakInstant(hit) {
   // Ateş (86): elle kır, düşmez, kırılması anında olur
   if (hit.id === 86) {
     chunkManager.setBlock(hit.x, hit.y, hit.z, 0);
+  farmingMgr.onBlockRemoved(hit.x, hit.y, hit.z);
+  // Tarla/çim/toprak kırıldığında üstündeki ekin, fidan veya yabani ot da kırılıp düşsün
+  try {
+    const abId = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+    if (abId && (isCropId(abId) || isSaplingId(abId) || abId === SHORT_GRASS_ID)) {
+      chunkManager.setBlock(hit.x, hit.y + 1, hit.z, 0);
+      farmingMgr.onBlockRemoved(hit.x, hit.y + 1, hit.z);
+      if (GAMEMODE === 'survival') spawnBlockDrop(abId, hit.x, hit.y + 1, hit.z);
+    }
+  } catch {}
     hideBreakBar();
     try { effects?.hideCrack(); } catch {}
     return;
@@ -2947,6 +3004,16 @@ function breakInstant(hit) {
   const bid = chunkManager.getBlock(hit.x, hit.y, hit.z);
   const realId = bid || hit.id;
   chunkManager.setBlock(hit.x, hit.y, hit.z, 0);
+  farmingMgr.onBlockRemoved(hit.x, hit.y, hit.z);
+  // Tarla/çim/toprak kırıldığında üstündeki ekin, fidan veya yabani ot da kırılıp düşsün
+  try {
+    const abId = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+    if (abId && (isCropId(abId) || isSaplingId(abId) || abId === SHORT_GRASS_ID)) {
+      chunkManager.setBlock(hit.x, hit.y + 1, hit.z, 0);
+      farmingMgr.onBlockRemoved(hit.x, hit.y + 1, hit.z);
+      if (GAMEMODE === 'survival') spawnBlockDrop(abId, hit.x, hit.y + 1, hit.z);
+    }
+  } catch {}
   trackTorch(hit.x, hit.y, hit.z, 0);
   try { popUnsupportedTorches(hit.x, hit.y, hit.z); } catch {} // desteksiz meşale düşer (MC) ışık listesinden düşer
   if (realId === 22 || realId === 24) {
@@ -3019,6 +3086,16 @@ function breakInstant(hit) {
     } catch {}
     if (GAMEMODE === 'survival') effects?.spawnDrop(footId, hit.x, hit.y, hit.z, null, 'block');
     chunkManager.setBlock(hit.x, hit.y, hit.z, 0);
+  farmingMgr.onBlockRemoved(hit.x, hit.y, hit.z);
+  // Tarla/çim/toprak kırıldığında üstündeki ekin, fidan veya yabani ot da kırılıp düşsün
+  try {
+    const abId = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+    if (abId && (isCropId(abId) || isSaplingId(abId) || abId === SHORT_GRASS_ID)) {
+      chunkManager.setBlock(hit.x, hit.y + 1, hit.z, 0);
+      farmingMgr.onBlockRemoved(hit.x, hit.y + 1, hit.z);
+      if (GAMEMODE === 'survival') spawnBlockDrop(abId, hit.x, hit.y + 1, hit.z);
+    }
+  } catch {}
     return;
   }
   if (BLOCKS[hit.id]?.stair) stairMap.delete(tkey(hit.x, hit.y, hit.z));
@@ -3079,7 +3156,17 @@ function tryBucket(hit) {
       if (!info) return 'none';
       if (info.l !== 0) { toast(t('msg.bucketNotSource')); return 'bucket'; } // akan sıvı kapılanmaz
       const filled = info.t === FLUID_LAVA ? 141 : 140;
-      chunkManager.setBlock(hit.x, hit.y, hit.z, 0); // kaynak alınır
+      chunkManager.setBlock(hit.x, hit.y, hit.z, 0);
+  farmingMgr.onBlockRemoved(hit.x, hit.y, hit.z);
+  // Tarla/çim/toprak kırıldığında üstündeki ekin, fidan veya yabani ot da kırılıp düşsün
+  try {
+    const abId = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+    if (abId && (isCropId(abId) || isSaplingId(abId) || abId === SHORT_GRASS_ID)) {
+      chunkManager.setBlock(hit.x, hit.y + 1, hit.z, 0);
+      farmingMgr.onBlockRemoved(hit.x, hit.y + 1, hit.z);
+      if (GAMEMODE === 'survival') spawnBlockDrop(abId, hit.x, hit.y + 1, hit.z);
+    }
+  } catch {} // kaynak alınır
       swapHeldItem(filled);
       try { fluidSim?.pushNeighbors(hit.x, hit.y, hit.z); } catch {}
       renderHotbar();
@@ -3132,6 +3219,22 @@ function tryPlaceFromCross() {
       return 'sheared';
     }
   }
+  // ===== HAYVAN BESLEME / ÇİFTLEŞTİRME & BEBEK BÜYÜTME (Buğday 337, Havuç 205, Patates 206, Tohum 338) =====
+  if (selSlot && selKind === 'item' && (selSlot.id === 337 || selSlot.id === 205 || selSlot.id === 206 || selSlot.id === 338) && mobMgr) {
+    camera.getWorldDirection(_rayDirTmp);
+    _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
+    const hitAnimal = mobMgr.raycastMob(_rayEyeTmp, _rayDirTmp, 4.5);
+    if (hitAnimal) {
+      const res = mobMgr.feedMob(hitAnimal, selSlot.id, {
+        onHeartFx: (hx, hy, hz) => effects?.spawnHeartParticles(hx, hy, hz, 7),
+        onGrowthFx: (gx, gy, gz) => effects?.spawnBoneMealParticles(gx - 0.5, gy, gz - 0.5, 10),
+      });
+      if (res.fed) {
+        if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
+        return 'fed';
+      }
+    }
+  }
   // ===== ÇAKMAKTAŞI VE ÇELİK İLE CREEPER ATEŞLEME (MC 1.21.1) =====
   if (selSlot && selKind === 'item' && selSlot.id === 131 && mobMgr) {
     camera.getWorldDirection(_rayDirTmp);
@@ -3145,6 +3248,40 @@ function tryPlaceFromCross() {
     }
   }
   if (!hit) return 'none';
+  // ===== ÇAPA İLE TOPRAK ÇAPALAMA (Çim/Toprak -> Tarla Arazisi 293/294, MC 1.21.1) =====
+  if (selSlot && selKind === 'item' && ITEMS[selSlot.id]?.tool === 'hoe' && (hit.id === 1 || hit.id === 2)) {
+    const above = chunkManager.getBlock(hit.x, hit.y + 1, hit.z);
+    if (above === 0 || above === SHORT_GRASS_ID) {
+      if (above === SHORT_GRASS_ID) chunkManager.setBlock(hit.x, hit.y + 1, hit.z, 0);
+      farmingMgr.registerFarmland(hit.x, hit.y, hit.z, simGet, (x, y, z, id) => chunkManager.setBlock(x, y, z, id));
+      if (GAMEMODE === 'survival' && typeof selSlot.dur === 'number') {
+        selSlot.dur--;
+        if (selSlot.dur <= 0) inventory.hotbar[inventory.sel] = null;
+        renderHotbar();
+      }
+      return 'tilled';
+    }
+  }
+  // ===== KEMİK TOZU (336) İLE FİDAN / EKİN BÜYÜTME (MC 1.21.1) =====
+  if (selSlot && selKind === 'item' && selSlot.id === 336 && (isCropId(hit.id) || isSaplingId(hit.id))) {
+    const grew = farmingMgr.applyBoneMeal(hit.x, hit.y, hit.z, simGet, (x, y, z, id) => chunkManager.setBlock(x, y, z, id));
+    if (grew) {
+      try { effects?.spawnBoneMealParticles(hit.x, hit.y, hit.z, 12); } catch {}
+      if (GAMEMODE === 'survival') { inventory.consumeSelected(); renderHotbar(); }
+      return 'bonemeal';
+    }
+  }
+  // ===== TARLAYA EKİN EKME (Buğday Tohumu 338, Havuç 205, Patates 206 -> stage 0) =====
+  if (selSlot && selKind === 'item' && isFarmlandId(hit.id) && hit.ny === 1) {
+    const cropStart = selSlot.id === 338 ? 340 : selSlot.id === 205 ? 348 : selSlot.id === 206 ? 356 : 0;
+    if (cropStart && chunkManager.getBlock(hit.x, hit.y + 1, hit.z) === 0) {
+      if (GAMEMODE === 'survival' && !inventory.consumeSelected()) return 'none';
+      chunkManager.setBlock(hit.x, hit.y + 1, hit.z, cropStart);
+      farmingMgr.registerCrop(hit.x, hit.y + 1, hit.z);
+      renderHotbar();
+      return 'planted';
+    }
+  }
   // ===== MAKAS İLE BAL KABAĞI OYMA (198 -> 199 Oyulmuş Bal Kabağı, MC 1.21.1) =====
   if (selSlot && selKind === 'item' && selSlot.id === 142 && hit.id === 198) {
     const face = faceFromYaw();
@@ -3303,6 +3440,23 @@ function tryPlaceFromCross() {
     return 'placed';
   }
   if (BLOCKS[id]?.doorTop) { toast(t('msg.doorPlaceBottom')); return 'none'; }
+  // Fidan (296-299): yalnızca Çim (1), Toprak (2) veya Tarla (293/294) üstüne dikilir
+  if (isSaplingId(id)) {
+    const sup = chunkManager.getBlock(px, py - 1, pz);
+    if (sup !== 1 && sup !== 2 && !isFarmlandId(sup)) { toast('Fidan yalnızca çim veya toprak üzerine dikilebilir!'); return 'none'; }
+    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) return 'none';
+    chunkManager.setBlock(px, py, pz, id);
+    farmingMgr.registerSapling(px, py, pz);
+    renderHotbar();
+    return 'placed';
+  }
+  // Yaratıcıda Tarla bloğu (293) doğrudan konulduğunda nem sistemine kaydet
+  if (isFarmlandId(id)) {
+    if (GAMEMODE === 'survival' && !inventory.consumeSelected()) return 'none';
+    farmingMgr.registerFarmland(px, py, pz, simGet, (x, y, z, bid) => chunkManager.setBlock(x, y, z, bid));
+    renderHotbar();
+    return 'placed';
+  }
   // Yatak (16 renk): 2 blok uzunluğunda (ayak oyuncuya yakın + baş bakılan yönde ileri, MC 1.21.1)
   if (BLOCKS[id]?.bedFoot) {
     const color = bedColorOfBlock(id);
@@ -4279,12 +4433,31 @@ function animate() {
           if (bid === 6 && Math.random() < 0.015) {
             effects?.spawnDrop(200, bx, by, bz, null, 'item'); // Meşe yaprağından Elma (%1.5)
           }
+          if (Math.random() < 0.05) {
+            const sap = bid === 67 ? SAPLING_IDS.birch : bid === 70 ? SAPLING_IDS.spruce : SAPLING_IDS.oak;
+            effects?.spawnDrop(sap, bx, by, bz, null, 'block'); // Doğal yaprak çürümesinden %5 Fidan!
+          }
         }
         // Komşu dış yapraklara dalga hâlinde yayıl
         scheduleLeafDecayAround(bx, by, bz, 1);
         if (--budget <= 0) break;
       }
     }
+  }
+
+  // MC 1.21.1 Tarım, Fidan & Çim Yayılması motoru (Host otoriter, 2 Hz)
+  if (chunkManager && !paused && !(mpMgr?.active && !mpMgr.isHost)) {
+    try {
+      const isDaylight = timeOfDay < 13000 || timeOfDay > 23000;
+      farmingMgr.update(simDt, {
+        getBlock: simGet,
+        setBlock: (x, y, z, id) => chunkManager.setBlock(x, y, z, id),
+        isDaylight,
+        onCropPop: (cid, x, y, z) => {
+          if (GAMEMODE === 'survival') spawnBlockDrop(cid, x, y, z);
+        },
+      });
+    } catch {}
   }
 
   // Fırlatılan Ender İncisi & Kartopu güncellemesi
@@ -4295,8 +4468,14 @@ function animate() {
   // Gece Mob Sistemi: Zombi, İskelet, Creeper, Örümcek güncellemesi
   if (chunkManager && mobMgr && !paused) {
     try {
+      const heldSlotMob = inventory ? inventory.selectedSlot() : null;
+      const heldItemIdMob = heldSlotMob && (heldSlotMob.kind || defaultKindOf(heldSlotMob.id)) === 'item' ? heldSlotMob.id : 0;
       mobMgr.update(simDt, {
         playerPos: player.pos,
+        heldItemId: heldItemIdMob,
+        onHeartFx: (hx, hy, hz) => effects?.spawnHeartParticles(hx, hy, hz, 6),
+        onGrowthFx: (gx, gy, gz) => effects?.spawnBoneMealParticles(gx - 0.5, gy, gz - 0.5, 10),
+        onBreedXp: (bx, by, bz, amount) => spawnXpAt(bx, by, bz, amount),
         // Host: bağlı tüm oyuncuların çevresinde spawn; istemcide zaten yerel spawner kapalı.
         playerCenters: [player.pos, ...(mpMgr?.active && mpMgr.isHost ? [...mpMgr.peers.values()].map((p) => p.pos) : [])],
         timeOfDay,
@@ -4585,6 +4764,7 @@ function resetWorldSessionState() {
   try { furnaceMgr?.clear(); } catch {}
   try { doorMgr?.clear(); } catch {}
   try { chestMgr?.clear(); } catch {}
+  try { farmingMgr?.clear(); } catch {}
   try { mobMgr?.clear(); if (mobMgr) mobMgr.remoteDriven = false; } catch {}
   try { fallSim?.clear(); fluidSim?.clear(); tntSim?.clear(); } catch {}
   try { effects?.clearAll?.(); } catch {}
@@ -4984,8 +5164,8 @@ async function enterWorld(id, opts = null) {
           const m = mobMgr.summon(mobType, sx, sy, sz);
           return m ? { ok: true } : { ok: false, msg: 'Bilinmeyen mob: ' + mobType };
         },
-        onChatSend: (text) => {
-          try { window.__mp?.sendChat?.(text); } catch {}
+        onChatSend: (text, opts) => {
+          try { window.__mp?.sendChat?.(text, opts); } catch {}
         },
         sendPrivateMsg: (target, text) => {
           try { return !!window.__mp?.sendPrivateMessage?.(target, text); } catch { return false; }
@@ -5068,6 +5248,7 @@ async function enterWorld(id, opts = null) {
       try { playerInsideGates.clear(); } catch {}
       try { persistentLeaves.clear(); if (Array.isArray(saved?.persistentLeaves)) { for (const k of saved.persistentLeaves) persistentLeaves.add(String(k)); } } catch {}
       try { chestMgr.clear(); if (saved?.chests) chestMgr.load(saved.chests); } catch {}
+      try { farmingMgr.clear(); if (saved?.farming) farmingMgr.load(saved.farming); } catch {}
       try { tntSim.clear(); if (saved?.tnt) tntSim.load(saved.tnt, scene, fallFaceMaterial); } catch {}
       if (saved?.pos) {
         player.pos.set(saved.pos[0], saved.pos[1], saved.pos[2]);
@@ -5225,10 +5406,35 @@ async function enterWorld(id, opts = null) {
           player.vel.set(0, 0, 0);
           toast(`${by} seni ışınladı!`);
         },
-        onHostShutdown: async (reason) => {
-          toast(reason || 'Host sunucuyu kapattı. Sunucular ekranına dönülüyor...');
+        onHostShutdown: async (info) => {
           await exitToMenu(false);
-          if (typeof window.__openMultiMenu === 'function') window.__openMultiMenu();
+          const isObj = info && typeof info === 'object';
+          const kind = isObj ? info.kind : 'disconnect';
+          const reason = isObj ? info.reason : (info || 'Sunucu bağlantısı kapatıldı.');
+          const by = isObj ? info.by : '';
+          const modal = document.getElementById('disconnectModal');
+          if (modal && (kind === 'kick' || kind === 'ban')) {
+            const titleEl = document.getElementById('dcTitle');
+            const iconEl = document.getElementById('dcIcon');
+            const reasonEl = document.getElementById('dcReason');
+            const byEl = document.getElementById('dcBy');
+            const backBtn = document.getElementById('dcBackBtn');
+            modal.classList.toggle('dc-ban', kind === 'ban');
+            if (iconEl) iconEl.textContent = kind === 'ban' ? '🚫' : '⚠️';
+            if (titleEl) titleEl.textContent = kind === 'ban' ? 'Sunucudan Banlandın' : 'Sunucudan Atıldın';
+            if (reasonEl) reasonEl.textContent = reason;
+            if (byEl) byEl.textContent = by ? `İşlemi yapan yetkili: ${by}` : '';
+            if (backBtn) {
+              backBtn.onclick = () => {
+                modal.classList.add('hidden');
+                if (typeof window.__openMultiMenu === 'function') window.__openMultiMenu();
+              };
+            }
+            modal.classList.remove('hidden');
+          } else {
+            toast(reason);
+            if (typeof window.__openMultiMenu === 'function') window.__openMultiMenu();
+          }
         },
         getLocalState: () => {
           const sel = inventory ? inventory.selectedSlot() : null;
