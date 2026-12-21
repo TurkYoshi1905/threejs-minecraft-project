@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MIN_Y, MAX_Y, SEA_LEVEL, REACH, EYE, PW, PH, RENDER_DISTANCE, DEFAULT_SEED, SAVE_AUTOSAVE_MS } from './core/config.js';
+import { MIN_Y, MAX_Y, SEA_LEVEL, REACH, REACH_SURVIVAL, REACH_CREATIVE, EYE, EYE_SNEAK, EYE_SWIM, PW, PH, PH_SNEAK, PH_SWIM, RENDER_DISTANCE, DEFAULT_SEED, SAVE_AUTOSAVE_MS } from './core/config.js';
 import { BLOCKS, HOTBAR_DEFAULT, BREAK_TIME, defaultKindOf, faceTextureName, bedColorOfBlock, bedFootIdOfColor, BED_HEAD_BY_COLOR } from './world/blocks.js';
 import { ITEMS, breakInfo, armorReduction } from './world/items.js';
 import { buildAtlas } from './core/atlas.js';
@@ -31,7 +31,7 @@ import { XPManager } from './world/xp.js';
 import { initCustomTooltip } from './ui/tooltip.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig } from './core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js';
 import { SignManager } from './world/signs.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
@@ -516,8 +516,13 @@ function onLadder(px, py, pz) {
   const b1 = getBlock(bx, Math.floor(py + 1.0), bz);
   return b0 === 197 || b1 === 197;
 }
+function getReach() {
+  return GAMEMODE === 'creative' ? REACH_CREATIVE : REACH_SURVIVAL;
+}
 function currentPlayerHeight() {
-  return player.swimming ? 0.6 : PH;
+  if (player.swimming) return PH_SWIM;
+  if (player.sneaking && !player.flying) return PH_SNEAK;
+  return PH;
 }
 // Kapı kanadının kesin dünya AABB kutusu (mesherCore.js addDoor ile birebir, sıfır nokta-örnekleme boşluğu!).
 // Açık kanat 0.1875 kalınlığında olduğundan oyuncu AABB'siyle sürekli (continuous) AABB-AABB kesişimi yapılır;
@@ -572,7 +577,9 @@ function collides(px, py, pz, customH = null) {
   const h = customH ?? currentPlayerHeight();
   // Önce tüm kapı kanatlarıyla kesin AABB-AABB çarpışma kontrolü (açık kapı kanadından asla geçilemez!)
   try { if (doorCollidesBox(px, py, pz, PW, h)) return true; } catch {}
-  const samples = h <= 0.7 ? [0.005, h * 0.5, h - 0.05] : [0.005, 0.45, 0.95, 1.40, h - 0.05];
+  const samples = h <= 0.7
+    ? [0.005, h * 0.5, h - 0.03]
+    : (h <= 1.55 ? [0.005, 0.45, 0.95, h - 0.03] : [0.005, 0.45, 0.95, 1.40, h - 0.03]);
   // 3x3 ayak izi (köşeler + orta kenar + merkez)
   for (const dx of [-PW, 0, PW]) for (const dz of [-PW, 0, PW]) for (const dy of samples) {
     if (solidAt(px + dx, py + dy, pz + dz)) return true;
@@ -629,6 +636,20 @@ function movePlayer(dt, allowInput = true) {
     }
   } else if (player.swimming) {
     if (!collides(player.pos.x, player.pos.y, player.pos.z, PH)) player.swimming = false;
+  }
+
+  // MC 1.21.1 Zorunlu Eğilme (Forced Crouch): Shift bırakılsa bile üstte 1.5 blokluk alçak tavan varsa
+  // oyuncu başını çarpmadan eğili kalır; tavan açıldığı an otomatik doğrulur!
+  if (!player.flying && !player.swimming) {
+    const sneakKeyHeld = allowInput && !!(keys[getBind('sneak')] || keys['ShiftRight']);
+    if (sneakKeyHeld) {
+      player.sneaking = true;
+      player.sprinting = false;
+    } else if (player.sneaking) {
+      if (!collides(player.pos.x, player.pos.y, player.pos.z, PH)) {
+        player.sneaking = false;
+      }
+    }
   }
 
   const spdLv = statusEffects.levelOf('speed');
@@ -2348,7 +2369,7 @@ let localSwingT = 0;
 
 function ensureLocalPlayerModel() {
   const url = getActiveSkinUrl();
-  const wantSlim = url.includes('alex.png');
+  const wantSlim = getSkinSlim();
   if (!localPlayerModel || localPlayerSlim !== wantSlim) {
     if (localPlayerModel) {
       scene.remove(localPlayerModel.root);
@@ -2369,7 +2390,7 @@ window.addEventListener('mc-cape-change', (ev) => {
 window.addEventListener('mc-skin-change', (ev) => {
   if (!localPlayerModel) return;
   const url = ev.detail?.url || getActiveSkinUrl();
-  const wantSlim = url.includes('alex.png');
+  const wantSlim = typeof ev.detail?.slim === 'boolean' ? ev.detail.slim : getSkinSlim();
   if (wantSlim !== localPlayerSlim) {
     ensureLocalPlayerModel();
   } else {
@@ -2619,8 +2640,10 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => {
   keys[e.code] = false;
-  // Shift bırakma her koşulda eğilmeyi iptal eder (panel açıkken takılı kalma yok)
-  if (e.code === getBind('sneak') || e.code === 'ShiftRight') player.sneaking = false;
+  // Shift bırakıldığında üstte alçak tavan yoksa doğrul (alçak tavan varsa movePlayer zorunlu eğili tutar)
+  if (e.code === getBind('sneak') || e.code === 'ShiftRight') {
+    if (!collides(player.pos.x, player.pos.y, player.pos.z, PH)) player.sneaking = false;
+  }
   if (e.code === getBind('forward') || e.code === getBind('sprint')) {
     player.sprinting = false;
   }
@@ -3089,7 +3112,7 @@ function tryPlaceFromCross() {
   const heldItem = inventory?.selectedSlot();
   const heldBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && (heldItem.id === 139 || heldItem.id === 140 || heldItem.id === 141));
   const heldEmptyBucket = !!(heldItem && (heldItem.kind || 'item') === 'item' && heldItem.id === 139);
-  const hit = raycastVoxel(eye, dir, REACH, { includeFluids: heldEmptyBucket });
+  const hit = raycastVoxel(eye, dir, getReach(), { includeFluids: heldEmptyBucket });
   // ===== MAKAS İLE KOYUN KIRKMA (MC 1.21.1) =====
   const selSlot = inventory?.selectedSlot();
   const selKind = selSlot ? (selSlot.kind || defaultKindOf(selSlot.id)) : null;
@@ -3461,7 +3484,7 @@ function pickBlockFromCross() {
       }
     }
   }
-  const hit = raycastVoxel(eye, dir, REACH);
+  const hit = raycastVoxel(eye, dir, getReach());
   if (!hit) return;
   const raw = hit.id;
   if (!BLOCKS[raw]) return; // eşya değil (donanımsal blok)
@@ -3509,7 +3532,7 @@ function tryBreakFromCross() {
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
   const eye = player.pos.clone(); eye.y += EYE;
-  const hit = raycastVoxel(eye, dir, REACH);
+  const hit = raycastVoxel(eye, dir, getReach());
   if (hit) breakInstant(hit);
 }
 // MC 1.21.1 Kritik Vuruş koşulu (Sprint aktifken de çalışır!):
@@ -3593,7 +3616,7 @@ document.addEventListener('mousedown', (e) => {
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
       const eye = player.pos.clone(); eye.y += EYE;
-      const hit = raycastVoxel(eye, dir, REACH);
+      const hit = raycastVoxel(eye, dir, getReach());
       if (hit) breakInstant(hit);
       mouseL = true; creativeBreakCd = CREATIVE_BREAK_INTERVAL; // basılı tutunca sürekli kır (MC)
     }
@@ -3833,7 +3856,7 @@ function animate() {
     chunkManager.processQueues();
     chunkManager.processSaves(1);
   }
-  const targetEye = sleepState ? 0.32 : (player.swimming ? 0.45 : ((player.sneaking && !player.flying) ? (EYE - 0.35) : EYE));
+  const targetEye = sleepState ? 0.32 : (player.swimming ? EYE_SWIM : ((player.sneaking && !player.flying) ? EYE_SNEAK : EYE));
   currentEye += (targetEye - currentEye) * Math.min(1, dt * 15);
   // Yumuşak basamak/merdiven kamera geçişi (cameraStepOffset -> 0 sönümleme)
   if (Math.abs(cameraStepOffset) > 0.0005) cameraStepOffset *= Math.exp(-dt * 18);
@@ -4001,7 +4024,7 @@ function animate() {
   }
   // ---- su altı (MC gibi: yoğun mavi fog + perde) ----
   {
-    const headY = player.pos.y + EYE;
+    const headY = player.pos.y + currentEye;
     const headBid = chunkManager ? getBlock(Math.floor(camera.position.x), Math.floor(headY), Math.floor(camera.position.z)) : 0;
     const uw = fluidTypeOf(headBid) === FLUID_WATER;
     if (uw !== headUnderwater) {
@@ -4064,7 +4087,7 @@ function animate() {
   if (locked && chunkManager && !player.dead) {
     camera.getWorldDirection(_rayDirTmp);
     _rayEyeTmp.set(player.pos.x, player.pos.y + currentEye, player.pos.z);
-    const hit = raycastVoxel(_rayEyeTmp, _rayDirTmp, REACH);
+    const hit = raycastVoxel(_rayEyeTmp, _rayDirTmp, getReach());
     if (hit && !DBG_NOHIGHLIGHT && SHOW_SELECTION) {
       highlight.visible = true;
       if (hit.id === 21) {

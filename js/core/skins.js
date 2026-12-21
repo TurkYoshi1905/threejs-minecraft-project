@@ -6,8 +6,13 @@ import { createExtrudedItemMesh, createLanternMesh, createTorchMesh } from './it
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
+const KEY_SLIM = 'mc_skin_slim_v1';     // '1' | '0' (Klasik 4px vs İnce 3px Alex kolu)
+const KEY_SKIN_ID = 'mc_skin_id_v1';    // mağazada "Kullanılıyor ✓" rozeti için aktif skin id
 const KEY_CAPE_ID = 'mc_cape_id_v1';    // '' | preset id | 'custom'
 const KEY_CAPE_DATA = 'mc_cape_data_v1'; // data:image/png;base64,...
+
+// Gerçek MC 1.21.1 Oyuncu Model Ölçeği: 32 piksel (12 bacak + 12 gövde + 8 kafa) = TAM 1.80 blok!
+export const PLAYER_PIXEL_SCALE = 1.8 / 32; // 0.05625 blok/piksel
 
 // Yerel, %100 offline + CORS-sorunsuz yüksek kaliteli 64x32 Minecraft Pelerin kataloğu
 export const CAPE_CATALOG = [
@@ -165,22 +170,54 @@ export function getActiveSkinUrl() {
   return 'textures/entity/steve.png';
 }
 
-export function setSkinPreset(preset) {
+export function getSkinSlim() {
   try {
-    localStorage.setItem(KEY_PRESET, preset === 'alex' ? 'alex' : preset === 'custom' ? 'custom' : 'steve');
-  } catch {}
-  window.dispatchEvent(new CustomEvent('mc-skin-change', { detail: { url: getActiveSkinUrl(), preset } }));
+    const v = localStorage.getItem(KEY_SLIM);
+    if (v === '1') return true;
+    if (v === '0') return false;
+    return getSkinState().preset === 'alex';
+  } catch {
+    return false;
+  }
 }
 
-export function setCustomSkinDataUrl(dataUrl) {
+export function setSkinSlim(slim) {
+  try { localStorage.setItem(KEY_SLIM, slim ? '1' : '0'); } catch {}
+}
+
+export function getActiveSkinId() {
+  try {
+    const id = localStorage.getItem(KEY_SKIN_ID);
+    if (id) return id;
+    return getSkinState().preset || 'steve';
+  } catch {
+    return 'steve';
+  }
+}
+
+export function setSkinPreset(preset, slimOverride = null) {
+  const norm = preset === 'alex' ? 'alex' : preset === 'custom' ? 'custom' : 'steve';
+  try {
+    localStorage.setItem(KEY_PRESET, norm);
+    localStorage.setItem(KEY_SKIN_ID, norm);
+    if (slimOverride !== null) localStorage.setItem(KEY_SLIM, slimOverride ? '1' : '0');
+    else localStorage.setItem(KEY_SLIM, norm === 'alex' ? '1' : '0');
+  } catch {}
+  window.dispatchEvent(new CustomEvent('mc-skin-change', { detail: { url: getActiveSkinUrl(), preset: norm, slim: getSkinSlim() } }));
+}
+
+export function setCustomSkinDataUrl(dataUrl, opts = {}) {
   if (!dataUrl || !dataUrl.startsWith('data:image/')) return false;
   try {
     localStorage.setItem(KEY_CUSTOM, dataUrl);
     localStorage.setItem(KEY_PRESET, 'custom');
+    if (opts.skinId) localStorage.setItem(KEY_SKIN_ID, String(opts.skinId));
+    else localStorage.setItem(KEY_SKIN_ID, 'custom');
+    if (typeof opts.slim === 'boolean') localStorage.setItem(KEY_SLIM, opts.slim ? '1' : '0');
   } catch {
     return false;
   }
-  window.dispatchEvent(new CustomEvent('mc-skin-change', { detail: { url: dataUrl, preset: 'custom' } }));
+  window.dispatchEvent(new CustomEvent('mc-skin-change', { detail: { url: dataUrl, preset: 'custom', slim: getSkinSlim() } }));
   return true;
 }
 
@@ -240,13 +277,13 @@ function armorMaterialOf(id) {
 // Tam eklemli MC 1.21.1 Oyuncu 3D Modeli (Skin Viewer + F5 + Multiplayer için ortak)
 export function buildPlayerModel(skinUrl, isSlim = null) {
   const resolvedUrl = skinUrl || getActiveSkinUrl();
-  const slim = isSlim !== null ? !!isSlim : resolvedUrl.includes('alex.png');
+  const slim = isSlim !== null ? !!isSlim : (resolvedUrl === getActiveSkinUrl() ? getSkinSlim() : resolvedUrl.includes('alex.png'));
   const tex = loadPixelTexture(resolvedUrl);
   const baseMat = new THREE.MeshLambertMaterial({ map: tex });
   const overMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
 
   const root = new THREE.Group();
-  const S = 1 / 16; // 16 piksel = 1 blok (toplam boy ~1.8 blok)
+  const S = PLAYER_PIXEL_SCALE; // 1.80 / 32 = 0.05625 (ayak tabanından kafa tepesine TAM 1.80 blok!)
 
   // Kafa (pivot boyun: y = 24px = 1.50m) — MC 1.21.1 rotasyon sırası: 'YXZ', roll (Z) her zaman 0!
   const headPivot = new THREE.Group();
@@ -527,7 +564,7 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
 
 // MC 1.21.1 Ortak 3D Oyuncu Kinematiği (F5 Yerel + Çok Oyunculu Uzak Oyuncular)
 export function updatePlayerRig(model, st, dt) {
-  const S = 1 / 16;
+  const S = PLAYER_PIXEL_SCALE; // 1.80 / 32 = 0.05625 blok/piksel
   const parts = model.parts;
   const armX = model.slim ? 5.5 : 6;
   const moveSpd = st.moveSpd || 0;

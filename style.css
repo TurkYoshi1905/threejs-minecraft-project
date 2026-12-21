@@ -540,10 +540,10 @@ html, body {
 }
 #chestHot {
   display: grid;
-  grid-template-columns: repeat(10, var(--ui-slot));
-  grid-auto-rows: var(--ui-slot);
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 3px;
-  width: fit-content;
+  width: var(--inv-9-w);
+  box-sizing: border-box;
   background: #8b8b8b;
   padding: 3px;
   border: 2px solid;
@@ -854,9 +854,9 @@ body.at-border::after {
   box-shadow: inset 3px 3px 0 #ffffff, inset -3px -3px 0 #555555, 0 20px 56px rgba(0,0,0,0.72);
   border-radius: 2px;
   padding: 12px 14px;
-  width: min(calc(11 * var(--ui-slot) + 104px), 96vw);
+  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 58px), 96vw);
   max-width: 96vw;
-  max-height: min(92vh, 780px);
+  max-height: min(92vh, 800px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -865,9 +865,9 @@ body.at-border::after {
   font-size: 13px;
 }
 #invPanel.creative-mode .inv-box {
-  width: min(calc(11 * var(--ui-slot) + 104px), 96vw);
+  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 58px), 96vw);
   max-width: 96vw;
-  max-height: min(92vh, 780px);
+  max-height: min(92vh, 800px);
 }
 #tablePanel .inv-box,
 #furnacePanel .inv-box,
@@ -924,14 +924,14 @@ body.at-border::after {
 #invCursorInfo { font-size: 11px; opacity: 0.78; margin-bottom: 5px; flex-shrink: 0; }
 #invGrid {
   display: grid;
-  grid-template-columns: repeat(11, var(--ui-slot));
-  grid-auto-rows: var(--ui-slot);
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-auto-rows: auto;
   gap: 3px;
   align-content: start;
   justify-content: start;
   margin-bottom: 8px;
   flex: 1 1 auto;
-  min-height: 108px;
+  min-height: 112px;
   width: 100%;
   box-sizing: border-box;
   overflow-y: auto;
@@ -944,9 +944,9 @@ body.at-border::after {
   scrollbar-color: #b8b8b8 #555555;
 }
 #invGrid .inv-slot {
-  width: var(--ui-slot);
-  height: var(--ui-slot);
-  aspect-ratio: auto;
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1;
   box-sizing: border-box;
 }
 /* MC 1.21.1 Özel Piksel-Keskin Kaydırma Çubuğu (Scrollbar) */
@@ -1022,12 +1022,17 @@ body.at-border::after {
     height: 42px;
   }
 }
-#invMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; }
-#tableMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; background: #8b8b8b; padding: 3px; margin-top: 2px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
-#tableHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; background: #8b8b8b; padding: 3px; margin-top: 2px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
-#invHot { display: grid; grid-template-columns: repeat(10, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: fit-content; }
+#invMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: var(--inv-9-w); box-sizing: border-box; }
+#tableMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: var(--inv-9-w); box-sizing: border-box; background: #8b8b8b; padding: 3px; margin-top: 2px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
+#tableHot { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; width: var(--inv-9-w); box-sizing: border-box; background: #8b8b8b; padding: 3px; margin-top: 2px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; }
+#invHot { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; width: var(--inv-9-w); box-sizing: border-box; }
 #invMain, #invHot { background: #8b8b8b; padding: 3px; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737; box-sizing: border-box; }
 #invHot { margin-top: 2px; }
+#invHot .inv-slot, #tableHot .inv-slot, #furnHot .inv-slot, #chestHot .inv-slot {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1;
+}
 .inv-sub { font-size: 12px; margin: 6px 0 3px; font-weight: bold; color: #3f3f3f; flex-shrink: 0; }
 .inv-slot {
   width: var(--ui-slot); height: var(--ui-slot);
@@ -1224,10 +1229,10 @@ body.at-border::after {
 }
 #furnHot {
   display: grid;
-  grid-template-columns: repeat(10, var(--ui-slot));
-  grid-auto-rows: var(--ui-slot);
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 3px;
-  width: fit-content;
+  width: var(--inv-9-w);
+  box-sizing: border-box;
   background: #8b8b8b;
   padding: 3px;
   border: 2px solid;
@@ -3141,6 +3146,26 @@ body.at-border::after {
   overflow-x: hidden;
   padding: 14px;
   background: #13151a;
+  scrollbar-width: thin;
+  scrollbar-color: #3d4354 #13151a;
+}
+.ss-grid-wrap::-webkit-scrollbar,
+.ss-preview-col::-webkit-scrollbar {
+  width: 9px;
+}
+.ss-grid-wrap::-webkit-scrollbar-track,
+.ss-preview-col::-webkit-scrollbar-track {
+  background: #13151a;
+}
+.ss-grid-wrap::-webkit-scrollbar-thumb,
+.ss-preview-col::-webkit-scrollbar-thumb {
+  background: #3b4150;
+  border: 2px solid #13151a;
+  border-radius: 4px;
+}
+.ss-grid-wrap::-webkit-scrollbar-thumb:hover,
+.ss-preview-col::-webkit-scrollbar-thumb:hover {
+  background: #555e73;
 }
 .ss-grid {
   display: grid;
@@ -3219,27 +3244,131 @@ body.at-border::after {
   color: #959fb2;
   font-size: 13px;
 }
+.ss-card.equipped {
+  border-color: #4f9e48;
+}
+.ss-card-equipped {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  background: #2f7d2a;
+  border: 1px solid #72d669;
+  color: #fff;
+  font-size: 12px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ss-card-thumb img.ss-thumb-head {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
 .ss-preview-col {
-  width: clamp(245px, 28%, 290px);
+  width: clamp(256px, 29%, 300px);
   flex-shrink: 0;
   background: #1c1f26;
   border-left: 2px solid #101216;
-  padding: 14px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3d4354 #1c1f26;
 }
 .ss-preview-stage {
-  width: 230px;
-  height: 270px;
+  position: relative;
+  width: 232px;
+  height: 250px;
   background: radial-gradient(circle at 50% 45%, #2a303d 0%, #14171e 100%);
   border: 2px solid #353a47;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
+.ss-preview-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 18, 24, 0.72);
+  color: #cfe0ff;
+  font-size: 11px;
+  font-weight: 700;
+  z-index: 2;
+}
+.ss-preview-loading.hidden { display: none !important; }
+.ss-ctrl-group {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  align-items: center;
+}
+.ss-ctrl-group.hidden { display: none !important; }
+.ss-seg {
+  flex: 1;
+  display: flex;
+  background: #12141a;
+  border: 1px solid #3a4050;
+  padding: 2px;
+  gap: 2px;
+}
+.ss-seg-btn {
+  flex: 1;
+  background: transparent;
+  color: #b7c0d0;
+  border: none;
+  padding: 5px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-seg-btn:hover { background: #262b36; color: #fff; }
+.ss-seg-btn.active { background: #365c34; color: #fff; }
+.ss-flip-btn {
+  flex: 0 0 34px !important;
+  height: 28px;
+  padding: 0 !important;
+  font-size: 14px !important;
+}
+.ss-selected-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ss-using-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #c8ffc4;
+  background: #275e24;
+  border: 1px solid #5fc257;
+  padding: 2px 6px;
+}
+.ss-using-badge.hidden { display: none !important; }
+.ss-upload-btn {
+  width: 100%;
+  box-sizing: border-box;
+  background: #2a2f3b;
+  color: #dce3f0;
+  border: 1px solid #495166;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-upload-btn:hover { background: #373e4f; color: #fff; border-color: #6c7794; }
+.ss-upload-btn.hidden { display: none !important; }
+.ss-status.err { color: #ff8e8e; }
 .ss-preview-controls { display: flex; gap: 6px; width: 100%; }
 .ss-mini-btn {
   flex: 1;
@@ -3347,14 +3476,15 @@ body.at-border::after {
    Dış modal ASLA scrollbar çıkarmaz; yalnız ortadaki #invGrid kaydırılır!
    ===================================================================== */
 :root {
-  --ui-slot: clamp(36px, min(4.2vw, 5.2vh), 54px);
+  --ui-slot: clamp(38px, min(4.5vw, 5.5vh), 58px);
+  --inv-9-w: calc(9 * var(--ui-slot) + 8 * 3px + 10px);
 }
 
 #invPanel .inv-box,
 #tablePanel .inv-box,
 #furnacePanel .inv-box,
 #chestPanel .inv-box {
-  max-height: min(92vh, 780px);
+  max-height: min(92vh, 800px);
   max-width: 96vw;
   display: flex;
   flex-direction: column;
@@ -3365,7 +3495,7 @@ body.at-border::after {
   height: auto;
 }
 #invPanel.creative-mode .inv-box {
-  height: min(88vh, 740px);
+  height: min(90vh, 770px);
 }
 #chestGrid {
   flex: 0 1 auto;
@@ -3378,7 +3508,7 @@ body.at-border::after {
 
 @media (max-height: 820px), (max-width: 1400px) {
   :root {
-    --ui-slot: clamp(32px, min(3.6vw, 4.5vh), 44px);
+    --ui-slot: clamp(34px, min(3.8vw, 4.6vh), 46px);
   }
   .inv-box {
     padding: 8px 10px !important;
@@ -3399,7 +3529,7 @@ body.at-border::after {
     grid-template-columns: repeat(9, var(--ui-slot)) !important;
   }
   #invHot, #tableHot, #furnHot, #chestHot {
-    grid-template-columns: repeat(10, var(--ui-slot)) !important;
+    grid-template-columns: repeat(10, minmax(0, 1fr)) !important;
   }
   .recipe-book-panel {
     max-height: 86vh !important;
