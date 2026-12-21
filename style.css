@@ -887,7 +887,7 @@ body.at-border::after {
   box-shadow: inset 3px 3px 0 #ffffff, inset -3px -3px 0 #555555, 0 20px 56px rgba(0,0,0,0.72);
   border-radius: 2px;
   padding: 12px 14px;
-  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 58px), 96vw);
+  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 76px), 96vw);
   max-width: 96vw;
   max-height: min(92vh, 800px);
   display: flex;
@@ -898,7 +898,7 @@ body.at-border::after {
   font-size: 13px;
 }
 #invPanel.creative-mode .inv-box {
-  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 58px), 96vw);
+  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 76px), 96vw);
   max-width: 96vw;
   max-height: min(92vh, 800px);
 }
@@ -3534,13 +3534,11 @@ body.at-border::after {
 #invPanel.creative-mode .inv-box {
   height: auto;
   max-height: min(94vh, 820px);
-  width: min(calc(var(--inv-9-w) + 58px), 96vw);
+  width: min(calc(var(--inv-9-w) + var(--ui-slot) + 76px), 96vw);
 }
-/* Yaratıcı envanterde zırh/sol-el sütunu yok (MC davranışı); içerik taşarsa yalnız #invGrid kayar */
-#invPanel.creative-mode .armor-col { display: none; }
-#invPanel.creative-mode .inv-bag-and-armor { justify-content: center; }
-#invPanel.creative-mode #invTabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-#invPanel.creative-mode #invTabs button { flex: 0 0 auto; }
+/* Sekmeler: yatay scroll YOK — 2 satıra sarılır, arama kutusu daima görünür (klasik MC düzeni) */
+#invPanel.creative-mode #invTabs { flex-wrap: wrap; overflow-x: visible; }
+#invPanel.creative-mode #invTabs button { flex: 0 1 auto; }
 #invGrid { min-height: 0; }
 #chestGrid {
   flex: 0 1 auto;
