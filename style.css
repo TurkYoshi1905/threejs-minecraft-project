@@ -3529,10 +3529,19 @@ body.at-border::after {
 }
 #invPanel .inv-box {
   height: auto;
+  max-height: min(94vh, 820px);
 }
 #invPanel.creative-mode .inv-box {
-  height: min(90vh, 770px);
+  height: auto;
+  max-height: min(94vh, 820px);
+  width: min(calc(var(--inv-9-w) + 58px), 96vw);
 }
+/* Yaratıcı envanterde zırh/sol-el sütunu yok (MC davranışı); içerik taşarsa yalnız #invGrid kayar */
+#invPanel.creative-mode .armor-col { display: none; }
+#invPanel.creative-mode .inv-bag-and-armor { justify-content: center; }
+#invPanel.creative-mode #invTabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+#invPanel.creative-mode #invTabs button { flex: 0 0 auto; }
+#invGrid { min-height: 0; }
 #chestGrid {
   flex: 0 1 auto;
   min-height: 0;
@@ -3588,7 +3597,8 @@ body.at-border::after {
     --hotbar-w: clamp(430px, 52vw, 540px);
   }
   #invPanel.creative-mode .inv-box {
-    height: 94vh;
+    height: auto;
+    max-height: 96vh;
   }
   #invTabs button {
     padding: 3px 6px !important;
