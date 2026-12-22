@@ -24,6 +24,7 @@ export class ArrowManager {
   constructor(scene) {
     this.scene = scene;
     this.arrows = [];
+    this._nextNetId = 1;
   }
 
   /**
@@ -46,6 +47,7 @@ export class ArrowManager {
     this.scene.add(mesh);
 
     const arrow = {
+      netId: opts.netId != null ? String(opts.netId) : 'a' + (this._nextNetId++),
       mesh,
       pos: new THREE.Vector3(pos.x, pos.y, pos.z),
       vel: new THREE.Vector3(vel.x, vel.y, vel.z),
@@ -64,6 +66,12 @@ export class ArrowManager {
     };
     this.arrows.push(arrow);
     return arrow;
+  }
+
+  removeByNetId(netId) {
+    const idx = this.arrows.findIndex((a) => a.netId === String(netId));
+    if (idx >= 0) { this._removeAt(idx); return true; }
+    return false;
   }
 
   _orientMesh(mesh, vx, vy, vz) {
@@ -138,12 +146,12 @@ export class ArrowManager {
         }
 
         // Oyuncu yaklaşınca oku otomatik topla (sadece canPickup:true olanlar)
-        if (a.canPickup && !a.remote && playerPos && a.age >= a.pickupDelay) {
-          const py = playerPos.y + playerHeight * 0.5;
+        // Silindir testi: yatay <=1.35 ve ok gövde yüksekliği aralığında (tavana saplanan ok da alınabilir)
+        if (a.canPickup && playerPos && a.age >= a.pickupDelay) {
           const dx = a.pos.x - playerPos.x;
-          const dy = a.pos.y - py;
           const dz = a.pos.z - playerPos.z;
-          if (dx * dx + dy * dy + dz * dz <= ARROW_PICKUP_DIST * ARROW_PICKUP_DIST) {
+          const dyOk = a.pos.y >= playerPos.y - 0.4 && a.pos.y <= playerPos.y + playerHeight + 0.4;
+          if (dyOk && dx * dx + dz * dz <= ARROW_PICKUP_DIST * ARROW_PICKUP_DIST) {
             if (onPickupArrow && onPickupArrow(a) !== false) {
               this._removeAt(i);
               continue;

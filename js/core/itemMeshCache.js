@@ -235,8 +235,8 @@ export function createShieldMesh(scale = 1.0) {
   uv.needsUpdate = true;
   const plate = new THREE.Mesh(plateGeo, [_shieldIronMat, _shieldIronMat, _shieldIronMat, _shieldIronMat, _shieldFaceMat, _shieldWoodMat]);
   plate.userData.sharedMat = true;
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(2 * S, 6 * S, 5 * S), _shieldWoodMat);
-  handle.position.set(0, 0, -3.1 * S);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(2 * S, 6 * S, 3.4 * S), _shieldWoodMat);
+  handle.position.set(0, 0, -2.3 * S);
   handle.userData.sharedMat = true;
   grp.add(plate, handle);
   return grp;

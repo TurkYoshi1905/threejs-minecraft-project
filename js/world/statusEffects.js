@@ -125,7 +125,7 @@ export class StatusEffectManager {
 
   give(rawName, durationSec = 60, level = 1) {
     const id = resolveEffectName(rawName);
-    if (!id) return { ok: false, msg: `Bilinmeyen efekt: ${rawName}` };
+    if (!id) return { ok: false, msg: `${getLang() === 'en' ? 'Unknown effect' : 'Bilinmeyen efekt'}: ${rawName}` };
     const lv = Math.max(1, Math.min(10, Math.floor(+level) || 1));
     const dur = durationSec === Infinity ? Infinity : Math.max(1, Math.min(86400, +durationSec || 60));
     this.active.set(id, { id, level: lv, remaining: dur, regenAcc: 0 });
@@ -143,7 +143,7 @@ export class StatusEffectManager {
       return { ok: true, clearedAll: true, count: n };
     }
     const id = resolveEffectName(rawName);
-    if (!id) return { ok: false, msg: `Bilinmeyen efekt: ${rawName}` };
+    if (!id) return { ok: false, msg: `${getLang() === 'en' ? 'Unknown effect' : 'Bilinmeyen efekt'}: ${rawName}` };
     const existed = this.active.delete(id);
     this.renderHUD();
     const def = EFFECT_DEFS[id];

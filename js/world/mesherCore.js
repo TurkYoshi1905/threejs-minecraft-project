@@ -684,6 +684,9 @@ export function buildChunkGeometry(
   const op = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const tr = { pos: [], nor: [], uv: [], col: [], idx: [] };
   const em = { pos: [], nor: [], uv: [], col: [], idx: [] };
+  // Animasyonlu su kovaları: durgun (fl) ve akan (fw) — atlas dışı şerit dokular, offset ile animasyon
+  const fl = { pos: [], nor: [], uv: [], col: [], idx: [] };
+  const fw = { pos: [], nor: [], uv: [], col: [], idx: [] };
 
   // Gökyüzü tıkanması tamponu (yumuşak MC 1.21.1 gölge geçişi — ağaç gövdeleri ve yaprak altları zifiri siyah olmaz!)
   const colBlocked = getColBlockedBuffer(WORLD_HEIGHT);
@@ -911,7 +914,13 @@ export function buildChunkGeometry(
             if (nx2 >= 0 && nx2 < 16 && nz2 >= 0 && nz2 < 16) return blocks[(ny2 - MIN_Y) * 256 + nz2 * 16 + nx2];
             return getBlockGlobal(baseWX + nx2, ny2, baseWZ + nz2);
           };
-          addFluid(tr, wx, y, wz, id, fType, getAt, rect, tint, faceLight);
+          if (fType === 1) {
+            // Su: ayrı kovalar + tam-yüz UV (0..1); doku animasyonu materyal offset'iyle (remesh yok)
+            const wb = id === 16 ? fl : fw;
+            addFluid(wb, wx, y, wz, id, fType, getAt, { u0: 0, v0: 0, u1: 1, v1: 1 }, WHITE, faceLight);
+          } else {
+            addFluid(tr, wx, y, wz, id, fType, getAt, rect, tint, faceLight);
+          }
           continue;
         }
 
@@ -999,5 +1008,5 @@ export function buildChunkGeometry(
       }
     }
   }
-  return { op, tr, em };
+  return { op, tr, em, fl, fw };
 }

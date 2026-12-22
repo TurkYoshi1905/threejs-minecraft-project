@@ -477,29 +477,29 @@ function buildDrownedModel(mat) {
 }
 
 // drops: [id, min, max, kind]
-const MOB_SPECS = {
+export const MOB_SPECS = {
   // Canavarlar
-  zombie:     { hostile: true,  hp: 20,  speed: 2.6, dmg: 3, radius: 0.35, height: 1.9, burns: true,  range: 1.75, cd: 1.0,  drops: [[220, 1, 2, 'item']] },
-  skeleton:   { hostile: true,  hp: 20,  speed: 2.5, dmg: 3, radius: 0.32, height: 1.9, burns: true,  range: 13.0, cd: 2.0,  drops: [[221, 1, 2, 'item'], [222, 1, 2, 'item']] },
-  creeper:    { hostile: true,  hp: 20,  speed: 2.4, dmg: 0, radius: 0.35, height: 1.7, burns: false, range: 3.0,  cd: 1.5,  drops: [[132, 1, 2, 'item']] },
-  spider:     { hostile: true,  hp: 16,  speed: 3.7, dmg: 2, radius: 0.65, height: 0.9, burns: false, range: 1.85, cd: 0.85, drops: [[223, 1, 2, 'item'], [224, 0, 1, 'item']] },
-  enderman:   { hostile: true,  hp: 40,  speed: 3.4, dmg: 7, radius: 0.36, height: 2.9, burns: false, range: 2.1,  cd: 1.1,  drops: [[300, 0, 1, 'item']] },
-  slime:      { hostile: true,  hp: 16,  speed: 2.3, dmg: 4, radius: 0.45, height: 0.8, burns: false, hops: true, range: 1.6, cd: 1.0, drops: [[301, 1, 2, 'item']] },
-  drowned:    { hostile: true,  hp: 20,  speed: 2.7, dmg: 3, radius: 0.35, height: 1.9, burns: true,  swimmer: true, range: 1.75, cd: 1.0, drops: [[220, 1, 2, 'item'], [136, 0, 1, 'item']] },
+  zombie:     { ad: 'Zombi', adEn: 'Zombie', hostile: true,  hp: 20,  speed: 2.6, dmg: 3, radius: 0.35, height: 1.9, burns: true,  range: 1.75, cd: 1.0,  drops: [[220, 1, 2, 'item']] },
+  skeleton:   { ad: 'İskelet', adEn: 'Skeleton', hostile: true,  hp: 20,  speed: 2.5, dmg: 3, radius: 0.32, height: 1.9, burns: true,  range: 13.0, cd: 2.0,  drops: [[221, 1, 2, 'item'], [222, 1, 2, 'item']] },
+  creeper:    { ad: 'Creeper', adEn: 'Creeper', hostile: true,  hp: 20,  speed: 2.4, dmg: 0, radius: 0.35, height: 1.7, burns: false, range: 3.0,  cd: 1.5,  drops: [[132, 1, 2, 'item']] },
+  spider:     { ad: 'Örümcek', adEn: 'Spider', hostile: true,  hp: 16,  speed: 3.7, dmg: 2, radius: 0.65, height: 0.9, burns: false, range: 1.85, cd: 0.85, drops: [[223, 1, 2, 'item'], [224, 0, 1, 'item']] },
+  enderman:   { ad: 'Enderman', adEn: 'Enderman', hostile: true,  hp: 40,  speed: 3.4, dmg: 7, radius: 0.36, height: 2.9, burns: false, range: 2.1,  cd: 1.1,  drops: [[300, 0, 1, 'item']] },
+  slime:      { ad: 'Slime', adEn: 'Slime', hostile: true,  hp: 16,  speed: 2.3, dmg: 4, radius: 0.45, height: 0.8, burns: false, hops: true, range: 1.6, cd: 1.0, drops: [[301, 1, 2, 'item']] },
+  drowned:    { ad: 'Boğulmuş', adEn: 'Drowned', hostile: true,  hp: 20,  speed: 2.7, dmg: 3, radius: 0.35, height: 1.9, burns: true,  swimmer: true, range: 1.75, cd: 1.0, drops: [[220, 1, 2, 'item'], [136, 0, 1, 'item']] },
   // Golemler (Düşman mob avcısı!)
-  iron_golem: { hostile: false, golem: true, hp: 100, speed: 2.3, dmg: 12, radius: 0.65, height: 2.6, burns: false, range: 2.4, cd: 1.1, drops: [[102, 3, 5, 'item']] },
-  snow_golem: { hostile: false, golem: true, hp: 4,   speed: 2.1, dmg: 2,  radius: 0.40, height: 1.8, burns: false, range: 13.0, cd: 1.2, drops: [[302, 2, 4, 'item']] },
+  iron_golem: { ad: 'Demir Golem', adEn: 'Iron Golem', hostile: false, golem: true, hp: 100, speed: 2.3, dmg: 12, radius: 0.65, height: 2.6, burns: false, range: 2.4, cd: 1.1, drops: [[102, 3, 5, 'item']] },
+  snow_golem: { ad: 'Kar Golemi', adEn: 'Snow Golem', hostile: false, golem: true, hp: 4,   speed: 2.1, dmg: 2,  radius: 0.40, height: 1.8, burns: false, range: 13.0, cd: 1.2, drops: [[302, 2, 4, 'item']] },
   // Hayvanlar & Dost Canlılar
-  sheep:      { hostile: false, hp: 8,  speed: 1.9, dmg: 0, radius: 0.45, height: 1.3, burns: false, drops: [[227, 1, 2, 'item']] },
-  cow:        { hostile: false, hp: 10, speed: 1.8, dmg: 0, radius: 0.5,  height: 1.4, burns: false, drops: [[211, 1, 3, 'item'], [225, 1, 2, 'item']] },
-  pig:        { hostile: false, hp: 10, speed: 2.0, dmg: 0, radius: 0.45, height: 0.9, burns: false, drops: [[212, 1, 3, 'item']] },
-  chicken:    { hostile: false, hp: 4,  speed: 2.1, dmg: 0, radius: 0.28, height: 0.7, burns: false, drops: [[213, 1, 1, 'item'], [226, 1, 2, 'item']] },
-  wolf:       { hostile: false, hp: 12, speed: 2.8, dmg: 4, radius: 0.35, height: 0.85, burns: false, range: 1.8, cd: 0.9, drops: [] },
-  rabbit:     { hostile: false, hp: 3,  speed: 2.9, dmg: 0, radius: 0.28, height: 0.6, burns: false, hops: true, drops: [[225, 0, 1, 'item']] },
-  fox:        { hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.35, height: 0.7, burns: false, drops: [] },
-  horse:      { hostile: false, hp: 22, speed: 3.5, dmg: 0, radius: 0.6,  height: 1.6, burns: false, drops: [[225, 1, 2, 'item']] },
-  bee:        { hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.3,  height: 0.6, burns: false, flyer: true, drops: [] },
-  villager:   { hostile: false, hp: 20, speed: 2.2, dmg: 0, radius: 0.35, height: 1.9, burns: false, drops: [[135, 0, 1, 'item']] },
+  sheep:      { ad: 'Koyun', adEn: 'Sheep', hostile: false, hp: 8,  speed: 1.9, dmg: 0, radius: 0.45, height: 1.3, burns: false, drops: [[227, 1, 2, 'item']] },
+  cow:        { ad: 'İnek', adEn: 'Cow', hostile: false, hp: 10, speed: 1.8, dmg: 0, radius: 0.5,  height: 1.4, burns: false, drops: [[211, 1, 3, 'item'], [225, 1, 2, 'item']] },
+  pig:        { ad: 'Domuz', adEn: 'Pig', hostile: false, hp: 10, speed: 2.0, dmg: 0, radius: 0.45, height: 0.9, burns: false, drops: [[212, 1, 3, 'item']] },
+  chicken:    { ad: 'Tavuk', adEn: 'Chicken', hostile: false, hp: 4,  speed: 2.1, dmg: 0, radius: 0.28, height: 0.7, burns: false, drops: [[213, 1, 1, 'item'], [226, 1, 2, 'item']] },
+  wolf:       { ad: 'Kurt', adEn: 'Wolf', hostile: false, hp: 12, speed: 2.8, dmg: 4, radius: 0.35, height: 0.85, burns: false, range: 1.8, cd: 0.9, drops: [] },
+  rabbit:     { ad: 'Tavşan', adEn: 'Rabbit', hostile: false, hp: 3,  speed: 2.9, dmg: 0, radius: 0.28, height: 0.6, burns: false, hops: true, drops: [[225, 0, 1, 'item']] },
+  fox:        { ad: 'Tilki', adEn: 'Fox', hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.35, height: 0.7, burns: false, drops: [] },
+  horse:      { ad: 'At', adEn: 'Horse', hostile: false, hp: 22, speed: 3.5, dmg: 0, radius: 0.6,  height: 1.6, burns: false, drops: [[225, 1, 2, 'item']] },
+  bee:        { ad: 'Arı', adEn: 'Bee', hostile: false, hp: 10, speed: 2.8, dmg: 0, radius: 0.3,  height: 0.6, burns: false, flyer: true, drops: [] },
+  villager:   { ad: 'Köylü', adEn: 'Villager', hostile: false, hp: 20, speed: 2.2, dmg: 0, radius: 0.35, height: 1.9, burns: false, drops: [[135, 0, 1, 'item']] },
 };
 
 const PASSIVE_TYPES = ['sheep', 'cow', 'pig', 'chicken', 'wolf', 'rabbit', 'fox', 'horse', 'bee'];

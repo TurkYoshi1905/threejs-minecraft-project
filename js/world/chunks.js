@@ -106,6 +106,8 @@ export class ChunkManager {
       if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); }
       if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); }
       if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); }
+      if (c.meshFl) { this.scene.remove(c.meshFl); c.meshFl.geometry.dispose(); }
+      if (c.meshFw) { this.scene.remove(c.meshFw); c.meshFw.geometry.dispose(); }
     }
     this.chunks.clear();
     this.uploadQueue.length = 0;
@@ -137,12 +139,12 @@ export class ChunkManager {
     }
 
     if (msg.type === 'meshDone') {
-      const { cx, cz, version, op, tr, em } = msg;
+      const { cx, cz, version, op, tr, em, fl, fw } = msg;
       const k = key(cx, cz);
       this.meshInFlight.delete(k);
       const c = this.chunks.get(k);
       if (!c || c.meshVersion !== version) return; // eski veya unload edilmiş
-      this.uploadQueue.push({ k, c, version, op, tr, em });
+      this.uploadQueue.push({ k, c, version, op, tr, em, fl, fw });
     }
   }
 
@@ -151,7 +153,7 @@ export class ChunkManager {
     if (this.chunks.has(k)) return this.chunks.get(k);
     const c = {
       cx, cz, blocks, dirty: false,
-      meshOp: null, meshTr: null, meshEm: null,
+      meshOp: null, meshTr: null, meshEm: null, meshFl: null, meshFw: null,
       meshVersion: 1, hasMeshed: false,
       dispatchedNeighborMask: 0, // bit 0:+X, 1:-X, 2:+Z, 3:-Z
     };
@@ -242,7 +244,8 @@ export class ChunkManager {
       const [cx, cz] = ck.split(',').map(Number);
       this.enqueueMesh(cx, cz, true);
     }
-    if (!opts.silent && this.onBatchEdit) {
+    // onBatchEdit yerel fizik kancasıdır (destek süpürmesi): sessiz batch'lerde de (patlama/rejoin) çalışır
+    if (this.onBatchEdit) {
       try { this.onBatchEdit(edits); } catch {}
     }
     return applied;
@@ -403,18 +406,24 @@ export class ChunkManager {
     }, transfers);
   }
 
-  _applyMeshBuckets(c, op, tr, em) {
+  _applyMeshBuckets(c, op, tr, em, fl, fw) {
     if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); c.meshOp = null; }
     if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); c.meshTr = null; }
     if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); c.meshEm = null; }
+    if (c.meshFl) { this.scene.remove(c.meshFl); c.meshFl.geometry.dispose(); c.meshFl = null; }
+    if (c.meshFw) { this.scene.remove(c.meshFw); c.meshFw.geometry.dispose(); c.meshFw = null; }
     c.meshOp = bucketToMesh(op, this.materials.opaque, true);
     c.meshTr = bucketToMesh(tr, this.materials.transparent, false);
     c.meshEm = bucketToMesh(em, this.materials.emissive, false);
+    c.meshFl = bucketToMesh(fl, this.materials.waterStill || this.materials.transparent, false);
+    c.meshFw = bucketToMesh(fw, this.materials.waterFlow || this.materials.transparent, false);
     c.hasMeshed = true;
     this.meshBuilt++;
     if (c.meshOp) this.scene.add(c.meshOp);
     if (c.meshTr) this.scene.add(c.meshTr);
     if (c.meshEm) this.scene.add(c.meshEm);
+    if (c.meshFl) this.scene.add(c.meshFl);
+    if (c.meshFw) this.scene.add(c.meshFw);
   }
 
   updateStreaming(px, pz) {
@@ -439,6 +448,8 @@ export class ChunkManager {
         if (c.meshOp) { this.scene.remove(c.meshOp); c.meshOp.geometry.dispose(); }
         if (c.meshTr) { this.scene.remove(c.meshTr); c.meshTr.geometry.dispose(); }
         if (c.meshEm) { this.scene.remove(c.meshEm); c.meshEm.geometry.dispose(); }
+        if (c.meshFl) { this.scene.remove(c.meshFl); c.meshFl.geometry.dispose(); }
+        if (c.meshFw) { this.scene.remove(c.meshFw); c.meshFw.geometry.dispose(); }
         try { this.onChunkUnloaded?.(c); } catch {}
         // Kaldırılan chunk'ın hayatta kalan komşularındaki komşu bitini temizle (geri gelince yeniden mesh edilebilsin)
         const uAdj = [[c.cx - 1, c.cz, 1], [c.cx + 1, c.cz, 2], [c.cx, c.cz - 1, 4], [c.cx, c.cz + 1, 8]];
@@ -496,7 +507,7 @@ export class ChunkManager {
     while (this.uploadQueue.length > 0) {
       const item = this.uploadQueue.shift();
       if (item.c && this.chunks.get(item.k) === item.c && item.c.meshVersion === item.version) {
-        this._applyMeshBuckets(item.c, item.op, item.tr, item.em);
+        this._applyMeshBuckets(item.c, item.op, item.tr, item.em, item.fl, item.fw);
       }
       if (performance.now() - t0 > 3.5) break;
     }
@@ -537,7 +548,7 @@ export class ChunkManager {
       (this.chunks.has(key(cx - 1, cz)) ? 2 : 0) |
       (this.chunks.has(key(cx, cz + 1)) ? 4 : 0) |
       (this.chunks.has(key(cx, cz - 1)) ? 8 : 0);
-    const { op, tr, em } = buildChunkGeometry(
+    const { op, tr, em, fl, fw } = buildChunkGeometry(
       c.blocks, cx, cz, (x, y, z) => {
         const v = this.getBlockOrUnknown(x, y, z);
         return v === null ? -1 : v;
@@ -553,6 +564,6 @@ export class ChunkManager {
       this.ladderFacing || null,
       this.gateState || null
     );
-    this._applyMeshBuckets(c, op, tr, em);
+    this._applyMeshBuckets(c, op, tr, em, fl, fw);
   }
 }

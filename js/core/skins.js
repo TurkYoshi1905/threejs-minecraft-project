@@ -448,10 +448,32 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   const build3pHeldMesh = (id, kind) => {
     if (!id) return null;
     if (kind === 'item' && id === 339) {
-      const sh = createShieldMesh(0.82);
-      sh.position.set(0, 0.05, 0.16);
-      sh.rotation.set(0, Math.PI * 0.5, 0);
+      // Kalkan ön kola paralel, ön yüz dışa (+Z): plaka gövdeyi örter, tutamak kola gömülür
+      const sh = createShieldMesh(0.9);
+      sh.position.set(0, 0.02, 0.17);
+      sh.rotation.set(0, 0, 0);
+      sh.userData.isShield3p = true;
       return sh;
+    }
+    if (kind === 'item' && id === 364) {
+      // Yay: 4 aşama mesh'i üst üste (rig aşamaya göre görünürlük değiştirir) + gerilen ok
+      const grp = new THREE.Group();
+      grp.userData.isBow3p = true;
+      const stages = ['bow', 'bow_pulling_0', 'bow_pulling_1', 'bow_pulling_2'];
+      stages.forEach((tn, i) => {
+        const m = createExtrudedItemMesh(`textures/${tn}.png`, 0.62);
+        m.userData.bowStage = i;
+        m.visible = i === 0;
+        grp.add(m);
+      });
+      const arrow = createExtrudedItemMesh('textures/arrow.png', 0.5);
+      arrow.userData.bowArrow = true;
+      arrow.visible = false;
+      arrow.position.set(0.02, 0, 0.03);
+      grp.add(arrow);
+      grp.rotation.set(0.18, -Math.PI * 0.5, 0.0);
+      grp.position.set(0, 0.14, 0.24);
+      return grp;
     }
     if (kind === 'item') {
       const it = ITEMS[id];
@@ -501,6 +523,8 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   let lastHeldKey = '';
   const setHeldItem = (id, kind) => {
     const k = id ? `${kind || 'block'}:${id}` : '';
+    heldSlot.userData.isShield = kind === 'item' && id === 339;
+    heldSlot.userData.isBow = kind === 'item' && id === 364;
     if (k === lastHeldKey) return;
     lastHeldKey = k;
     while (heldSlot.children.length) {
@@ -521,6 +545,8 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   let lastOffKey = '';
   const setOffhandItem = (id, kind) => {
     const k = id ? `${kind || 'block'}:${id}` : '';
+    offhandSlot.userData.isShield = kind === 'item' && id === 339;
+    offhandSlot.userData.isBow = kind === 'item' && id === 364;
     if (k === lastOffKey) return;
     lastOffKey = k;
     while (offhandSlot.children.length) {
@@ -703,6 +729,55 @@ export function updatePlayerRig(model, st, dt) {
     } else {
       parts.rightArm.rotation.x = (sneak ? 0.18 : 0) + (st.hasHeld ? -0.28 : 0) + sw * 0.82;
       parts.rightArm.rotation.z = 0;
+    }
+    // Kalkan bloklama / yay çekme pozları (MC 1.21.1): kol(lar) öne kalkar, yay iki elle nişan alır
+    const bowCharge = st.bowCharge || 0;
+    const bowHeld = parts.heldSlot?.userData?.isBow || parts.offhandSlot?.userData?.isBow;
+    const shieldBlk = st.blocking && (parts.heldSlot?.userData?.isShield || parts.offhandSlot?.userData?.isShield);
+    if (shieldBlk) {
+      st._shieldT = THREE.MathUtils.lerp(st._shieldT || 0, 1, Math.min(1, dt * 12));
+    } else {
+      st._shieldT = THREE.MathUtils.lerp(st._shieldT || 0, 0, Math.min(1, dt * 10));
+    }
+    const shieldT = st._shieldT || 0;
+    if (bowCharge > 0.01 && bowHeld) {
+      const aim = -1.45 - headPitch * 0.85;
+      parts.rightArm.rotation.x = aim;
+      parts.leftArm.rotation.x = aim + 0.18;
+      parts.rightArm.rotation.z = -0.08;
+      parts.leftArm.rotation.z = 0.08;
+    } else if (shieldBlk) {
+      if (parts.offhandSlot?.userData?.isShield && !parts.heldSlot?.userData?.isShield) {
+        parts.leftArm.rotation.x = -1.15;
+      } else {
+        parts.rightArm.rotation.x = -1.15;
+      }
+    }
+    // Kalkan pozu telafisi: kol kalkınca plaka gövdeden ayrılmasın diye holder'ı
+    // kol açısına ters döndür + öne yaklaştır (MC bloklama pozu).
+    for (const slot of [parts.heldSlot, parts.offhandSlot]) {
+      if (!slot) continue;
+      for (const ch of slot.children) {
+        if (!ch.userData?.isShield3p) continue;
+        ch.rotation.x = shieldT * 1.15;
+        ch.position.set(0, 0.02 + shieldT * 0.10, 0.17 + shieldT * 0.10);
+        ch.scale.setScalar(1 - shieldT * 0.12);
+      }
+    }
+    // Yay aşama dokusu + gerilen ok (hangi elde olursa olsun)
+    for (const slot of [parts.heldSlot, parts.offhandSlot]) {
+      if (!slot) continue;
+      for (const ch of slot.children) {
+        if (!ch.userData?.isBow3p) continue;
+        const stage = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
+        for (const sm of ch.children) {
+          if (typeof sm.userData?.bowStage === 'number') sm.visible = sm.userData.bowStage === stage;
+          if (sm.userData?.bowArrow) {
+            sm.visible = bowCharge > 0.01;
+            sm.position.x = 0.02 + bowCharge * 0.12;
+          }
+        }
+      }
     }
   }
 

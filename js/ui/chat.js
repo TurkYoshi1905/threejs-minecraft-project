@@ -364,13 +364,13 @@ export class ChatUI {
   }
   runCommand(raw, origin = null) {
     const clean = String(raw || '').trim();
-    if (!clean) return { text: 'Boş komut.', cls: 'err' };
+    if (!clean) return { text: t('cmd.empty'), cls: 'err' };
     const line = clean.startsWith('/') ? clean : '/' + clean;
     const parts = line.slice(1).trim().split(/\s+/);
     const cmd = (parts.shift() || '').toLowerCase();
     try {
       const out = this.exec(cmd, parts, origin);
-      return out || { text: 'Komut çalıştırıldı.', cls: 'ok' };
+      return out || { text: t('cmd.done'), cls: 'ok' };
     } catch (err) {
       return { text: t('chat.commandError', err.message), cls: 'err' };
     }
@@ -421,7 +421,7 @@ export class ChatUI {
           const perm = window.__mp.canExecuteCommand(getPlayerName(), 'gamemode', tgt === '@a' ? '' : tgt);
           if (!perm.ok) return { text: perm.reason, cls: 'err' };
           window.__mp.sendAdminCommand({ op: 'exec', cmd: 'gamemode', target: tgt, mode });
-          return { text: `${tgt} oyun modu: ${mode}`, cls: 'ok' };
+          return { text: t('cmd.gmTarget', tgt, mode), cls: 'ok' };
         }
         A.setGamemode(mode);
         return { text: t('chat.gamemodeSet', mode), cls: 'ok' };
@@ -461,7 +461,7 @@ export class ChatUI {
             const perm = window.__mp.canExecuteCommand(getPlayerName(), 'give', remoteTarget === '@a' ? '' : remoteTarget);
             if (!perm.ok) return { text: perm.reason, cls: 'err' };
             window.__mp.sendAdminCommand({ op: 'exec', cmd: 'give', target: remoteTarget, itemId: bid, count, kind: 'block' });
-            return { text: `${remoteTarget} oyuncusuna ${count}× ${blockName(bid)} verildi.`, cls: 'ok' };
+            return { text: t('cmd.gaveTarget', remoteTarget, count, blockName(bid)), cls: 'ok' };
           }
           const ok = A.give(bid, count, 'block');
           return ok
@@ -475,7 +475,7 @@ export class ChatUI {
             const perm = window.__mp.canExecuteCommand(getPlayerName(), 'give', remoteTarget === '@a' ? '' : remoteTarget);
             if (!perm.ok) return { text: perm.reason, cls: 'err' };
             window.__mp.sendAdminCommand({ op: 'exec', cmd: 'give', target: remoteTarget, itemId: iid, count: c, kind: 'item' });
-            return { text: `${remoteTarget} oyuncusuna ${c}× ${itemName(iid)} verildi.`, cls: 'ok' };
+            return { text: t('cmd.gaveTarget', remoteTarget, c, itemName(iid)), cls: 'ok' };
           }
           const ok = A.give(iid, c, 'item');
           return ok
@@ -509,7 +509,7 @@ export class ChatUI {
           const r = A.tpPlayer(a[0], a[1]);
           return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
         }
-        if (a.length < 3) return { text: 'Kullanım: /tp <x> <y> <z> | /tp <oyuncu> | /tp <oyuncu1> <oyuncu2>', cls: 'err' };
+        if (a.length < 3) return { text: t('cmd.usageTp'), cls: 'err' };
         const p = A.pos();
         const xyz = [a[0], a[1], a[2]].map((v, i) => {
           const r = num(v, 0);
@@ -524,32 +524,32 @@ export class ChatUI {
       case 'list': {
         const players = A.listPlayers ? A.listPlayers() : [{ name: getPlayerName(), ping: 0 }];
         const names = players.map((p) => `${p.name}${p.isHost ? ' [Host]' : ''} (${p.ping ?? 0}ms)`).join(', ');
-        return { text: `Çevrimiçi oyuncular (${players.length}): ${names}`, cls: 'sys' };
+        return { text: t('cmd.playersOnline', players.length, names), cls: 'sys' };
       }
       case 'say': {
         const text = a.join(' ').trim();
-        if (!text) return { text: 'Kullanım: /say <mesaj>', cls: 'err' };
+        if (!text) return { text: t('cmd.sayUsage'), cls: 'err' };
         try { A.onChatSend?.(text, { system: true }); } catch {}
         return { text: `[Sunucu] ${text}`, cls: 'sys' };
       }
       case 'msg': {
         const target = a[0];
         const text = a.slice(1).join(' ').trim();
-        if (!target || !text) return { text: 'Kullanım: /msg <oyuncu> <mesaj>', cls: 'err' };
+        if (!target || !text) return { text: t('cmd.msgUsage'), cls: 'err' };
         const ok = A.sendPrivateMsg ? A.sendPrivateMsg(target, text) : false;
-        return ok ? { text: `[ÖZEL] → ${target}: ${text}`, cls: 'ok' } : { text: 'Oyuncu bulunamadı (çok oyunculuda bağlı olmalı).', cls: 'err' };
+        return ok ? { text: `[→ ${target}: ${text}]`, cls: 'ok' } : { text: t('cmd.playerNotFoundMp'), cls: 'err' };
       }
       case 'difficulty': {
         const d = (a[0] || '').toLowerCase();
         if (!['peaceful', 'easy', 'normal', 'hard'].includes(d)) {
-          return { text: 'Kullanım: /difficulty <peaceful|easy|normal|hard>', cls: 'err' };
+          return { text: t('cmd.difficultyUsage'), cls: 'err' };
         }
-        const r = A.setDifficulty ? A.setDifficulty(d) : { ok: true, msg: `Zorluk ayarlandı: ${d}` };
+        const r = A.setDifficulty ? A.setDifficulty(d) : { ok: true, msg: t('cmd.difficultySet', d) };
         return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
       case 'locate': {
         const what = (a[0] || 'spawn').toLowerCase();
-        const r = A.locate ? A.locate(what) : { ok: false, msg: 'Konum bulunamadı.' };
+        const r = A.locate ? A.locate(what) : { ok: false, msg: t('cmd.locateNotFound') };
         return r.ok ? { text: r.msg, cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
       case 'time': {
@@ -563,7 +563,7 @@ export class ChatUI {
         }
         if (a[0] === 'add' && a[1] !== undefined) {
           const dv = parseInt(a[1], 10);
-          if (isNaN(dv)) return { text: 'Kullanım: /time add <tik>', cls: 'err' };
+          if (isNaN(dv)) return { text: t('cmd.timeAddUsage'), cls: 'err' };
           const nt = ((A.getTime() + dv) % 24000 + 24000) % 24000;
           A.setTime(nt);
           return { text: t('chat.timeSet', nt), cls: 'ok' };
@@ -576,11 +576,11 @@ export class ChatUI {
           const list = window.__mp.getPlayerList();
           const me = list.find((p) => p.self);
           if (me?.isHost) {
-            return { text: me.avgClientPing > 0 ? `Ping (Kurucu): ${me.avgClientPing} ms (bağlı istemcilerin ortalaması)` : 'Ping (Kurucu): bağlı istemci yok', cls: 'ok' };
+            return { text: me.avgClientPing > 0 ? t('cmd.pingHostAvg', me.avgClientPing) : t('cmd.pingHostNone'), cls: 'ok' };
           }
           return { text: `Ping: ${me?.ping || 0} ms`, cls: 'ok' };
         }
-        return { text: 'Ping: 0 ms (Tek Oyunculu)', cls: 'sys' };
+        return { text: t('cmd.pingSingle'), cls: 'sys' };
       }
       case 'op':
       case 'deop':
@@ -591,12 +591,12 @@ export class ChatUI {
       case 'unban':
       case 'mute':
       case 'unmute': {
-        if (!window.__mp?.active) return { text: 'Bu komut yalnızca Çok Oyunculu sunucularda çalışır.', cls: 'err' };
+        if (!window.__mp?.active) return { text: t('cmd.mpOnly'), cls: 'err' };
         const tgt = a[0];
-        if (!tgt) return { text: `Kullanım: /${cmd} <oyuncu> [sebep]`, cls: 'err' };
+        if (!tgt) return { text: t('cmd.usageTarget', cmd), cls: 'err' };
         if (tgt.toLowerCase() === getPlayerName().toLowerCase()) {
-          if (cmd === 'kick') return { text: 'Kendini sunucudan atamazsın!', cls: 'err' };
-          if (cmd === 'ban') return { text: 'Kendini yasaklayamazsın!', cls: 'err' };
+          if (cmd === 'kick') return { text: t('mp.noSelfKick'), cls: 'err' };
+          if (cmd === 'ban') return { text: t('mp.noSelfBan'), cls: 'err' };
         }
         const reason = a.slice(1).join(' ').trim();
         const perm = window.__mp.canExecuteCommand(getPlayerName(), cmd, tgt);
@@ -609,7 +609,7 @@ export class ChatUI {
         else if (cmd === 'unban') window.__mp.sendAdminCommand({ op: 'unban', cmd, target: tgt });
         else if (cmd === 'mute') window.__mp.sendAdminCommand({ op: 'mute', cmd, target: tgt });
         else if (cmd === 'unmute') window.__mp.sendAdminCommand({ op: 'unmute', cmd, target: tgt });
-        return { text: `Komut işlendi: /${cmd} ${tgt}`, cls: 'ok' };
+        return { text: t('cmd.processed', cmd, tgt), cls: 'ok' };
       }
       case 'clear': {
         const tgt = a[0];
@@ -617,7 +617,7 @@ export class ChatUI {
           const perm = window.__mp.canExecuteCommand(getPlayerName(), 'clear', tgt === '@a' ? '' : tgt);
           if (!perm.ok) return { text: perm.reason, cls: 'err' };
           window.__mp.sendAdminCommand({ op: 'exec', cmd: 'clear', target: tgt });
-          return { text: `${tgt} envanteri temizlendi.`, cls: 'ok' };
+          return { text: t('cmd.invCleared', tgt), cls: 'ok' };
         }
         A.clearInv();
         return { text: t('chat.inventoryCleared'), cls: 'ok' };
@@ -625,14 +625,14 @@ export class ChatUI {
       case 'kill': {
         if ((a[0] || '').toLowerCase() === '@e') {
           const n = A.killEntities ? A.killEntities() : 0;
-          return { text: `${n} varlık temizlendi.`, cls: 'ok' };
+          return { text: t('cmd.entitiesCleared', n), cls: 'ok' };
         }
         const tgt = a[0];
         if (tgt && window.__mp?.active && tgt.toLowerCase() !== '@s' && tgt.toLowerCase() !== getPlayerName().toLowerCase()) {
           const perm = window.__mp.canExecuteCommand(getPlayerName(), 'kill', tgt === '@a' ? '' : tgt);
           if (!perm.ok) return { text: perm.reason, cls: 'err' };
           window.__mp.sendAdminCommand({ op: 'exec', cmd: 'kill', target: tgt });
-          return { text: `${tgt} öldürüldü.`, cls: 'sys' };
+          return { text: t('cmd.killedTarget', tgt), cls: 'sys' };
         }
         A.kill();
         return { text: t('chat.killed'), cls: 'sys' };
@@ -643,29 +643,29 @@ export class ChatUI {
           const perm = window.__mp.canExecuteCommand(getPlayerName(), 'heal', tgt === '@a' ? '' : tgt);
           if (!perm.ok) return { text: perm.reason, cls: 'err' };
           window.__mp.sendAdminCommand({ op: 'exec', cmd: 'heal', target: tgt });
-          return { text: `${tgt} iyileştirildi.`, cls: 'ok' };
+          return { text: t('cmd.healedTarget', tgt), cls: 'ok' };
         }
         if (A.heal) A.heal();
-        return { text: 'Can ve açlık tamamen yenilendi.', cls: 'ok' };
+        return { text: t('cmd.healedFed'), cls: 'ok' };
       }
       case 'feed': {
         if (A.feed) A.feed();
-        return { text: 'Açlık tamamen dolduruldu.', cls: 'ok' };
+        return { text: t('cmd.fedFull'), cls: 'ok' };
       }
       case 'fly': {
         const mode = (a[0] || '').toLowerCase();
         const state = A.setFly ? A.setFly(mode === 'on' ? true : mode === 'off' ? false : null) : false;
-        return { text: state ? 'Uçma modu açıldı.' : 'Uçma modu kapatıldı.', cls: 'ok' };
+        return { text: state ? t('cmd.flyOn') : t('cmd.flyOff'), cls: 'ok' };
       }
       case 'setworldspawn': {
         const sp = A.setWorldSpawn ? A.setWorldSpawn(origin) : null;
-        return sp ? { text: `Dünya doğma noktası ayarlandı: ${Math.floor(sp.x)}, ${Math.floor(sp.y)}, ${Math.floor(sp.z)}`, cls: 'ok' } : { text: 'Ayarlanamadı.', cls: 'err' };
+        return sp ? { text: t('cmd.worldSpawnSet', Math.floor(sp.x) + ', ' + Math.floor(sp.y) + ', ' + Math.floor(sp.z)), cls: 'ok' } : { text: t('cmd.spawnSetFail'), cls: 'err' };
       }
       case 'weather': {
         const w = (a[0] || 'clear').toLowerCase();
-        if (w !== 'clear' && w !== 'rain') return { text: 'Kullanım: /weather <clear|rain>', cls: 'err' };
+        if (w !== 'clear' && w !== 'rain') return { text: t('cmd.weatherUsage'), cls: 'err' };
         if (A.setWeather) A.setWeather(w);
-        return { text: w === 'rain' ? 'Hava durumu: Yağmurlu' : 'Hava durumu: Açık', cls: 'ok' };
+        return { text: w === 'rain' ? t('cmd.weatherRain') : t('cmd.weatherClear'), cls: 'ok' };
       }
       case 'spawn': { const r = A.tp(null, null, null, true); return r.ok ? { text: t('chat.teleportedSpawn'), cls: 'ok' } : { text: r.msg, cls: 'err' }; }
       case 'summon': {
@@ -682,9 +682,9 @@ export class ChatUI {
           enderman: 'enderman', slime: 'slime', drowned: 'drowned', bogulmus: 'drowned', 'boğulmuş': 'drowned',
         };
         const mtype = map[raw];
-        if (!mtype) return { text: 'Kullanım: /summon <zombie|skeleton|creeper|spider|sheep|cow|pig|chicken|wolf|rabbit|fox>', cls: 'err' };
+        if (!mtype) return { text: t('chat.usageSummon'), cls: 'err' };
         const r = A.summon ? A.summon(mtype, origin) : { ok: false, msg: 'Desteklenmiyor' };
-        return r.ok ? { text: `Mob çağrıldı: ${mtype}`, cls: 'ok' } : { text: r.msg, cls: 'err' };
+        return r.ok ? { text: t('cmd.summonDone', mtype), cls: 'ok' } : { text: r.msg, cls: 'err' };
       }
       case 'effect': {
         const sub = (a[0] || '').toLowerCase();
@@ -692,7 +692,7 @@ export class ChatUI {
           let parts = a.slice(1);
           if (parts[0] && ['@s', '@p', '@a', 'player', 'oyuncu'].includes(parts[0].toLowerCase())) parts.shift();
           const effName = parts[0];
-          if (!effName) return { text: 'Kullanım: /effect give @s <efekt> [süre|infinite] [seviye]', cls: 'err' };
+          if (!effName) return { text: t('cmd.effectUsage'), cls: 'err' };
           let dur = 120;
           if (parts[1] !== undefined) {
             const rawD = parts[1].toLowerCase();
@@ -702,7 +702,7 @@ export class ChatUI {
           const r = A.effectGive ? A.effectGive(effName, dur, lv) : { ok: false, msg: 'Desteklenmiyor' };
           if (!r.ok) return { text: r.msg + ' (Örn: night_vision, speed, jump_boost, strength, regeneration, resistance, fire_resistance, water_breathing, haste)', cls: 'err' };
           const dStr = Number.isFinite(r.duration) ? `${r.duration} sn` : 'sonsuz';
-          return { text: `Efekt verildi: ${r.name} (Seviye ${r.level}, ${dStr})`, cls: 'ok' };
+          return { text: t('cmd.effectGiven', r.name + ' (' + r.level + ', ' + dStr + ')'), cls: 'ok' };
         }
         if (sub === 'clear') {
           let parts = a.slice(1);
@@ -710,8 +710,8 @@ export class ChatUI {
           const effName = parts[0] || null;
           const r = A.effectClear ? A.effectClear(effName) : { ok: false, msg: 'Desteklenmiyor' };
           if (!r.ok) return { text: r.msg, cls: 'err' };
-          if (r.clearedAll) return { text: r.count ? `${r.count} efekt temizlendi.` : 'Aktif efekt yok.', cls: 'ok' };
-          return { text: r.existed ? `Efekt kaldırıldı: ${r.name}` : `Aktif değil: ${r.name}`, cls: 'ok' };
+          if (r.clearedAll) return { text: r.count ? t('cmd.effectClearedN', r.count) : t('cmd.noEffects'), cls: 'ok' };
+          return { text: r.existed ? t('cmd.effectRemoved', r.name) : t('cmd.effectNotActive', r.name), cls: 'ok' };
         }
         return { text: 'Kullanım: /effect give @s <night_vision|speed|...> [süre|infinite] [seviye]  veya  /effect clear [@s] [efekt]', cls: 'err' };
       }

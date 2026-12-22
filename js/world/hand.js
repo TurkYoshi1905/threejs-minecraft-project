@@ -364,15 +364,15 @@ export class FirstPersonHand {
       return;
     }
 
-    // Kalkan (339): sağ elde 3D kalkan modeli
+    // Kalkan (339): sağ elde 3D kalkan modeli (boşta küçük/alt köşe, bloklarken lerp ile kalkar)
     if (slot.kind === 'item' && slot.id === 339) {
       this.armGroup.visible = false;
       this._mainIsShield = true;
-      const sh = createShieldMesh(0.76);
+      const sh = createShieldMesh(0.42);
       this._activeMesh = sh;
       this.itemHolder.add(sh);
-      this.itemHolder.position.set(0.56, -0.36, -0.82);
-      this.itemHolder.rotation.set(0.04, -0.42, 0.06);
+      this.itemHolder.position.set(0.52, -0.55, -0.80);
+      this.itemHolder.rotation.set(0.04, -0.30, 0.05);
       this.itemHolder.scale.set(1, 1, 1);
       return;
     }
@@ -429,6 +429,11 @@ export class FirstPersonHand {
         this.itemHolder.position.set(0.46, -0.34, -0.72);
         this.itemHolder.rotation.set(-0.22, -Math.PI * 0.42, -0.18);
         this.itemHolder.scale.set(0.62, 0.62, 0.62);
+      } else if (slot.kind === 'item' && (slot.id === 139 || slot.id === 140 || slot.id === 141)) {
+        // Kova: yemek tutuşundan büyük, MC klasik kova tutuşu
+        this.itemHolder.position.set(0.46, -0.36, -0.72);
+        this.itemHolder.rotation.set(0.05, -Math.PI * 0.28, -0.1);
+        this.itemHolder.scale.set(0.60, 0.60, 0.60);
       } else {
         // Yemek/Külçe/Kova/Eşya tutuşu
         this.itemHolder.position.set(0.44, -0.38, -0.72);
@@ -458,9 +463,18 @@ export class FirstPersonHand {
     }
     this._activeMesh = mesh;
     this.itemHolder.add(mesh);
-    this.itemHolder.position.set(0.46, -0.30, -0.70);
-    this.itemHolder.rotation.set(-0.14, -Math.PI * 0.44, -0.14);
+    // MC: yay cepheye yakın durur, ok ileri (-Z) bakar; kiriş oyuncuya döner (eski -0.44π tersi)
+    this.itemHolder.position.set(0.50, -0.28, -0.72);
+    this.itemHolder.rotation.set(0.02, Math.PI * 0.36, 0.02);
     this.itemHolder.scale.set(0.64, 0.64, 0.64);
+    // Gerilen ok görseli (kirişte)
+    if (!this._bowArrowMesh) {
+      this._bowArrowMesh = createExtrudedItemMesh('textures/arrow.png', 0.55);
+    }
+    this._bowArrowMesh.visible = false;
+    this._activeMesh.add(this._bowArrowMesh);
+    this._bowArrowMesh.position.set(-0.04, 0, 0.03);
+    this._bowArrowMesh.rotation.set(0, 0, 0);
   }
 
   // Sol El (Offhand) eşyasını ekranın sol alt köşesinde göster (Kalkan / Meşale / Blok / Eşya)
@@ -471,15 +485,22 @@ export class FirstPersonHand {
     this._offKey = key;
     this._offEquipY = -0.30;
     this._offIsShield = false;
+    this._offIsBow = false;
     while (this.offHolder.children.length) this.offHolder.remove(this.offHolder.children[0]);
     if (key === 'empty') return;
     if (slot.kind === 'item' && slot.id === 339) {
       this._offIsShield = true;
-      const sh = createShieldMesh(0.76);
+      const sh = createShieldMesh(0.42);
       this.offHolder.add(sh);
-      this.offHolder.position.set(-0.56, -0.36, -0.82);
-      this.offHolder.rotation.set(0.04, 0.42, -0.06);
+      this.offHolder.position.set(-0.52, -0.55, -0.80);
+      this.offHolder.rotation.set(0.04, 0.30, -0.05);
       this.offHolder.scale.set(1, 1, 1);
+      return;
+    }
+    // Sol elde yay: çekme aşamaları + poz ana elle aynı mantıkla
+    if (slot.kind === 'item' && slot.id === 364) {
+      this._offIsBow = true;
+      this._setOffBowTexture(0);
       return;
     }
     const b = slot.kind === 'block' ? BLOCKS[slot.id] : null;
@@ -487,9 +508,16 @@ export class FirstPersonHand {
       const mesh = buildHeldBlockMesh(slot.id, this.atlas);
       if (mesh) {
         this.offHolder.add(mesh);
-        this.offHolder.position.set(-0.48, -0.40, -0.78);
-        this.offHolder.rotation.set(0.10, -Math.PI * 0.25, 0.05);
-        this.offHolder.scale.set(0.95, 0.95, 0.95);
+        if (slot.id === 21 || slot.id === 215) {
+          // Meşale & Fener sol elde de dik tutulur (ana elle aynı özel durum)
+          this.offHolder.position.set(-0.42, -0.34, -0.72);
+          this.offHolder.rotation.set(0.08, 0.3, 0.08);
+          this.offHolder.scale.set(1, 1, 1);
+        } else {
+          this.offHolder.position.set(-0.48, -0.40, -0.78);
+          this.offHolder.rotation.set(0.10, -Math.PI * 0.25, 0.05);
+          this.offHolder.scale.set(0.95, 0.95, 0.95);
+        }
       }
       return;
     }
@@ -498,13 +526,40 @@ export class FirstPersonHand {
     if (!texName) return;
     const mesh = createExtrudedItemMesh(`textures/${texName}.png`, 1.0);
     this.offHolder.add(mesh);
-    this.offHolder.position.set(-0.46, -0.38, -0.74);
-    this.offHolder.rotation.set(0.06, Math.PI * 0.30, 0.12);
-    this.offHolder.scale.set(0.48, 0.48, 0.48);
+    if (itemDef?.tool) {
+      // Aletler sol elde de alet tutuşuyla (ana elle aynı ölçek/açı)
+      this.offHolder.position.set(-0.48, -0.34, -0.72);
+      this.offHolder.rotation.set(-0.22, Math.PI * 0.42, -0.18);
+      this.offHolder.scale.set(0.62, 0.62, 0.62);
+    } else {
+      this.offHolder.position.set(-0.46, -0.38, -0.74);
+      this.offHolder.rotation.set(0.06, Math.PI * 0.30, 0.12);
+      this.offHolder.scale.set(0.48, 0.48, 0.48);
+    }
+  }
+
+  _setOffBowTexture(stage) {
+    if (stage === this._offBowStage) return;
+    this._offBowStage = stage;
+    const texName = stage <= 0 ? 'bow' : stage === 1 ? 'bow_pulling_0' : stage === 2 ? 'bow_pulling_1' : 'bow_pulling_2';
+    while (this.offHolder.children.length) this.offHolder.remove(this.offHolder.children[0]);
+    let mesh = this._itemCache.get(texName);
+    if (!mesh) {
+      mesh = createExtrudedItemMesh(`textures/${texName}.png`, 1.0);
+      this._itemCache.set(texName, mesh);
+    }
+    this.offHolder.add(mesh);
+    this.offHolder.position.set(-0.50, -0.28, -0.72);
+    this.offHolder.rotation.set(0.02, Math.PI * 0.36, -0.02);
+    this.offHolder.scale.set(0.64, 0.64, 0.64);
+    if (!this._offBowArrowMesh) this._offBowArrowMesh = createExtrudedItemMesh('textures/arrow.png', 0.55);
+    this._offBowArrowMesh.visible = false;
+    mesh.add(this._offBowArrowMesh);
+    this._offBowArrowMesh.position.set(-0.04, 0, 0.03);
   }
 
   update(dt, state) {
-    const { moveSpeed = 0, onGround = false, eating = false, blocking = false, bowCharge = 0, sunIntensity = 1.0, hemiIntensity = 0.8 } = state;
+    const { moveSpeed = 0, onGround = false, eating = false, blocking = false, bowCharge = 0, bowFromOffhand = false, sunIntensity = 1.0, hemiIntensity = 0.8 } = state;
 
     // Işık senkronizasyonu (gündüz parlak, gece loş)
     this.dir.intensity = Math.max(0.25, sunIntensity * 0.95);
@@ -514,16 +569,41 @@ export class FirstPersonHand {
     if (this.equipY < 0) this.equipY = Math.min(0, this.equipY + dt * 2.4);
     if (this._offEquipY < 0) this._offEquipY = Math.min(0, this._offEquipY + dt * 2.4);
 
-    // Yay germe aşamaları (0: boşta, 1..3: pulling 0/1/2)
-    if (this._mainIsBow) {
-      const stage = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
-      this._setBowTexture(stage);
+    // Yay germe aşamaları (0: boşta, 1..3: pulling 0/1/2) — çeken ele uygulanır
+    const bowStageN = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
+    if (this._mainIsBow && !bowFromOffhand) this._setBowTexture(bowStageN);
+    if (this._offIsBow && bowFromOffhand) this._setOffBowTexture(bowStageN);
+    if (this._bowArrowMesh) {
+      const show = this._mainIsBow && !bowFromOffhand && bowCharge > 0.01;
+      this._bowArrowMesh.visible = show;
+      if (show) this._bowArrowMesh.position.x = -0.04 - bowCharge * 0.10;
+    }
+    if (this._offBowArrowMesh) {
+      const show = this._offIsBow && bowFromOffhand && bowCharge > 0.01;
+      this._offBowArrowMesh.visible = show;
+      if (show) this._offBowArrowMesh.position.x = -0.04 - bowCharge * 0.10;
     }
 
-    // Yürüme sallanması (view bobbing)
-    const targetAmp = onGround ? Math.min(1, moveSpeed / 5.5) : 0;
+    // Kalkan bloklama: yumuşak lerp ile kalkış (holder pozu boşta<->blok arasında)
+    this._blkT = THREE.MathUtils.lerp(this._blkT || 0, blocking ? 1 : 0, Math.min(1, dt * 10));
+    const blk = this._blkT;
+    if (this._mainIsShield) {
+      this.itemHolder.position.set(
+        THREE.MathUtils.lerp(0.52, 0.04, blk),
+        THREE.MathUtils.lerp(-0.55, -0.12, blk),
+        THREE.MathUtils.lerp(-0.80, -0.68, blk));
+      this.itemHolder.rotation.set(
+        THREE.MathUtils.lerp(0.04, 0, blk),
+        THREE.MathUtils.lerp(-0.30, -0.04, blk),
+        THREE.MathUtils.lerp(0.05, 0, blk));
+    }
+
+    // Yürüme sallanması (view bobbing) — knockback ani hızı bob'a karışmaz (sönümlü hız)
+    this._bobSpeedSm = THREE.MathUtils.lerp(this._bobSpeedSm || 0, Math.min(moveSpeed, 6), Math.min(1, dt * 4));
+    const bobSpeed = this._bobSpeedSm;
+    const targetAmp = onGround ? Math.min(1, bobSpeed / 5.5) : 0;
     this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 10);
-    if (this.bobAmp > 0.01) this.bobPhase += dt * (7.5 + moveSpeed * 0.6);
+    if (this.bobAmp > 0.01) this.bobPhase += dt * (7.5 + bobSpeed * 0.6);
     const bobX = Math.cos(this.bobPhase) * 0.03 * this.bobAmp;
     const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.032 * this.bobAmp;
 
@@ -546,29 +626,41 @@ export class FirstPersonHand {
       }
     }
 
-    // Yemek yeme & Yay germe & Sağ-el Kalkan bloklama ofsetleri
+    // Yemek yeme & Yay germe ofsetleri (kalkan bloklama holder lerp'iyle yukarıda uygulanır)
     let eatX = 0, eatY = 0, eatZ = 0, eatRot = 0;
+    let offBowX = 0, offBowY = 0, offBowZ = 0;
     if (eating) {
       const m = Math.sin(performance.now() * 0.025);
       eatX = -0.24; eatY = 0.06 + m * 0.035; eatZ = 0.14; eatRot = 0.25 + m * 0.12;
-    } else if (this._mainIsBow && bowCharge > 0.01) {
+    } else if (bowCharge > 0.01 && (this._mainIsBow || this._offIsBow)) {
       const vib = bowCharge > 0.85 ? (Math.random() - 0.5) * 0.008 : 0;
-      eatX = -0.08 * bowCharge + vib;
-      eatY = 0.04 * bowCharge + vib;
-      eatZ = 0.12 * bowCharge;
-    } else if (this._mainIsShield && blocking) {
-      eatX = -0.22; eatY = 0.14; eatZ = 0.10; eatRot = 0.12;
+      if (bowFromOffhand && this._offIsBow) {
+        offBowX = 0.08 * bowCharge + vib;
+        offBowY = 0.04 * bowCharge + vib;
+        offBowZ = 0.12 * bowCharge;
+      } else {
+        eatX = -0.08 * bowCharge + vib;
+        eatY = 0.04 * bowCharge + vib;
+        eatZ = 0.12 * bowCharge;
+      }
     }
 
     this.pivot.position.set(bobX + swX + eatX, -bobY + this.equipY + swY + eatY, swZ + eatZ);
     this.pivot.rotation.set(swRotX + eatRot, swRotY, swRotZ);
 
-    // Sol El (Offhand) pozisyonu + Sol-el Kalkan bloklama kalkışı
-    const offBlkX = (this._offIsShield && blocking) ? 0.22 : 0;
-    const offBlkY = (this._offIsShield && blocking) ? 0.15 : 0;
-    const offBlkZ = (this._offIsShield && blocking) ? 0.10 : 0;
-    this.offPivot.position.set(-bobX + offBlkX, -bobY + this._offEquipY + offBlkY, offBlkZ);
-    this.offPivot.rotation.set(0, (this._offIsShield && blocking) ? -0.25 : 0, 0);
+    // Sol El (Offhand) pozu + Sol-el kalkan bloklama lerp'i + yay çekme ofseti
+    if (this._offIsShield) {
+      this.offHolder.position.set(
+        THREE.MathUtils.lerp(-0.52, -0.04, blk),
+        THREE.MathUtils.lerp(-0.55, -0.12, blk),
+        THREE.MathUtils.lerp(-0.80, -0.68, blk));
+      this.offHolder.rotation.set(
+        THREE.MathUtils.lerp(0.04, 0, blk),
+        THREE.MathUtils.lerp(0.30, 0.04, blk),
+        THREE.MathUtils.lerp(-0.05, 0, blk));
+    }
+    this.offPivot.position.set(-bobX + offBowX, -bobY + this._offEquipY + offBowY, offBowZ);
+    this.offPivot.rotation.set(0, 0, 0);
   }
 
   render(renderer) {

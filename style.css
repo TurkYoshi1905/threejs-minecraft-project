@@ -618,8 +618,8 @@ html, body {
 }
 #offhandHud.hidden { display: none !important; }
 #offhandHud .slot {
-  width: 52px;
-  height: 52px;
+  width: var(--ui-slot);
+  height: var(--ui-slot);
 }
 #offhandHud .offhand-key {
   position: absolute;
@@ -632,8 +632,8 @@ html, body {
 }
 
 .slot {
-  width: 52px;
-  height: 52px;
+  width: var(--ui-slot);
+  height: var(--ui-slot);
   background: #8b8b8b;
   border: 2px solid;
   border-color: #373737 #fff #fff #373737;
@@ -790,9 +790,9 @@ body.at-border::after {
 /* ---- Zırh Barı (MC: kalplerin hemen üstü; sprite kendi outline'ını taşır) ---- */
 #armorBar {
   position: fixed;
-  bottom: 117px;
+  bottom: calc(var(--ui-slot) + 42px + var(--hud-icon) + 3px);
   left: 50%;
-  transform: translateX(-283px); /* kalplerle aynı sol hizası */
+  transform: translateX(calc(var(--hotbar-w) / -2)); /* kalplerle aynı sol hizası */
   z-index: 10;
   pointer-events: none;
   user-select: none;
@@ -810,9 +810,9 @@ body.at-border::after {
 /* ---- Can (Faithful piksel kalpler, MC 1.21.1: 9x9 sprite x GUI scale 2 = 18px) ---- */
 #hearts {
   position: fixed;
-  bottom: 96px; /* XP barı ve hotbar üstü */
+  bottom: calc(var(--ui-slot) + 42px); /* XP barı ve hotbar üstü */
   left: 50%;
-  transform: translateX(-283px); /* hotbar soluyla hizalı, MC gibi */
+  transform: translateX(calc(var(--hotbar-w) / -2)); /* hotbar soluyla hizalı, MC gibi */
   z-index: 10;
   pointer-events: none;
   user-select: none;
@@ -824,9 +824,9 @@ body.at-border::after {
 /* ---- Oksijen Balonları (MC Su Altı) ---- */
 #bubbles {
   position: fixed;
-  bottom: 117px; /* aciklik barinin ustunde (MC sirası) */
+  bottom: calc(var(--ui-slot) + 42px + var(--hud-icon) + 3px); /* aciklik barinin ustunde (MC sirası) */
   left: 50%;
-  transform: translateX(85px);
+  transform: translateX(calc(var(--hotbar-w) / 2 - 10 * (var(--hud-icon) + 1px)));
   z-index: 10;
   pointer-events: none;
   user-select: none;
@@ -1045,14 +1045,14 @@ body.at-border::after {
 #fpsCounter.hidden { display: none !important; }
 @media (max-width: 680px) {
   #invGrid {
-    grid-template-columns: repeat(9, 42px);
-    grid-auto-rows: 42px;
+    grid-template-columns: repeat(9, var(--ui-slot));
+    grid-auto-rows: var(--ui-slot);
     height: 260px;
     max-height: 260px;
   }
   #invGrid .inv-slot {
-    width: 42px;
-    height: 42px;
+    width: var(--ui-slot);
+    height: var(--ui-slot);
   }
 }
 #invMain { display: grid; grid-template-columns: repeat(9, var(--ui-slot)); grid-auto-rows: var(--ui-slot); gap: 3px; width: var(--inv-9-w); box-sizing: border-box; }
@@ -2139,7 +2139,7 @@ body.at-border::after {
    aclik -> food_empty.png (arka) + food_full/half.png (ust)
    Zirh/oksijen sprite'lari kendi outline'ini tasir -> ek islem YOK.
    Bu yuzden CSS drop-shadow/filter KULLANILMAZ (MC'de de yoktur). */
-:root { --hotbar-w: 570px; --hud-icon: 18px; }
+:root { --gui-scale: 3; --hotbar-w: calc(9 * var(--ui-slot) + 46px); --hud-icon: calc(9px * var(--gui-scale)); }
 
 /* Ikon yuvasi: koyu arka + ust katman */
 .hud-slot {
@@ -2163,9 +2163,9 @@ body.at-border::after {
 /* Aclik barı: MC'de sağ altta, kalplerle hizalı */
 #hungerBar {
   position: fixed;
-  bottom: 96px;
+  bottom: calc(var(--ui-slot) + 42px);
   left: 50%;
-  transform: translateX(85px);
+  transform: translateX(calc(var(--hotbar-w) / 2 - 10 * (var(--hud-icon) + 1px)));
   z-index: 10;
   pointer-events: none;
   user-select: none;
@@ -2177,11 +2177,11 @@ body.at-border::after {
 @keyframes hbBlink { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
 
 /* XP bar: hotbar ile birebir genislik */
-#xpContainer { width: var(--hotbar-w) !important; bottom: 84px !important; }
+#xpContainer { width: var(--hotbar-w) !important; bottom: calc(var(--ui-slot) + 30px) !important; }
 
 /* Secilen esya adi: XP barinin uzerinde, ince kontur */
 #selected-name {
-  bottom: 118px !important;
+  bottom: calc(var(--ui-slot) + 64px) !important;
   font-size: 21px !important;
   text-shadow: 0 2px 2px #000, 0 0 6px #000, 0 0 3px #000 !important;
 }
@@ -3527,7 +3527,7 @@ body.at-border::after {
    Dış modal ASLA scrollbar çıkarmaz; yalnız ortadaki #invGrid kaydırılır!
    ===================================================================== */
 :root {
-  --ui-slot: clamp(42px, min(4.3vw, 5.4vh), 58px);
+  --ui-slot: calc(18px * var(--gui-scale));
   --inv-9-w: calc(9 * var(--ui-slot) + 8 * 3px + 10px);
 }
 
@@ -3566,9 +3566,8 @@ body.at-border::after {
 }
 
 @media (max-height: 820px), (max-width: 1400px) {
-  :root {
-    --ui-slot: clamp(34px, min(3.8vw, 4.6vh), 46px);
-  }
+  /* Slot boyutu SABİT MC ölçeğindedir (--gui-scale); burada yalnız sıkışık boşluklar daraltılır,
+     slotlar asla viewport oranıyla küçültülmez. */
   .inv-box {
     padding: 8px 10px !important;
   }
@@ -3606,10 +3605,7 @@ body.at-border::after {
 }
 
 @media (max-height: 740px) {
-  :root {
-    --ui-slot: clamp(28px, 4.0vh, 36px);
-    --hotbar-w: clamp(430px, 52vw, 540px);
-  }
+  /* Ölçek burada da küçültülmez; yalnızca kısa pencerede bilgi satırları gizlenir. */
   #invPanel.creative-mode .inv-box {
     height: auto;
     max-height: 96vh;
@@ -3621,13 +3617,6 @@ body.at-border::after {
   #invCursorInfo {
     display: none;
   }
-  #hotbarWrap {
-    transform: translateX(-50%) scale(0.92);
-    transform-origin: bottom center;
-  }
-  #xpContainer { bottom: 76px !important; }
-  #hungerBar { bottom: 88px !important; }
-  #selected-name { bottom: 108px !important; font-size: 17px !important; }
   .skin-store-dialog { height: 94vh; }
   .ss-preview-stage { width: 195px; height: 220px; }
 }

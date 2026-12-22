@@ -63,6 +63,7 @@ const activeId = () => activeCache;
 
 // Oyun-wide ayar state'i (main.js ve diğer modüller tarafından okunabilir)
 window.gameSettings = window.gameSettings || {
+  guiScale: 'auto', // 'auto' | '1' | '2' | '3' | '4' (MC 1.21.1 GUI ölçeği; auto açılışta hesaplanır ve sabitlenir)
   renderDistance: 6,
   fov: 70, // MC 1.21.1: 30 (Zoom) - 110 (Quake Pro), varsayılan: 70
   brightness: 55, // 0..100 Parlaklık / Gamma
@@ -369,7 +370,7 @@ function applyGraphics(level) {
 }
 // Kategoriyi varsayılanlara döndürür (oyuncu adı/dil ve özel ayarlar hariç — bilinçli)
 const CAT_DEFAULTS = {
-  game: { fov: 70, renderDistance: 5, graphics: 'hizli', particles: 'tam' },
+  game: { fov: 70, guiScale: 'auto', renderDistance: 5, graphics: 'hizli', particles: 'tam' },
   controls: { invertMouse: false, mouseSensitivity: 100 },
   audio: { volume: 100, subtitles: true },
   performance: { renderScale: 100, shadows: 'acik', clouds: 'acik', chunkLoad: 'dengeli', fpsLimit: 0 },
@@ -448,6 +449,16 @@ function renderSettings() {
       min: 30, max: 110, step: 1, unit: '°',
       get: () => typeof gs.fov === 'number' ? gs.fov : 70,
       set: (v) => { gs.fov = Math.round(v); },
+    }));
+    box.appendChild(segmentedRow({
+      icon: '🔲', label: t('settings.guiScale'),
+      sub: en ? 'Fixed MC 1.21.1 interface scale (does not shrink with the window)' : 'Sabit MC 1.21.1 arayüz ölçeği (pencere küçülse de küçülmez)',
+      options: [
+        { value: 'auto', label: t('settings.guiScaleAuto') },
+        { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4', label: '4' },
+      ],
+      get: () => gs.guiScale || 'auto',
+      set: (v) => { gs.guiScale = v; },
     }));
     box.appendChild(sliderRow({
       icon: '🔭', label: t('settings.renderDist'),
@@ -652,7 +663,7 @@ function renderSettings() {
     box.appendChild(hint);
 
     // 3D Karakter & Skin Önizleme (Steve / Alex / Özel PNG)
-    box.appendChild(sectionLabel('Karakter & Skin (3D Önizleme)'));
+    box.appendChild(sectionLabel(t('skin.section')));
     const skinCard = document.createElement('div');
     skinCard.className = 'skin-panel-card';
 
@@ -666,7 +677,7 @@ function renderSettings() {
     const st = getSkinState();
     const presetLabel = document.createElement('div');
     presetLabel.className = 'skin-sub-title';
-    presetLabel.textContent = 'Hazır Karakterler';
+    presetLabel.textContent = t('skin.presets');
     skinControls.appendChild(presetLabel);
 
     const presetBtns = document.createElement('div');
@@ -686,7 +697,7 @@ function renderSettings() {
 
     const uploadLabel = document.createElement('div');
     uploadLabel.className = 'skin-sub-title';
-    uploadLabel.textContent = 'Özel Skin Yükle (64×64 PNG)';
+    uploadLabel.textContent = t('skin.uploadLabel');
     skinControls.appendChild(uploadLabel);
 
     const fileInput = document.createElement('input');
@@ -696,7 +707,7 @@ function renderSettings() {
     fileInput.onchange = () => {
       const f = fileInput.files?.[0];
       if (!f) return;
-      if (f.size > 512 * 1024) { alert('Skin dosyası en fazla 512 KB olmalıdır.'); return; }
+      if (f.size > 512 * 1024) { alert(t('skin.tooLarge')); return; }
       const reader = new FileReader();
       reader.onload = () => {
         if (typeof reader.result === 'string' && setCustomSkinDataUrl(reader.result)) {
@@ -711,7 +722,7 @@ function renderSettings() {
     const uploadBtn = document.createElement('button');
     uploadBtn.type = 'button';
     uploadBtn.className = 'mc-btn' + (st.preset === 'custom' ? ' green' : '');
-    uploadBtn.textContent = st.preset === 'custom' ? '✔ Özel Skin Yüklü (Değiştir)' : '📁 Skin Yükle (.png)';
+    uploadBtn.textContent = st.preset === 'custom' ? t('skin.loaded') : t('skin.upload');
     uploadBtn.onclick = () => fileInput.click();
     uploadRow.appendChild(uploadBtn);
     skinControls.appendChild(uploadRow);
@@ -725,7 +736,7 @@ function renderSettings() {
     storeBtn.type = 'button';
     storeBtn.className = 'mc-btn green';
     const curCape = getCapeState().id;
-    storeBtn.textContent = curCape ? '✨ Skin & Pelerin Mağazası (Pelerin Aktif)' : '✨ Skin & Pelerin Mağazası';
+    storeBtn.textContent = curCape ? t('skin.storeCape') : t('skin.store');
     storeBtn.onclick = () => openSkinStoreModal(() => renderSettings());
     storeRow.appendChild(storeBtn);
     skinControls.appendChild(storeRow);
@@ -1145,8 +1156,8 @@ async function init() {
     if (st) {
       const ok = hasSupabaseConfig();
       st.innerHTML = ok
-        ? '<span class="mp-dot"></span>Çevrimiçi'
-        : '<span class="mp-dot off"></span>Yerel P2P';
+        ? '<span class="mp-dot"></span>' + t('menuMp.online')
+        : '<span class="mp-dot off"></span>' + t('menuMp.localP2p');
       st.classList.toggle('connected', ok);
     }
   };
@@ -1155,12 +1166,12 @@ async function init() {
     const box = $('serverList');
     if (!box) return;
     updateSbStatus();
-    box.innerHTML = '<div class="mp-empty">Sunucular aranıyor...</div>';
+    box.innerHTML = '<div class="mp-empty">' + t('menuMp.searching') + '</div>';
     try {
       const list = await listServers();
       box.innerHTML = '';
       if (!list.length) {
-        box.innerHTML = '<div class="mp-empty"><div class="mp-empty-title">Aktif sunucu bulunamadı</div><div>Aşağıdaki <b>+ Sunucu Oluştur</b> butonundan kendi dünyanı arkadaşlarına açabilirsin.</div></div>';
+        box.innerHTML = '<div class="mp-empty"><div class="mp-empty-title">' + t('menuMp.noneTitle') + '</div><div>' + t('menuMp.noneHint') + '</div></div>';
         return;
       }
       for (const srv of list) {
@@ -1174,21 +1185,21 @@ async function init() {
           <div class="mp-srv-icon"><img src="textures/grass_block_side.png" alt="" /></div>
           <div class="mp-srv-main">
             <div class="mp-srv-top">
-              <span class="mp-srv-title">${escapeHtml(srv.server_name || 'Sunucu')}</span>
-              <span class="mp-mode-tag ${isCreative ? 'creative' : 'survival'}">${isCreative ? 'Yaratıcı' : 'Hayatta Kalma'}</span>
+              <span class="mp-srv-title">${escapeHtml(srv.server_name || t('menuMp.serverWord'))}</span>
+              <span class="mp-mode-tag ${isCreative ? 'creative' : 'survival'}">${isCreative ? t('menuMp.creative') : t('menuMp.survival')}</span>
             </div>
             <div class="mp-srv-meta">
-              <span>Host: <b>${escapeHtml(srv.host_name || 'Oyuncu')}</b></span>
-              <span>Dünya: <b>${escapeHtml(srv.world_name || 'Dünya')}</b></span>
+              <span>Host: <b>${escapeHtml(srv.host_name || t('menuMp.playerWord'))}</b></span>
+              <span>Dünya: <b>${escapeHtml(srv.world_name || t('menuMp.worldWord'))}</b></span>
               <span>Seed: <code>${escapeHtml(String(srv.seed || ''))}</code></span>
             </div>
           </div>
           <div class="mp-srv-right">
-            <div class="mp-signal-wrap" title="Bağlantı İyi">
+            <div class="mp-signal-wrap" title="${t('menuMp.goodConn')}">
               <span class="mp-srv-players ${full ? 'full' : ''}">${cur}/${max}</span>
               <span class="mp-ping-bars"><i></i><i></i><i></i><i></i><i></i></span>
             </div>
-            <button class="mc-btn green small" type="button" ${full ? 'disabled' : ''}>${full ? 'Dolu' : 'Katıl'}</button>
+            <button class="mc-btn green small" type="button" ${full ? 'disabled' : ''}>${full ? t('menuMp.full') : t('menuMp.join')}</button>
           </div>
         `;
         const doJoin = async () => {
@@ -1222,7 +1233,7 @@ async function init() {
         box.appendChild(row);
       }
     } catch (err) {
-      box.innerHTML = `<div class="mp-empty err">Sunucu listesi alınamadı: ${escapeHtml(err.message || String(err))}</div>`;
+      box.innerHTML = `<div class="mp-empty err">${t('menuMp.listFail')}: ${escapeHtml(err.message || String(err))}</div>`;
     }
   }
 
@@ -1249,13 +1260,13 @@ async function init() {
       if (!worlds.length) {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.textContent = 'Önce Tek Oyunculu ekranından dünya oluştur';
+        opt.textContent = t('menuMp.makeWorldFirst');
         sel.appendChild(opt);
       } else {
         for (const w of worlds) {
           const opt = document.createElement('option');
           opt.value = w.id;
-          opt.textContent = `${w.name} (${w.gamemode === 'creative' ? 'Yaratıcı' : 'Hayatta Kalma'} • Seed: ${w.seed})`;
+          opt.textContent = `${w.name} (${w.gamemode === 'creative' ? t('menuMp.creative') : t('menuMp.survival')} • Seed: ${w.seed})`;
           sel.appendChild(opt);
         }
       }
@@ -1264,7 +1275,7 @@ async function init() {
         if (preview) {
           preview.innerHTML = chosen
             ? `<div>Host: <b>${escapeHtml(getPlayerName())}</b></div><div>Dünya: <b>${escapeHtml(chosen.name)}</b></div><div>Seed: <code>${escapeHtml(chosen.seed)}</code></div>`
-            : '<div>Dünya seçilmedi.</div>';
+            : '<div>' + t('menuMp.worldNotSelected') + '</div>';
         }
       };
       sel.onchange = updatePreview;

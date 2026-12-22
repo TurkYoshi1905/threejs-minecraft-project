@@ -24,7 +24,7 @@ import { TNTSim } from './world/tnt.js';
 import { playIgnite, playExplode, playEat, playBowShoot, playHit, playFenceGate, playShieldBlock } from './core/audio.js';
 import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
-import { MobManager, BREED_FOOD } from './world/mobs.js';
+import { MobManager, BREED_FOOD, MOB_SPECS } from './world/mobs.js';
 import { ArrowManager } from './world/arrows.js';
 import { FirstPersonHand } from './world/hand.js';
 import { StatusEffectManager } from './world/statusEffects.js';
@@ -34,7 +34,7 @@ import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
 import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js';
 import { SignManager } from './world/signs.js';
-import { FarmingManager, FARMLAND_DRY, FARMLAND_MOIST, SHORT_GRASS_ID, SAPLING_IDS, isFarmlandId, isSaplingId, isCropId, cropDropsFor } from './world/farming.js';
+import { FarmingManager, FARMLAND_DRY, FARMLAND_MOIST, SHORT_GRASS_ID, SAPLING_IDS, isFarmlandId, isSaplingId, isCropId, cropDropsFor, cropInfoOf } from './world/farming.js';
 
 // ============ WORLD META (çoklu dünya: aktif kayıt DB'den okunur) ============
 const BUILD = 'v20';
@@ -78,8 +78,24 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, RENDER_DISTANCE * 16 * 0.45, RENDER_DISTANCE * 16 * 0.95);
 // Görsel ayarlar (Render Ölçeği / Gölgeler / Bulutlar) — ilk açılışta ve ayar değişince uygulanır.
+// Sabit MC 1.21.1 GUI ölçeği: 'auto' açılışta/ayar değişiminde hesaplanır ve SABİTLENİR
+// (pencere küçülünce ölçek kaymaz; yeniden hesap yalnızca ayar değişiminde olur).
+function applyGuiScale() {
+  try {
+    const gs = window.gameSettings || {};
+    const raw = String(gs.guiScale || 'auto');
+    let s;
+    if (/^[1-4]$/.test(raw)) s = +raw;
+    else {
+      const eff = Math.min(window.innerWidth || 1280, (window.innerHeight || 720) * 1.6);
+      s = Math.max(2, Math.min(4, Math.floor(eff / 480)));
+    }
+    document.documentElement.style.setProperty('--gui-scale', String(s));
+  } catch {}
+}
 function applyVisualSettings() {
   try {
+    applyGuiScale();
     const gs = window.gameSettings || {};
     const scale = typeof gs.renderScale === 'number' ? gs.renderScale : 100;
     const clamped = Math.max(50, Math.min(100, scale)) / 100;
@@ -117,6 +133,7 @@ let chunkManager = null;
 let border = null;
 let atlas = null;
 let matOpaque = null, matTransparent = null, matEmissive = null;
+let matWaterStill = null, matWaterFlow = null; // animasyonlu su: ayrı şerit dokular (offset ile)
 let effects = null;
 let sky = null;
 let mobMgr = null;
@@ -182,6 +199,8 @@ let mpMgr = null;
 let arrowMgr = null;
 let mpApplyingRemote = false;
 let playerHurtFlashT = 0;
+let hurtTiltT = 0;      // dünya kamerası hurt tilt'i (1. şahıs eli ETKİLEMEZ — ayrı sahne)
+let hurtRollDir = 1;
 let furnaceMgr = new FurnaceManager();
 let furnaceUI = null;
 let chestUI = null; // sandik paneli (uiBuilt blogunda kurulur)
@@ -287,6 +306,49 @@ function trackLava(x, y, z, id) {
   else lavaSet.delete(k);
 }
 function torchFacingAt(x, y, z) { const f = torchMap.get(tkey(x, y, z)); return f == null ? 0 : f; }
+// Destek kırılınca düşen bloklar (merdiven 197, duvar meşalesi 21, duvar tabelası 109):
+// kırılan hücrenin komşularında, desteği tam bu hücre olanları kır + hayatta kalmada düşür.
+// setBlock wrapper'ı sayesinde kayıt + MP senkronu otomatik gelir; patlama batch'inde de çalışır.
+let _poppingSupports = false;
+const LADDER_SUPPORT_DIR = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]; // face -> destek hücresi ofseti
+const SIGN_WALL_SUPPORT_DIR = [[0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]; // rot -> destek hücresi ofseti
+const SIGN_WOOD_ITEM = { oak: 327, birch: 328, spruce: 329, dark_oak: 330 };
+function popUnsupportedSupports(bx, by, bz) {
+  if (_poppingSupports || !chunkManager) return 0;
+  _poppingSupports = true;
+  let n = 0;
+  try {
+    n += popUnsupportedTorches(bx, by, bz);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = bx + dx, z = bz + dz;
+      const nid = chunkManager.getBlock(x, by, z);
+      if (nid === 197) {
+        const f = ladderMap.get(tkey(x, by, z)) || 0;
+        const d = LADDER_SUPPORT_DIR[f & 3];
+        if (x + d[0] === bx && z + d[2] === bz) {
+          chunkManager.setBlock(x, by, z, 0);
+          ladderMap.delete(tkey(x, by, z));
+          if (GAMEMODE === 'survival') effects?.spawnDrop(197, x, by, z);
+          n++;
+        }
+      } else if (nid === 109 && signMgr) {
+        const entry = signMgr.getSign(x, by, z);
+        if (entry && entry.wall) {
+          const d = SIGN_WALL_SUPPORT_DIR[(entry.rot | 0) & 3];
+          if (x + d[0] === bx && z + d[2] === bz) {
+            chunkManager.setBlock(x, by, z, 0);
+            signMgr.removeSign(x, by, z);
+            if (GAMEMODE === 'survival') effects?.spawnDrop(SIGN_WOOD_ITEM[entry.wood] || 327, x, by, z, null, 'item');
+            n++;
+          }
+        }
+      }
+    }
+  } catch {} finally {
+    _poppingSupports = false;
+  }
+  return n;
+}
 // Destegi kirilan mesaleleri dusur (yer + duvar, MC). Donus: dusurulen sayisi.
 function popUnsupportedTorches(bx, by, bz) {
   let n = 0;
@@ -1294,7 +1356,7 @@ function hurtFlash() {
 function updateModeBadge() {
   const el = document.getElementById('modeBadge');
   if (el) {
-    if (IS_SPECTATOR) { el.textContent = 'İZLEYİCİ'; el.style.color = '#9fd3ff'; }
+    if (IS_SPECTATOR) { el.textContent = t('main.spectatorBadge'); el.style.color = '#9fd3ff'; }
     else if (IS_HARDCORE) { el.textContent = 'HARDCORE'; el.style.color = '#ff6b6b'; }
     else { el.textContent = GAMEMODE === 'creative' ? t('mode.creative') : t('mode.survival'); el.style.color = ''; }
   }
@@ -1315,7 +1377,7 @@ function damageShieldDurability(pts = 1) {
     if (target === main) inventory.hotbar[inventory.sel] = null;
     else inventory.offhand = null;
     player.blocking = false;
-    toast('Kalkan kırıldı!');
+    toast(t('main.shieldBroken'));
   }
   try { inventory.renderHot(); inventory.renderOffhandSlot?.(); } catch {}
   renderHotbar();
@@ -1341,7 +1403,7 @@ function damage(n, reason, opts = {}) {
       if (opts.isAxe) {
         player.shieldDisableT = 5.0;
         player.blocking = false;
-        toast('Kalkan balta ile devre dışı bırakıldı (5 sn)!');
+        toast(t('main.shieldDisabled'));
       }
       if (opts.isExplosion) {
         // Patlamalarda %75 hasar azaltma (MC 1.21.1)
@@ -1359,6 +1421,8 @@ function damage(n, reason, opts = {}) {
   const realDmg = Math.max(0.5, n * (1 - pen) * resMul);
   player.health -= realDmg;
   playerHurtFlashT = 0.3;
+  hurtTiltT = 1;
+  hurtRollDir = Math.random() < 0.5 ? -1 : 1;
   updateHearts();
   hurtFlash();
   try { showSubtitle('subtitle.hurt'); } catch {}
@@ -1382,7 +1446,7 @@ function kill(reason = t('death.defaultReason')) {
   const hcBtns = document.getElementById('hardcoreDeathBtns');
   const dTitle = document.getElementById('deathTitle');
   if (IS_HARDCORE) {
-    if (dTitle) dTitle.textContent = '☠️ Oyun Bitti! (Hardcore)';
+    if (dTitle) dTitle.textContent = t('main.hardcoreEnd');
     if (respBtn) respBtn.classList.add('hidden');
     if (hcBtns) hcBtns.classList.remove('hidden');
     dbWorlds.get(WORLD_ID).then((w) => {
@@ -1930,9 +1994,9 @@ function ensureSleepOverlay() {
     el = document.createElement('div');
     el.id = 'sleepOverlay';
     el.style.cssText = 'position:fixed;inset:0;z-index:85;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(4,6,18,0.72);color:#fff;font-family:monospace;text-shadow:2px 2px 0 #000';
-    el.innerHTML = '<div id="sleepTitle" style="font-size:22px;font-weight:bold">Uyunuyor... (10 sn)</div>' +
-      '<div style="font-size:13px;color:#b8c4dc">Sabah olunca otomatik uyanacaksın</div>' +
-      '<button id="btnLeaveBed" style="margin-top:8px;padding:10px 22px;font-size:14px;font-family:inherit;background:#555;color:#fff;border:2px solid #fff;cursor:pointer">Yataktan Kalk</button>';
+    el.innerHTML = '<div id="sleepTitle" style="font-size:22px;font-weight:bold">' + t('main.sleeping') + '</div>' +
+      '<div style="font-size:13px;color:#b8c4dc">' + t('main.wakeAtMorning') + '</div>' +
+      '<button id="btnLeaveBed" style="margin-top:8px;padding:10px 22px;font-size:14px;font-family:inherit;background:#555;color:#fff;border:2px solid #fff;cursor:pointer">' + t('main.leaveBed') + '</button>';
     document.body.appendChild(el);
     el.querySelector('#btnLeaveBed').onclick = () => cancelSleep();
   }
@@ -1941,7 +2005,7 @@ function ensureSleepOverlay() {
 function trySleepInBed(bx, by, bz) {
   const isNightNow = timeOfDay >= 12542 || timeOfDay < 1000;
   if (!isNightNow) {
-    toast('Yalnızca gece uyuyabilirsin!');
+    toast(t('main.onlyNight'));
     return;
   }
   const bf = (bedMap.get(tkey(bx, by, bz)) || 0) & 3;
@@ -1962,7 +2026,7 @@ function trySleepInBed(bx, by, bz) {
   document.exitPointerLock?.();
   const el = ensureSleepOverlay();
   el.style.display = 'flex';
-  el.querySelector('#sleepTitle').textContent = 'Uyunuyor... (10 sn)';
+  el.querySelector('#sleepTitle').textContent = t('main.sleeping');
   refreshMenus();
 }
 function cancelSleep() {
@@ -1983,7 +2047,7 @@ function updateSleep(dt) {
   if (el) {
     const sec = Math.max(0, Math.ceil(sleepState.remaining));
     const title = el.querySelector('#sleepTitle');
-    if (title) title.textContent = `Uyunuyor... (${sec} sn)`;
+    if (title) title.textContent = t('main.sleepingSec', sec);
   }
   if (sleepState.remaining <= 0) {
     // MP'de zaman yalnızca Host tarafından değiştirilir; istemci Host'un wtime paketini bekler.
@@ -1993,7 +2057,7 @@ function updateSleep(dt) {
       try { window.__mp?.sendWorldTime?.(timeOfDay, 'clear'); } catch {}
     }
     cancelSleep();
-    toast(mp && mp.active && !mp.isHost ? 'Uyudun. Zaman Host tarafından yönetiliyor.' : 'Günaydın! Yeni bir sabah.');
+    toast(t(mp && mp.active && !mp.isHost ? 'main.sleptHost' : 'main.goodMorning'));
     try { canvas.requestPointerLock?.(); } catch {}
   }
 }
@@ -2008,16 +2072,16 @@ function ensureCmdBlockModal() {
     el.innerHTML =
       '<div style="width:min(540px,90vw);background:#25272d;border:3px solid #111;box-shadow:inset 2px 2px 0 #484c56,0 16px 40px rgba(0,0,0,0.7);padding:16px;color:#eee;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
-          '<strong id="cmdBlockTitle" style="font-size:14px;color:#ffd27a;">Komut Bloğu</strong>' +
+          '<strong id="cmdBlockTitle" style="font-size:14px;color:#ffd27a;">' + t('main.cmdblockTitle') + '</strong>' +
           '<button id="cmdBlockClose" style="background:#555;color:#fff;border:2px solid #999;padding:3px 9px;cursor:pointer;">✕</button>' +
         '</div>' +
-        '<label style="display:block;font-size:12px;color:#b8c0d0;margin-bottom:4px;">Konsol Komutu (örn: /time set night, /summon sheep, /effect give @s night_vision 120):</label>' +
+        '<label style="display:block;font-size:12px;color:#b8c0d0;margin-bottom:4px;">' + t('main.cmdblockHint') + '</label>' +
         '<input id="cmdBlockInput" type="text" placeholder="/time set day" style="width:100%;box-sizing:border-box;padding:9px 10px;background:#111318;color:#7CFC00;border:2px solid #555;font-family:monospace;font-size:13px;margin-bottom:10px;" />' +
-        '<div id="cmdBlockOut" style="min-height:22px;font-size:12px;color:#9fd3ff;background:#16181e;border:1px solid #383c46;padding:6px 8px;margin-bottom:12px;">Hazır.</div>' +
+        '<div id="cmdBlockOut" style="min-height:22px;font-size:12px;color:#9fd3ff;background:#16181e;border:1px solid #383c46;padding:6px 8px;margin-bottom:12px;">' + t('main.ready') + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-          '<button id="cmdBlockMode" style="flex:1;padding:8px 10px;background:#444a58;color:#fff;border:2px solid #777;cursor:pointer;font-family:monospace;">Mod: Tek Seferlik</button>' +
-          '<button id="cmdBlockRun" style="flex:1;padding:8px 10px;background:#3d7a37;color:#fff;border:2px solid #62b05a;cursor:pointer;font-family:monospace;font-weight:bold;">▶ Çalıştır</button>' +
-          '<button id="cmdBlockSave" style="padding:8px 14px;background:#555;color:#fff;border:2px solid #999;cursor:pointer;font-family:monospace;">💾 Kaydet</button>' +
+          '<button id="cmdBlockMode" style="flex:1;padding:8px 10px;background:#444a58;color:#fff;border:2px solid #777;cursor:pointer;font-family:monospace;">' + t('main.modeImpulse') + '</button>' +
+          '<button id="cmdBlockRun" style="flex:1;padding:8px 10px;background:#3d7a37;color:#fff;border:2px solid #62b05a;cursor:pointer;font-family:monospace;font-weight:bold;">' + t('main.run') + '</button>' +
+          '<button id="cmdBlockSave" style="padding:8px 14px;background:#555;color:#fff;border:2px solid #999;cursor:pointer;font-family:monospace;">' + t('main.save') + '</button>' +
         '</div>' +
       '</div>';
     document.body.appendChild(el);
@@ -2027,7 +2091,7 @@ function ensureCmdBlockModal() {
       const st = cmdBlockMap.get(activeCmdKey) || { cmd: '', mode: 'impulse', acc: 0, lastOut: '' };
       st.mode = st.mode === 'repeat' ? 'impulse' : 'repeat';
       cmdBlockMap.set(activeCmdKey, st);
-      el.querySelector('#cmdBlockMode').textContent = st.mode === 'repeat' ? 'Mod: Tekrarlayan (1sn)' : 'Mod: Tek Seferlik';
+      el.querySelector('#cmdBlockMode').textContent = st.mode === 'repeat' ? t('main.modeRepeat') : t('main.modeImpulse');
     };
     el.querySelector('#cmdBlockRun').onclick = () => {
       if (!activeCmdKey || !chat) return;
@@ -2036,10 +2100,10 @@ function ensureCmdBlockModal() {
       st.cmd = cmd;
       const [cx, cy, cz] = activeCmdKey.split(',').map(Number);
       const res = chat.runCommand(cmd, { x: cx, y: cy, z: cz, fromCmdBlock: true });
-      st.lastOut = res?.text || 'Çalıştırıldı.';
+      st.lastOut = res?.text || t('main.executed');
       cmdBlockMap.set(activeCmdKey, st);
       el.querySelector('#cmdBlockOut').textContent = st.lastOut;
-      chat.msg('[Komut Bloğu] ' + st.lastOut, res?.cls || 'sys');
+      chat.msg('[' + t('main.cmdblockTitle') + '] ' + st.lastOut, res?.cls || 'sys');
     };
     el.querySelector('#cmdBlockSave').onclick = () => {
       if (activeCmdKey) {
@@ -2058,7 +2122,7 @@ function openCommandBlock(x, y, z) {
   cmdBlockMap.set(activeCmdKey, st);
   document.exitPointerLock?.();
   const el = ensureCmdBlockModal();
-  el.querySelector('#cmdBlockTitle').textContent = `Komut Bloğu (${x}, ${y}, ${z})`;
+  el.querySelector('#cmdBlockTitle').textContent = t('main.cmdblockTitle') + ` (${x}, ${y}, ${z})`;
   el.querySelector('#cmdBlockInput').value = st.cmd || '';
   el.querySelector('#cmdBlockMode').textContent = st.mode === 'repeat' ? 'Mod: Tekrarlayan (1sn)' : 'Mod: Tek Seferlik';
   el.querySelector('#cmdBlockOut').textContent = st.lastOut || 'Hazır.';
@@ -2241,7 +2305,7 @@ function openChest(x, y, z, isBarrel = false) {
   if (isBarrel) {
     openBarrelKey = tkey(x, y, z);
     try { chunkManager?.enqueueMesh(Math.floor(x / 16), Math.floor(z / 16)); } catch {}
-    chestUI.open(x, y, z, { title: 'Fıçı (27)', noPair: true });
+    chestUI.open(x, y, z, { title: `${t('main.barrelTitle')} (27)`, noPair: true });
   } else {
     chestUI.open(x, y, z);
   }
@@ -2356,7 +2420,7 @@ document.getElementById('spectateBtn')?.addEventListener('click', () => {
   player.health = 20;
   document.getElementById('deathScreen')?.classList.add('hidden');
   updateHearts(); updateModeBadge();
-  toast('İzleyici Modu etkin. Blok kıramaz veya koyamazsın.');
+  toast(t('main.spectatorOn'));
   tryLock();
 });
 document.getElementById('deleteHardcoreBtn')?.addEventListener('click', async () => {
@@ -2395,7 +2459,7 @@ document.getElementById('deleteHardcoreBtn')?.addEventListener('click', async ()
     };
   }
   btn.onclick = () => {
-    if (mpMgr?.active) { toast('Zaten çok oyunculu oturumdasın.'); return; }
+    if (mpMgr?.active) { toast(t('main.alreadyMp')); return; }
     if (nameIn && !nameIn.value.trim()) nameIn.value = `${WORLD_NAME || getPlayerName()} Sunucusu`;
     if (maxIn && maxVal) maxVal.textContent = maxIn.value;
     modal.classList.remove('hidden');
@@ -2423,9 +2487,9 @@ document.getElementById('deleteHardcoreBtn')?.addEventListener('click', async ()
           seed: SEED_STR,
           gamemode: GAMEMODE,
         });
-        toast(`Çok oyunculu açıldı: ${srvName} (Maks. ${maxPlayers} oyuncu)`);
+        toast(t('main.mpOpened', srvName, maxPlayers));
       } catch (e) {
-        toast('Çok oyunculu açılamadı: ' + (e?.message || String(e)));
+        toast(t('main.mpOpenFail') + (e?.message || String(e)));
       }
       updateOpenMpBtnVisibility();
       tryLock();
@@ -2556,7 +2620,7 @@ function cycleCameraMode() {
     localPrevX = player.pos.x;
     localPrevZ = player.pos.z;
   }
-  const labels = ['Kamera: 1. Şahıs', 'Kamera: 3. Şahıs (Arka)', 'Kamera: 3. Şahıs (Ön)'];
+  const labels = [t('main.cam1'), t('main.cam3back'), t('main.cam3front')];
   toast(labels[cameraMode]);
 }
 
@@ -2857,6 +2921,7 @@ function handleBlockEdit(x, y, z) {
   const id = chunkManager.getBlock(x, y, z);
   // Çit kapısı kırıldığında eski yön kaydını temizle
   if (!BLOCKS[id]?.gate) gateMap.delete(tkey(x, y, z));
+  if (id !== 197) ladderMap.delete(tkey(x, y, z));
   // Sıvı kuyruğu koruması: FluidSim kendi yazımlarında 6 komşuyu tekrar kuyruğa dökmesin!
   if (!fluidSim.suppressed) fluidSim.pushNeighbors(x, y, z);
   // Lav ışığını güncel tut: 87 oldu/çıktı (kova, sim dönüşümü, TNT deligi)
@@ -2883,6 +2948,8 @@ function handleBlockEdit(x, y, z) {
       syncChest(x, y, z);
     }
   } catch {}
+  // Destek kırılması süpürmesi (merdiven / duvar meşalesi / duvar tabelası düşer)
+  try { popUnsupportedSupports(x, y, z); } catch {}
 }
 // Yanar tablosu: odun, yaprak, tahta, yün, terrakota (MC)
 const FLAMMABLE = new Set([
@@ -3014,6 +3081,18 @@ function fallFaceMaterial(id, dir) {
 }
 // MC düşüm tablosu — kırılma ve TNT patlaması paylaşır.
 // Çakıl: MC 1.21.1 — %10 çakmak, %90 çakılın kendisi (Silk Touch yok).
+function spawnBlockDrop(id, x, y, z) {
+  // Ekin üstünde kalan blok (tarla kırılınca üstteki ekin) vb.: ekinse hasat düşümü, değilse blok düşümü
+  try {
+    if (cropInfoOf(id)) {
+      for (const d of cropDropsFor(id)) {
+        for (let i = 0; i < d.count; i++) effects?.spawnDrop(d.id, x, y, z, null, d.kind || 'item');
+      }
+      return;
+    }
+    dropBlockLoot(id, x, y, z);
+  } catch {}
+}
 function dropBlockLoot(realId, x, y, z, tool = heldToolId()) {
   const info = breakInfo(realId, tool);
   if (!info.drops) return;
@@ -3308,6 +3387,19 @@ function tryBucket(hit) {
   }
   return 'none';
 }
+// Havuç/Patates hem yemek hem tohum: tarlaya nişan alınmışsa ekim yemekten ÖNCE gelir (MC 1.21.1)
+function wouldPlantNow() {
+  try {
+    const sel = inventory?.selectedSlot();
+    if (!sel || (sel.kind || 'item') !== 'item' || ![205, 206, 338].includes(sel.id)) return false;
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const eye = player.pos.clone(); eye.y += EYE;
+    const hit = raycastVoxel(eye, dir, getReach(), {});
+    if (!hit || !isFarmlandId(hit.id) || hit.ny !== 1) return false;
+    return chunkManager.getBlock(hit.x, hit.y + 1, hit.z) === 0;
+  } catch { return false; }
+}
 function tryPlaceFromCross() {
   // MC gibi nişangâhtan blok koy. 'table'/'furnace' dönerse panel açıldı (tutmayı bırak).
   if (!chunkManager || player.dead) return 'none';
@@ -3414,7 +3506,7 @@ function tryPlaceFromCross() {
       if (selSlot.dur <= 0) inventory.hotbar[inventory.sel] = null;
       renderHotbar();
     }
-    toast('Bal kabağı oyuldu!');
+    toast(t('main.carvedPumpkin'));
     return 'sheared';
   }
   // ===== EĞİLME (SHIFT) DEĞİLKEN ETKİLEŞİMLİ BLOKLAR AÇILIR; EĞİLİRKEN ÜST ÜSTE BLOK KONULUR (MC 1.21.1) =====
@@ -3461,7 +3553,7 @@ function tryPlaceFromCross() {
     const mobType = ITEMS[selSlot.id].spawnMob;
     const safe = mobMgr.findSafeSpawnPos(mobType, rawX, rawY, rawZ, hit.nx, hit.ny, hit.nz, simGet);
     if (!safe) {
-      toast('Burada canlı doğurmak için yeterli boş alan yok!');
+      toast(t('main.spawnNoSpace'));
       return 'none';
     }
     if (mpMgr?.active && !mpMgr.isHost) {
@@ -3564,7 +3656,7 @@ function tryPlaceFromCross() {
   // Fidan (296-299): yalnızca Çim (1), Toprak (2) veya Tarla (293/294) üstüne dikilir
   if (isSaplingId(id)) {
     const sup = chunkManager.getBlock(px, py - 1, pz);
-    if (sup !== 1 && sup !== 2 && !isFarmlandId(sup)) { toast('Fidan yalnızca çim veya toprak üzerine dikilebilir!'); return 'none'; }
+    if (sup !== 1 && sup !== 2 && !isFarmlandId(sup)) { toast(t('main.saplingSoil')); return 'none'; }
     if (GAMEMODE === 'survival' && !inventory.consumeSelected()) return 'none';
     chunkManager.setBlock(px, py, pz, id);
     farmingMgr.registerSapling(px, py, pz);
@@ -3588,7 +3680,7 @@ function tryPlaceFromCross() {
     const [bdx, bdz] = BDIR[bf] || [0, 1];
     const hx = px + bdx, hz = pz + bdz;
     const hCur = chunkManager.getBlock(hx, py, hz);
-    if (hCur !== 0 && !isFluid(hCur) && hCur !== 21) { toast('Yatak için 2 blok yer gerekli!'); return 'none'; }
+    if (hCur !== 0 && !isFluid(hCur) && hCur !== 21) { toast(t('main.bedNeeds2')); return 'none'; }
     if (playerInside(px, py, pz) || playerInside(hx, py, hz)) return 'none';
     if (GAMEMODE === 'survival' && !inventory.consumeSelected()) { toast(t('msg.noBlocks')); return 'none'; }
     const headId = BED_HEAD_BY_COLOR[color] || 191;
@@ -3604,7 +3696,7 @@ function tryPlaceFromCross() {
   // Duvar Merdiveni (197): yalnızca katı dikey duvar yüzeyine yerleştirilir (MC 1.21.1)
   if (id === 197) {
     const clickedSolidWall = hit.ny === 0 && hit.id && BLOCKS[hit.id] && !BLOCKS[hit.id].saydam;
-    if (!clickedSolidWall) { toast('Merdiven yalnızca dikey duvar yüzeyine yerleştirilebilir!'); return 'none'; }
+    if (!clickedSolidWall) { toast(t('main.ladderWallOnly')); return 'none'; }
     const wxDir = -hit.nx, wzDir = -hit.nz;
     const lFace = wzDir === 1 ? 0 : wzDir === -1 ? 1 : wxDir === 1 ? 2 : 3;
     if (GAMEMODE === 'survival' && !inventory.consumeSelected()) { toast(t('msg.noBlocks')); return 'none'; }
@@ -3642,7 +3734,7 @@ function tryPlaceFromCross() {
     const belowId = chunkManager.getBlock(px, py - 1, pz);
     const bb = BLOCKS[belowId];
     if (!belowId || !bb || (bb.saydam && !bb.fence && !bb.slab && !bb.gate)) {
-      toast('Halı yalnızca bir bloğun veya çitin üzerine konulabilir!');
+      toast(t('main.carpetBlock'));
       return 'none';
     }
   }
@@ -3693,7 +3785,7 @@ function tryPlaceFromCross() {
       chunkManager.setBlock(px, py - 2, pz, 0);
       effects?.burst(px, py - 1, pz, 19, 16);
       mobMgr.summon('snow_golem', px + 0.5, py - 2, pz + 0.5);
-      toast('⛄ Kar Golemi doğdu!');
+      toast(t('main.snowGolemBorn'));
     } else if (b1 === 72 && b2 === 72) {
       // 2) Demir Golem: T şeklinde 4 Demir Bloğu (72) + Oyulmuş Bal Kabağı (223)
       const armsX = chunkManager.getBlock(px - 1, py - 1, pz) === 72 && chunkManager.getBlock(px + 1, py - 1, pz) === 72;
@@ -3706,7 +3798,7 @@ function tryPlaceFromCross() {
         else { chunkManager.setBlock(px, py - 1, pz - 1, 0); chunkManager.setBlock(px, py - 1, pz + 1, 0); }
         effects?.burst(px, py - 1, pz, 72, 20);
         mobMgr.summon('iron_golem', px + 0.5, py - 2, pz + 0.5);
-        toast('🛡️ Demir Golem doğdu!');
+        toast(t('main.ironGolemBorn'));
       }
     }
   }
@@ -3909,7 +4001,7 @@ document.addEventListener('mousedown', (e) => {
         mouseR = true;
         return;
       } else {
-        toast('Okun yok!');
+        toast(t('main.noArrows'));
         return;
       }
     }
@@ -3918,7 +4010,7 @@ document.addEventListener('mousedown', (e) => {
         player.blocking = true;
         mouseR = true;
       } else {
-        toast(`Kalkan devre dışı (${Math.ceil(player.shieldDisableT)} sn)`);
+        toast(t('main.shieldDisabledCd', Math.ceil(player.shieldDisableT)));
       }
       return;
     }
@@ -3941,6 +4033,11 @@ document.addEventListener('mousedown', (e) => {
         return;
       }
     }
+    // 1.5) EKİM ÖNCELİĞİ: Havuç/Patates eldeyken tarlaya bakılıyorsa önce ek, yeme sonra (MC 1.21.1)
+    if (wouldPlantNow()) {
+      const rp = tryPlaceFromCross();
+      if (rp === 'planted') { fpHand?.triggerSwing(); mouseR = false; return; }
+    }
     // 2) MC 1.21.1: eldeki yemek -> sağ tık BASILI tutarak 1.6sn ye; erken bırakılırsa iptal olur!
     if (startEating(false)) { mouseR = true; return; }
     // 3) MC 1.21.1: Ender İncisi (tek tık) & Kartopu (tık + basılı tutarak seri atış)
@@ -3961,7 +4058,7 @@ document.addEventListener('mousedown', (e) => {
       const offK = off.kind || defaultKindOf(off.id);
       if (offK === 'item' && off.id === 339) {
         if (player.shieldDisableT <= 0) { player.blocking = true; mouseR = true; }
-        else toast(`Kalkan devre dışı (${Math.ceil(player.shieldDisableT)} sn)`);
+        else toast(t('main.shieldDisabledCd', Math.ceil(player.shieldDisableT)));
         return;
       }
       if (offK === 'item' && off.id === 364) {
@@ -3971,7 +4068,7 @@ document.addEventListener('mousedown', (e) => {
           player.bowSlotIdx = -1;
           player.bowFromOffhand = true;
           mouseR = true;
-        } else toast('Okun yok!');
+        } else toast(t('main.noArrows'));
         return;
       }
       if (offK === 'item' && ITEMS[off.id]?.food) {
@@ -4160,7 +4257,7 @@ function releaseBow() {
       if (bowSlot.dur <= 0) {
         if (fromOff) inventory.offhand = null;
         else inventory.hotbar[inventory.sel] = null;
-        toast('Yay kırıldı!');
+        toast(t('main.bowBroken'));
       }
     }
     try { inventory.renderHot(); inventory.renderOffhandSlot?.(); } catch {}
@@ -4177,10 +4274,10 @@ function releaseBow() {
   const dmg = crit ? (9 + (Math.random() < 0.5 ? 1 : 0)) : Math.max(2, Math.round(1 + power * 6));
   const vel = { x: dir.x * speed, y: dir.y * speed + 1.2, z: dir.z * speed };
 
-  arrowMgr.spawnArrow(start, vel, {
+  const spawnedArrow = arrowMgr.spawnArrow(start, vel, {
     crit,
     damage: dmg,
-    canPickup: GAMEMODE === 'survival',
+    canPickup: true, // MC: oyuncunun oku her modda toplanabilir (yaratıcıda envantere eklenmez)
     fromPlayer: true,
     ownerName: getPlayerName(),
   });
@@ -4190,6 +4287,8 @@ function releaseBow() {
       x: start.x, y: start.y, z: start.z,
       vx: vel.x, vy: vel.y, vz: vel.z,
       crit, dmg,
+      netId: getPlayerName() + ':' + spawnedArrow.netId,
+      canPickup: true,
     });
   }
 }
@@ -4291,6 +4390,7 @@ function animate() {
   } else if (cameraMode === 0) {
     camera.position.set(player.pos.x, smoothEyeY, player.pos.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
+    camera.rotation.z = Math.sin(hurtTiltT * Math.PI) * 0.04 * hurtRollDir; // dünya kamerasına hurt tilt (ele uygulanmaz)
     if (localPlayerModel) localPlayerModel.root.visible = false;
   } else {
     // MC 1.21.1 3. Şahıs Kamera (1: Arka, 2: Ön) + Duvar/Blok Raycast Çarpışma Kontrolü
@@ -4319,6 +4419,7 @@ function animate() {
     camera.position.set(headX + camDir.x * camDist, headY + camDir.y * camDist, headZ + camDir.z * camDist);
     if (cameraMode === 1) {
       camera.rotation.set(player.pitch, player.yaw, 0);
+    camera.rotation.z = Math.sin(hurtTiltT * Math.PI) * 0.04 * hurtRollDir; // dünya kamerasına hurt tilt (ele uygulanmaz)
     } else {
       camera.lookAt(headX, headY, headZ);
     }
@@ -4369,6 +4470,8 @@ function animate() {
         onGround: !!player.onGround,
         swinging: localSwingT > 0 || !!fpHand?.swinging || !!mouseL,
         swingT: localSwingT,
+        blocking: !!player.blocking,
+        bowCharge: player.bowCharging ? (player.bowCharge || 0) : 0,
         walkPhase: localWalkPhase,
         limbAmp: m._limbAmp || 0,
         hasHeld: !!localHeldKey,
@@ -4589,6 +4692,12 @@ function animate() {
   } else { highlight.visible = false; if (!mouseL) document.getElementById('breakBar')?.classList.add('hidden'); }
 
   coordsEl.textContent = `${player.pos.x.toFixed(1)}, ${player.pos.y.toFixed(1)}, ${player.pos.z.toFixed(1)}`;
+  // Su animasyonu: şerit dokuda kare adımı (32 kare; durgun 2fps, akan 4fps) — tek texture offset'i, remesh yok
+  try {
+    const tNow = performance.now() / 1000;
+    if (matWaterStill?.map) matWaterStill.map.offset.y = -((Math.floor(tNow * 2) % 32) / 32);
+    if (matWaterFlow?.map) matWaterFlow.map.offset.y = -((Math.floor(tNow * 4) % 32) / 32);
+  } catch {}
   // efektler: partikül + düşen eşya (iki modda da yerden toplanır, MC gibi)
   effects?.update(simDt, new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z),
     !player.dead,
@@ -4779,7 +4888,7 @@ function animate() {
           return false;
         },
         damagePlayer: (n, mobType, dOpts) => {
-          const names = { zombie: 'Zombi', skeleton: 'İskelet', creeper: 'Creeper', spider: 'Örümcek' };
+          const names = {}; for (const [k, sp] of Object.entries(MOB_SPECS)) names[k] = getLang() === 'en' ? (sp.adEn || sp.ad) : sp.ad;
           return damage(n, names[mobType] || mobType, dOpts);
         },
         onSkeletonArrow: (pos, vel, dmg) => {
@@ -4915,10 +5024,20 @@ function animate() {
         playerRadius: PW,
         mobMgr,
         mpMgr,
-        onPickupArrow: () => {
-          if (GAMEMODE !== 'survival' || player.dead || IS_SPECTATOR) return false;
+        onPickupArrow: (a) => {
+          if (player.dead || IS_SPECTATOR) return false;
+          if (GAMEMODE === 'creative') {
+            // MC: yaratıcıda ok toplanır ama envantere eklenmez (sadece kaybolur)
+            try { window.__mp?.sendArrowPickup?.(a); } catch {}
+            return true;
+          }
+          if (GAMEMODE !== 'survival') return false;
           const added = inventory?.addItem(222, 1, 'item');
-          if (added) { renderHotbar(); try { playHit(); } catch {} }
+          if (added) {
+            renderHotbar();
+            try { playHit(); } catch {}
+            try { window.__mp?.sendArrowPickup?.(a); } catch {}
+          }
           return !!added;
         },
         onHitPlayer: (a) => {
@@ -4971,6 +5090,7 @@ function animate() {
     });
   }
   if (playerHurtFlashT > 0) playerHurtFlashT = Math.max(0, playerHurtFlashT - simDt);
+  if (hurtTiltT > 0) hurtTiltT = Math.max(0, hurtTiltT - simDt * 2.2);
   if (mpMgr && mpMgr.active) {
     if (mobMgr) mobMgr.remoteDriven = !mpMgr.isHost;
     mpMgr.update(simDt);
@@ -5227,6 +5347,18 @@ async function enterWorld(id, opts = null) {
       matTransparent = new THREE.MeshLambertMaterial({ map: atlas.texture, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.FrontSide });
       // Meşale cross quad'lar çift taraflı görünsün
       matEmissive = new THREE.MeshLambertMaterial({ map: atlas.texture, vertexColors: true, emissive: 0xffffff, emissiveMap: atlas.texture, alphaTest: 0.4, side: THREE.DoubleSide });
+      // Animasyonlu su (MC 1.21.1 şerit dokular, 32 kare): ayrı materyaller, offset.y adım adım kayar
+      if (!matWaterStill) {
+        const makeWaterMat = (path) => {
+          const t = new THREE.TextureLoader().load(path);
+          t.wrapS = t.wrapT = THREE.RepeatWrapping;
+          t.magFilter = THREE.NearestFilter;
+          t.colorSpace = THREE.SRGBColorSpace;
+          return new THREE.MeshLambertMaterial({ map: t, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.FrontSide });
+        };
+        matWaterStill = makeWaterMat('textures/water_still.png');
+        matWaterFlow = makeWaterMat('textures/water_flow.png');
+      }
     }
     if (!border) border = new WorldBorder(scene);
     if (!sky) sky = new Sky(scene);
@@ -5259,10 +5391,17 @@ async function enterWorld(id, opts = null) {
     if (chunkManager) { try { chunkManager.dispose(); } catch {} }
     chunkManager = new ChunkManager(scene, atlas, WORLD_ID, SEED_STR, SEED_NUM, {
       opaque: matOpaque, transparent: matTransparent, emissive: matEmissive,
+      waterStill: matWaterStill, waterFlow: matWaterFlow,
     }, WORLD_TYPE);
     chunkManager.onEdit = (x, y, z, id) => {
       if (id === 0 && signMgr) signMgr.removeSign(x, y, z);
       handleBlockEdit(x, y, z, id);
+    };
+    // Toplu yazımda (patlama/rejoin snapshot) destek süpürmesi: her istemci aynı sonucu yerel hesaplar
+    chunkManager.onBatchEdit = (edits) => {
+      for (const e of edits || []) {
+        try { popUnsupportedSupports(e[0], e[1], e[2]); } catch {}
+      }
     };
     // Lav ışık registrisini chunk yükleme/çıkarmasıyla senkron tut (sonradan akan chunk'lar karanlık kalmasın)
     chunkManager.onChunkLoaded = (c) => {
@@ -5734,6 +5873,11 @@ async function enterWorld(id, opts = null) {
             chunkManager.setBlock(x, y, z, id);
             // Başka oyuncu blok kırdıysa (prevId -> 0) o bloğun dokusundan partikül üret.
             if (id === 0 && prevId) { try { effects?.burst(x, y, z, prevId); } catch {} }
+            // Uzak ekin/tarla kayıtları host büyümesi için işlensin, kırılan ekin kaydı temizlensin
+            try {
+              if (isCropId(id)) farmingMgr.registerCrop(x, y, z);
+              else if (id === 0) farmingMgr.onBlockRemoved(x, y, z);
+            } catch {}
             trackTorch(x, y, z, id);
             if (mpMgr?.isHost) {
               if (LEAF_IDS.has(id)) persistentLeaves.add(tkey(x, y, z));
@@ -5773,7 +5917,7 @@ async function enterWorld(id, opts = null) {
             Math.max(-249999, Math.min(249999, z))
           );
           player.vel.set(0, 0, 0);
-          toast(`${by} seni ışınladı!`);
+          toast(t('main.teleportedBy', by));
         },
         onHostShutdown: async (info) => {
           await exitToMenu(false);
@@ -5790,9 +5934,9 @@ async function enterWorld(id, opts = null) {
             const backBtn = document.getElementById('dcBackBtn');
             modal.classList.toggle('dc-ban', kind === 'ban');
             if (iconEl) iconEl.textContent = kind === 'ban' ? '🚫' : '⚠️';
-            if (titleEl) titleEl.textContent = kind === 'ban' ? 'Sunucudan Banlandın' : 'Sunucudan Atıldın';
+            if (titleEl) titleEl.textContent = kind === 'ban' ? t('main.kickTitleBan') : t('main.kickTitleKick');
             if (reasonEl) reasonEl.textContent = reason;
-            if (byEl) byEl.textContent = by ? `İşlemi yapan yetkili: ${by}` : '';
+            if (byEl) byEl.textContent = by ? t('main.kickBy', by) : '';
             if (backBtn) {
               backBtn.onclick = () => {
                 modal.classList.add('hidden');
@@ -5821,6 +5965,8 @@ async function enterWorld(id, opts = null) {
             swimming: !!player.swimming,
             onGround: !!player.onGround,
             blocking: !!player.blocking,
+            bow: player.bowCharging ? Math.round((player.bowCharge || 0) * 255) : 0,
+            eat: player.eating ? 1 : 0,
             hurt: playerHurtFlashT > 0,
             invisible: statusEffects.has('invisibility'),
             heldId: sel ? sel.id : 0,
@@ -5834,10 +5980,11 @@ async function enterWorld(id, opts = null) {
         },
         onRemoteArrow: (data) => {
           if (!arrowMgr || !data) return;
+          if (data.op === 'pickup') { arrowMgr.removeByNetId(data.netId); return; }
           arrowMgr.spawnArrow(
             { x: data.x, y: data.y, z: data.z },
             { x: data.vx, y: data.vy, z: data.vz },
-            { crit: !!data.crit, damage: data.dmg || 6, canPickup: false, fromPlayer: false, remote: true }
+            { crit: !!data.crit, damage: data.dmg || 6, canPickup: data.canPickup !== false, fromPlayer: false, remote: true, netId: data.netId }
           );
           try { playBowShoot(); } catch {}
         },
@@ -5855,6 +6002,7 @@ async function enterWorld(id, opts = null) {
             blocks,
             gates,
             doors: doorMgr ? doorMgr.serialize() : {},
+            farming: farmingMgr ? farmingMgr.serialize() : {},
             beds: (() => { try { const o = {}; for (const [k, f] of bedMap) o[k] = f; return o; } catch { return {}; } })(),
             signs: signMgr ? signMgr.serialize() : {},
             mobs: mobMgr ? mobMgr.exportMobs() : [],
@@ -5869,6 +6017,7 @@ async function enterWorld(id, opts = null) {
           }
           if (snap.doors && typeof snap.doors === 'object') { try { doorMgr.load(snap.doors); } catch {} }
           if (snap.beds && typeof snap.beds === 'object') { try { bedMap.clear(); for (const [k, f] of Object.entries(snap.beds)) bedMap.set(k, (f | 0) & 63); } catch {} }
+          if (snap.farming && typeof snap.farming === 'object') { try { farmingMgr.load(snap.farming); } catch {} }
           if (snap.signs && signMgr) signMgr.load(snap.signs);
           if (Array.isArray(snap.blocks) && chunkManager) {
             mpApplyingRemote = true;
@@ -5933,25 +6082,25 @@ async function enterWorld(id, opts = null) {
           if (!act) return;
           if (act.cmd === 'gamemode' && act.mode) {
             setGamemode(act.mode);
-            toast(`Oyun modun ${act.by} tarafından ${act.mode} yapıldı.`);
+            toast(t('main.modeBy', act.by, act.mode));
           } else if (act.cmd === 'give' && act.itemId) {
             inventory?.addItem(act.itemId, act.count || 1, act.kind || null);
             renderHotbar();
-            toast(`${act.by} sana eşya verdi!`);
+            toast(t('main.giftBy', act.by));
           } else if (act.cmd === 'clear') {
             inventory?.clearAll();
             renderHotbar();
-            toast(`Envanterin ${act.by} tarafından temizlendi.`);
+            toast(t('main.clearedBy', act.by));
           } else if (act.cmd === 'heal') {
             player.health = 20; player.hunger = 20; player.saturation = 20;
             updateHearts(); updateHungerUI();
-            toast(`${act.by} seni iyileştirdi.`);
+            toast(t('main.healedBy', act.by));
           } else if (act.cmd === 'kill') {
             kill(`${act.by} tarafından öldürüldü`);
           } else if (act.cmd === 'effect' && act.effect) {
             if (act.effect === 'clear') statusEffects.clear();
             else statusEffects.apply(act.effect, act.duration || 30, act.level || 1);
-            toast(`${act.by} sana efekt uyguladı.`);
+            toast(t('main.effectBy', act.by));
           } else if (act.cmd === 'time' && typeof act.time === 'number') {
             timeOfDay = act.time;
           }

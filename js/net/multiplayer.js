@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getSupabaseConfig, hasSupabaseConfig } from './supabaseConfig.js';
 import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js';
-import { getPlayerName } from '../core/i18n.js';
+import { getPlayerName, t } from '../core/i18n.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
 
@@ -224,7 +224,7 @@ export class MultiplayerManager {
     window.addEventListener('mc-cape-change', this._capeListener);
     this._unloadHandler = () => {
       if (this.isHost && this.roomId) {
-        try { this._sendShutdown?.({ reason: 'Host sunucuyu kapattı.' }); } catch {}
+        try { this._sendShutdown?.({ reason: t('mp.hostClosed') }); } catch {}
         unregisterServer(this.roomId);
       }
     };
@@ -311,7 +311,7 @@ export class MultiplayerManager {
       // Host Ban Kontrolü: yasaklı oyuncu odaya giremez!
       if (this.isHost && this.bans.has(pName.toLowerCase())) {
         const ban = this.bans.get(pName.toLowerCase());
-        const kickPkt = { op: 'kick', kind: 'ban', target: pName, reason: ban.reason || 'Bir yetkili tarafından sunucudan yasaklandın.', by: ban.by || 'Sunucu' };
+        const kickPkt = { op: 'kick', kind: 'ban', target: pName, reason: ban.reason || t('mp.banReasonDefault'), by: ban.by || 'Sunucu' };
         if (isP2P && this._sendCmd) this._sendCmd(kickPkt, peerKey);
         else this._rtBroadcast?.('cmd', kickPkt, peerKey.replace(/^rt:/, ''));
         return;
@@ -328,7 +328,7 @@ export class MultiplayerManager {
       if (data.capeUrl !== undefined && data.capeUrl !== p.capeUrl) { p.capeUrl = data.capeUrl; p.model.setCape(data.capeUrl); }
       if (!p.joinedAnnounced) {
         p.joinedAnnounced = true;
-        this.onChat(`${p.name} oyuna katıldı`, 'ok');
+        this.onChat(t('mp.joined', p.name), 'ok');
         if (!isP2P) {
           this._rtBroadcast?.('skin', { name: getPlayerName(), skinUrl: getActiveSkinUrl(), capeUrl: getActiveCapeUrl(), isHost: this.isHost });
           const st = this.getLocalState();
@@ -356,7 +356,7 @@ export class MultiplayerManager {
       if (data.name && data.name !== p.name) { p.name = data.name; this._updatePeerTag(p, p.name); }
       if (!p.joinedAnnounced && data.name) {
         p.joinedAnnounced = true;
-        this.onChat(`${p.name} oyuna katıldı`, 'ok');
+        this.onChat(t('mp.joined', p.name), 'ok');
         if (this.isHost) {
           heartbeatServer(this.roomId, this.playerCount);
           this._broadcastRoles();
@@ -384,6 +384,8 @@ export class MultiplayerManager {
       const oKey = data.offId ? `${data.offKind || 'block'}:${data.offId}` : '';
       if (oKey !== p.offKey) { p.offKey = oKey; p.model.setOffhandItem?.(data.offId, data.offKind); }
       p.blocking = !!data.blocking;
+      p.bowCharge = (typeof data.bow === 'number' ? data.bow : 0) / 255;
+      p.eating = !!data.eat;
       return;
     }
     if (ev === 'sync') {
@@ -434,7 +436,7 @@ export class MultiplayerManager {
       if (data.system) {
         this.onChat(`[Sunucu] ${data.text}`, 'sys');
       } else {
-        this.onChat(`${data.pm ? '[ÖZEL] ' : ''}${this.roleBadgeOf(data.name)}<${data.name || 'Oyuncu'}> ${data.text}`, '');
+        this.onChat(`${data.pm ? t('mp.privatePrefix') : ''}${this.roleBadgeOf(data.name)}<${data.name || t('mp.playerFallback')}> ${data.text}`, '');
       }
       return;
     }
@@ -459,7 +461,7 @@ export class MultiplayerManager {
     if (ev === 'leave') {
       const p = this.peers.get(peerKey);
       if (p) {
-        this.onChat(`${p.name} oyundan ayrıldı`, 'sys');
+        this.onChat(t('mp.left', p.name), 'sys');
         this.scene.remove(p.model.root);
         try { p.model.dispose(); } catch {}
         try { p.tag.tex.dispose(); p.tag.mat.dispose(); } catch {}
@@ -581,7 +583,7 @@ export class MultiplayerManager {
     this.room.onPeerLeave((peerId) => {
       const p = this.peers.get(peerId);
       if (p) {
-        this.onChat(`${p.name} oyundan ayrıldı`, 'sys');
+        this.onChat(t('mp.left', p.name), 'sys');
         this.scene.remove(p.model.root);
         try { p.model.dispose(); } catch {}
         try { p.tag.tex.dispose(); p.tag.mat.dispose(); } catch {}
@@ -653,7 +655,7 @@ export class MultiplayerManager {
       }, 15_000);
     }
 
-    this.onChat(`Sunucuya bağlanıldı: ${this.serverName} (${hasSupabaseConfig() ? 'Supabase' : 'P2P'})`, 'ok');
+    this.onChat(t('mp.connected', this.serverName, hasSupabaseConfig() ? 'Supabase' : 'P2P'), 'ok');
     if (this.isHost) this._dbLoadRoomState();
   }
 
@@ -842,7 +844,7 @@ export class MultiplayerManager {
   sendChat(text, opts = {}) {
     if (!text) return;
     if (!opts?.system && this.muted.has(getPlayerName().toLowerCase())) {
-      this.onChat('Susturuldun: mesaj gönderemezsin.', 'err');
+      this.onChat(t('mp.mutedYou'), 'err');
       return;
     }
     const payload = { name: getPlayerName(), text, system: !!opts?.system, mid: this.selfId + ':' + (++this._chatSeq) };
@@ -885,29 +887,29 @@ export class MultiplayerManager {
     if (['help', 'list', 'ping', 'msg'].includes(c)) return { ok: true };
     // Kendine kick / ban KESİNLİKLE engellenir (Kurucu/Host dahil!)
     if (targetName && String(actorName || '').trim().toLowerCase() === String(targetName).trim().toLowerCase()) {
-      if (c === 'kick' || c === 'kick_req') return { ok: false, reason: 'Kendini sunucudan atamazsın!' };
-      if (c === 'ban') return { ok: false, reason: 'Kendini yasaklayamazsın!' };
+      if (c === 'kick' || c === 'kick_req') return { ok: false, reason: t('mp.noSelfKick') };
+      if (c === 'ban') return { ok: false, reason: t('mp.noSelfBan') };
     }
     // Host (Kurucu) hiçbir işlemle hedef alınamaz (bilgi/özel mesaj hariç)
     if (targetName && targetRole === 'host' && actorRole !== 'host') {
-      return { ok: false, reason: 'Kurucu (Host) üzerinde bu işlem yapılamaz!' };
+      return { ok: false, reason: t('mp.hostProtected') };
     }
     if (actorRole === 'host') return { ok: true };
     // OP komutları
     const opOnly = ['op', 'deop', 'mod', 'unmod', 'ban', 'unban', 'gamemode', 'give', 'heal', 'kill', 'summon', 'setblock', 'setworldspawn', 'difficulty', 'fly', 'feed'];
     if (opOnly.includes(c)) {
-      if (aRank < 2) return { ok: false, reason: 'Bu komutu kullanmak için yetkin yok (Gerekli: OP).' };
-      if (targetName && tRank >= aRank) return { ok: false, reason: 'Kendi seviyendeki veya üstündeki bir oyuncuya işlem yapamazsın.' };
+      if (aRank < 2) return { ok: false, reason: t('mp.needOp') };
+      if (targetName && tRank >= aRank) return { ok: false, reason: t('mp.ownLevel') };
       return { ok: true };
     }
     // Moderatör komutları
     const modCmds = ['kick', 'mute', 'unmute', 'tp', 'clear', 'effect', 'time', 'weather'];
     if (modCmds.includes(c)) {
-      if (aRank < 1) return { ok: false, reason: 'Bu komutu kullanmak için yetkin yok (Gerekli: Mod veya OP).' };
-      if (targetName && tRank >= aRank) return { ok: false, reason: 'Moderatör yalnızca normal üyeler üzerinde işlem yapabilir.' };
+      if (aRank < 1) return { ok: false, reason: t('mp.needMod') };
+      if (targetName && tRank >= aRank) return { ok: false, reason: t('mp.modMembersOnly') };
       return { ok: true };
     }
-    if (aRank < 2 && !this.allowCheats) return { ok: false, reason: 'Bu sunucuda hileler kapalı (OP yetkisi gerekir).' };
+    if (aRank < 2 && !this.allowCheats) return { ok: false, reason: t('mp.cheatsOff') };
     return { ok: true };
   }
 
@@ -971,7 +973,7 @@ export class MultiplayerManager {
         if (!data.target || data.target.toLowerCase() === me) {
           const info = {
             kind: data.kind === 'ban' ? 'ban' : 'kick',
-            reason: data.reason || (data.kind === 'ban' ? 'Bir yetkili tarafından sunucudan yasaklandın.' : 'Bir yetkili tarafından sunucudan atıldın.'),
+            reason: data.reason || (data.kind === 'ban' ? t('mp.banReasonDefault') : t('mp.kickReasonDefault')),
             by: data.by || 'Sunucu',
           };
           this.leave().finally(() => { this.onHostShutdown(info); });
@@ -1004,12 +1006,12 @@ export class MultiplayerManager {
         this._broadcastRoles();
         if (newRole === 'member') this._dbDelete('mp_room_roles', `room_id=eq.${encodeURIComponent(this.serverKey)}&player_id=eq.${encodeURIComponent(tgtLower)}`);
         else this._dbUpsert('mp_room_roles', { room_id: this.serverKey, player_id: tgtLower, player_name: data.target, role: newRole, granted_by: actor }, 'room_id,player_id');
-        this.onChat(`${data.target} artık ${newRole.toUpperCase()} rolünde.`, 'ok');
-        this.sendChat(`${data.target} artık ${newRole.toUpperCase()} rolünde.`);
+        this.onChat(t('mp.roleIs', data.target, newRole.toUpperCase()), 'ok');
+        this.sendChat(t('mp.roleIs', data.target, newRole.toUpperCase()));
         return;
       }
       if (data.op === 'ban' && tgtLower) {
-        const cleanReason = (data.reason || '').trim() || 'Bir yetkili tarafından sunucudan yasaklandın.';
+        const cleanReason = (data.reason || '').trim() || t('mp.banReasonDefault');
         this.bans.set(tgtLower, { name: data.target, reason: cleanReason, by: actor });
         this._dbUpsert('mp_room_bans', { room_id: this.serverKey, player_id: tgtLower, player_name: data.target, reason: cleanReason, banned_by: actor }, 'room_id,player_id');
         const peer = this.findPeerByName(data.target);
@@ -1018,37 +1020,37 @@ export class MultiplayerManager {
           if (this._sendCmd) this._sendCmd(kp, peer.id);
           if (this._rtReady) this._rtBroadcast?.('cmd', kp, peer.id.replace(/^rt:/, ''));
         }
-        this.onChat(`${data.target} sunucudan yasaklandı. (Sebep: ${cleanReason})`, 'err');
+        this.onChat(t('mp.bannedUser', data.target, cleanReason), 'err');
         return;
       }
       if (data.op === 'unban' && tgtLower) {
         this.bans.delete(tgtLower);
         this._dbDelete('mp_room_bans', `room_id=eq.${encodeURIComponent(this.serverKey)}&player_id=eq.${encodeURIComponent(tgtLower)}`);
-        this.onChat(`${data.target} yasağı kaldırıldı.`, 'ok');
+        this.onChat(t('mp.unbannedUser', data.target), 'ok');
         return;
       }
       if (data.op === 'mute' && tgtLower) {
         this.muted.add(tgtLower);
         this._broadcastRoles();
         this._dbUpsert('mp_room_mutes', { room_id: this.serverKey, player_id: tgtLower, player_name: data.target, muted_by: actor }, 'room_id,player_id');
-        this.onChat(`${data.target} susturuldu.`, 'sys');
+        this.onChat(t('mp.mutedUser', data.target), 'sys');
         return;
       }
       if (data.op === 'unmute' && tgtLower) {
         this.muted.delete(tgtLower);
         this._broadcastRoles();
         this._dbDelete('mp_room_mutes', `room_id=eq.${encodeURIComponent(this.serverKey)}&player_id=eq.${encodeURIComponent(tgtLower)}`);
-        this.onChat(`${data.target} susturması kaldırıldı.`, 'ok');
+        this.onChat(t('mp.unmutedUser', data.target), 'ok');
         return;
       }
       if (data.op === 'kick_req' && tgtLower) {
         const peer = this.findPeerByName(data.target);
         if (peer) {
-          const cleanReason = (data.reason || '').trim() || 'Bir yetkili tarafından sunucudan atıldın.';
+          const cleanReason = (data.reason || '').trim() || t('mp.kickReasonDefault');
           const kp = { op: 'kick', kind: 'kick', target: peer.name, reason: cleanReason, by: actor };
           if (this._sendCmd) this._sendCmd(kp, peer.id);
           if (this._rtReady) this._rtBroadcast?.('cmd', kp, peer.id.replace(/^rt:/, ''));
-          this.onChat(`${peer.name} sunucudan atıldı. (Sebep: ${cleanReason})`, 'sys');
+          this.onChat(t('mp.kickedUser', peer.name, cleanReason), 'sys');
         }
         return;
       }
@@ -1120,7 +1122,7 @@ export class MultiplayerManager {
     return true;
   }
 
-  async shutdownRoom(reason = 'Host sunucudan ayrıldı. Bağlantı kapatıldı.') {
+  async shutdownRoom(reason = t('mp.hostLeftDefault')) {
     if (this.isHost) {
       try { this._sendShutdown?.({ reason }); } catch {}
       try { this._rtBroadcast?.('shutdown', { reason }); } catch {}
@@ -1220,6 +1222,14 @@ export class MultiplayerManager {
   sendXpEvent(payload) {
     if (this._sendXp) this._sendXp(payload);
     this._broadcastEventFallback('xp', payload);
+  }
+
+  sendArrowPickup(arrow) {
+    if (!arrow || !arrow.netId) return;
+    const nid = String(arrow.netId).includes(':') ? String(arrow.netId) : getPlayerName() + ':' + arrow.netId;
+    const payload = { op: 'pickup', netId: nid };
+    if (this._sendArrow) this._sendArrow(payload);
+    this._broadcastEventFallback('arrow', payload);
   }
 
   sendArrow(payload) {
@@ -1409,6 +1419,8 @@ export class MultiplayerManager {
         onGround: p.onGround,
         swinging: p.swingT > 0,
         swingT: p.swingT,
+        blocking: !!p.blocking,
+        bowCharge: p.bowCharge || 0,
         walkPhase: p.walkPhase,
         limbAmp: p.limbAmp,
         hasHeld: !!p.heldKey,

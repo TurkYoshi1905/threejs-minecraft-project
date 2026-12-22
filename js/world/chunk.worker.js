@@ -69,7 +69,7 @@ self.onmessage = (e) => {
     const getLadder = ladders ? (x, y, z) => ladders[x + ',' + y + ',' + z] || 0 : null;
     const getGate = gates ? (x, y, z) => gates[x + ',' + y + ',' + z] || null : null;
 
-    const { op, tr, em } = buildChunkGeometry(
+    const { op, tr, em, fl, fw } = buildChunkGeometry(
       blocks, cx, cz, getBlockGlobal, cachedUvMap, MIN_Y, WORLD_HEIGHT,
       getTorch, getFurnace, getDoor, getChest, torchList || [], getStair, getBed, getLadder, getGate
     );
@@ -77,13 +77,17 @@ self.onmessage = (e) => {
     const pOp = packBucket(op);
     const pTr = packBucket(tr);
     const pEm = packBucket(em);
+    const pFl = packBucket(fl);
+    const pFw = packBucket(fw);
     const transfers = [];
     collectTransfers(pOp, transfers);
     collectTransfers(pTr, transfers);
     collectTransfers(pEm, transfers);
+    collectTransfers(pFl, transfers);
+    collectTransfers(pFw, transfers);
 
     self.postMessage(
-      { type: 'meshDone', reqId, cx, cz, version, op: pOp, tr: pTr, em: pEm },
+      { type: 'meshDone', reqId, cx, cz, version, op: pOp, tr: pTr, em: pEm, fl: pFl, fw: pFw },
       transfers
     );
   }
