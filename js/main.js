@@ -78,21 +78,44 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, RENDER_DISTANCE * 16 * 0.45, RENDER_DISTANCE * 16 * 0.95);
 // Görsel ayarlar (Render Ölçeği / Gölgeler / Bulutlar) — ilk açılışta ve ayar değişince uygulanır.
-// Sabit MC 1.21.1 GUI ölçeği: 'auto' açılışta/ayar değişiminde hesaplanır ve SABİTLENİR
-// (pencere küçülünce ölçek kaymaz; yeniden hesap yalnızca ayar değişiminde olur).
+// MC 1.21.1 GUI ölçeği (orijinal formül): auto = ekranda kullanılabilir EN BÜYÜK ölçek
+//   max(1, min(floor(w/320), floor(h/240))), üst sınır 4. Manuel (1-4) sabit kalır,
+//   pencere boyutu değişince yalnızca Auto yeniden hesaplanır (MC davranışı).
 function applyGuiScale() {
   try {
     const gs = window.gameSettings || {};
     const raw = String(gs.guiScale || 'auto');
-    let s;
+    let s = null;
     if (/^[1-4]$/.test(raw)) s = +raw;
     else {
-      const eff = Math.min(window.innerWidth || 1280, (window.innerHeight || 720) * 1.6);
-      s = Math.max(2, Math.min(4, Math.floor(eff / 480)));
+      // Ayar nesnesi henüz oluşmadıysa menünün yazdığı manuel tercihi oku (geçici stub koruması)
+      try {
+        const m = localStorage.getItem('mc-gui-scale-manual');
+        if (m && /^[1-4]$/.test(m)) s = +m;
+      } catch {}
+    }
+    if (s === null) {
+      const aw = Math.floor((window.innerWidth || 1280) / 320);
+      const ah = Math.floor((window.innerHeight || 720) / 240);
+      s = Math.max(1, Math.min(4, Math.min(aw, ah)));
     }
     document.documentElement.style.setProperty('--gui-scale', String(s));
   } catch {}
 }
+let _guiResizeT = null;
+window.addEventListener('resize', () => {
+  try {
+    // Manuel ölçek (1-4) her hâlükârda sabit kalır; Auto ise pencere boyutuna göre yeniden hesaplanır.
+    const gs = window.gameSettings || {};
+    let manual = String(gs.guiScale || 'auto');
+    if (!/^[1-4]$/.test(manual)) {
+      try { const m = localStorage.getItem('mc-gui-scale-manual'); if (m && /^[1-4]$/.test(m)) manual = m; } catch {}
+    }
+    if (/^[1-4]$/.test(manual)) return;
+    clearTimeout(_guiResizeT);
+    _guiResizeT = setTimeout(applyGuiScale, 120);
+  } catch {}
+});
 function applyVisualSettings() {
   try {
     applyGuiScale();

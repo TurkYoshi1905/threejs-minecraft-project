@@ -458,7 +458,11 @@ function renderSettings() {
         { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4', label: '4' },
       ],
       get: () => gs.guiScale || 'auto',
-      set: (v) => { gs.guiScale = v; },
+      set: (v) => {
+        gs.guiScale = v;
+        try { localStorage.setItem('mc-gui-scale-manual', v === 'auto' ? '' : String(v)); } catch {}
+        try { window.dispatchEvent(new CustomEvent('gamesettingschange', { detail: window.gameSettings })); } catch {}
+      },
     }));
     box.appendChild(sliderRow({
       icon: '🔭', label: t('settings.renderDist'),
