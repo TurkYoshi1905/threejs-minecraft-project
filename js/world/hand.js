@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
-import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=5';
-import { createExtrudedItemMesh, createLanternMesh, createTorchMesh, createShieldMesh } from '../core/itemMeshCache.js';
+import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=6';
+import { createExtrudedItemMesh, createLanternMesh, createTorchItemMesh, createShieldMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
 // Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
@@ -120,11 +120,10 @@ function buildHeldBlockMesh(id, atlas) {
   const b = BLOCKS[id];
   if (!b) return null;
 
-  // Meşale (Torch): gerçekçi 3D piksel kalınlıklı meşale modeli (alev + kömür uç + ahşap sap)
+  // Meşale (Torch): alevli 16x16 meşale çiziminden piksel ekstrüzyonlu elde tutma modeli (MC 1.21.1)
   if (id === 21) {
-    const torch = createTorchMesh(1.05);
-    torch.rotation.set(0.18, 0.25, -0.15);
-    torch.position.set(0.02, -0.02, 0);
+    const torch = createTorchItemMesh(0.62);
+    torch.rotation.set(0.10, -0.18, -0.10);
     return torch;
   }
 

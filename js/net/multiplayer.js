@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getSupabaseConfig, hasSupabaseConfig } from './supabaseConfig.js';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js?v=5';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js?v=6';
 import { getPlayerName, t } from '../core/i18n.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
@@ -387,6 +387,11 @@ export class MultiplayerManager {
       p.blocking = !!data.blocking;
       p.bowCharge = (typeof data.bow === 'number' ? data.bow : 0) / 255;
       p.eating = !!data.eat;
+      // Can/açlık/doygunluk/efekt takibi (Host otorite kaydı; giriş/çıkış/respawn'da güncel tutulur)
+      if (typeof data.hp === 'number') p.health = Math.max(0, Math.min(20, data.hp));
+      if (typeof data.hunger === 'number') p.hunger = Math.max(0, Math.min(20, data.hunger));
+      if (typeof data.sat === 'number') p.saturation = Math.max(0, Math.min(20, data.sat));
+      if (typeof data.fx === 'string') p.fx = data.fx;
       // Ölüm senkronu (MC 1.21.1): anında isDead + devrilme ilerlemesi; respawn'da snap + görünür
       const nowDead = !!data.dead;
       if (nowDead && !p.isDead) {
@@ -771,6 +776,10 @@ export class MultiplayerManager {
       deathT: 0,
       _poofDone: false,
       snapNext: false,
+      health: 20,
+      hunger: 20,
+      saturation: 5,
+      fx: '',
     };
     this.peers.set(peerId, p);
     return p;
@@ -1117,6 +1126,9 @@ export class MultiplayerManager {
         ping: p.pingMs || 0,
         self: false,
         pos: p.pos,
+        hp: p.isDead ? 0 : (typeof p.health === 'number' ? p.health : 20),
+        hunger: typeof p.hunger === 'number' ? p.hunger : 20,
+        dead: !!p.isDead,
       });
     }
     list.sort((a, b) => (b.isHost ? 1 : 0) - (a.isHost ? 1 : 0) || a.name.localeCompare(b.name));
@@ -1373,11 +1385,19 @@ export class MultiplayerManager {
   update(dt) {
     if (!this.room && !this._rtReady) return;
     // 20 Hz WebRTC P2P durum yayını (tam dünya senkronu sürerken 10 Hz'e düşer)
+    // Ölüm animasyonu bittikten sonra durum sabittir: paketleri 0.5 sn aralığa seyrelterek bant genişliği kazan
     this._stateAcc += dt;
     if (this._stateAcc >= (performance.now() < this._syncBusyUntil ? 0.1 : 0.05)) {
       this._stateAcc = 0;
       const st = this.getLocalState();
-      if (st && this._sendState) this._sendState({ ...st, isHost: this.isHost });
+      if (st && this._sendState) {
+        const nowMs = performance.now();
+        const settledDead = st.dead && (st.deathT || 0) >= 1;
+        if (!settledDead || nowMs - (this._lastDeadSendAt || 0) >= 500) {
+          if (settledDead) this._lastDeadSendAt = nowMs;
+          this._sendState({ ...st, isHost: this.isHost });
+        }
+      }
     }
     // 10 Hz Supabase Realtime WSS yedeği — YALNIZCA P2P bağlanmamış uzak peer varsa gönder!
     // (Tüm oyuncular doğrudan LAN/WebRTC P2P bağlıysa Supabase relay kullanılmaz -> 170ms gecikme tamamen kalkar!)

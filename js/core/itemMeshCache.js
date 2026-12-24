@@ -203,6 +203,31 @@ export function createTorchMesh(scale = 1.0) {
   return grp;
 }
 
+// Elde tutulan Meşale: gerçek 16x16 meşale çiziminden (alev+sap) piksel ekstrüzyonlu model.
+// NOT: textures/torch.png dosyası alevsiz sopa olduğu için atlas prosedürel çizimiyle aynı canvas kullanılır.
+let _torchItemGeo = null;
+function torchCanvasImage() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 16, 16);
+  g.fillStyle = '#7a5a2e'; g.fillRect(7, 6, 2, 10); // sap
+  g.fillStyle = '#5e421f'; g.fillRect(7, 6, 1, 10); // sap gölgesi
+  g.fillStyle = '#3d2c12'; g.fillRect(7, 5, 2, 1);  // alev-sap birleşimi
+  g.fillStyle = '#ff9d2e'; g.fillRect(6, 1, 4, 5);  // alev dış (turuncu)
+  g.fillStyle = '#ffdf6b'; g.fillRect(6, 1, 4, 3);  // alev iç (sarı)
+  g.fillStyle = '#fff6c8'; g.fillRect(7, 1, 2, 2);  // alev çekirdeği (beyaz-sarı)
+  return c;
+}
+export function createTorchItemMesh(scale = 0.55) {
+  if (!_torchItemGeo) _torchItemGeo = buildMergedExtrudedGeo(torchCanvasImage());
+  const mesh = new THREE.Mesh(_torchItemGeo, _sharedItemMat);
+  mesh.scale.setScalar(scale);
+  mesh.userData.sharedGeo = true;
+  mesh.userData.sharedMat = true;
+  return mesh;
+}
+
 // Paylaşılan 3D Kalkan (Shield — MC 1.21.1: 12x22x1 ahşap gövde + metal çerçeve + arka tutamak)
 let _shieldFaceMat = null;
 let _shieldWoodMat = null;

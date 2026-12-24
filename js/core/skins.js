@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getCachedTexture } from './textureCache.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
-import { createExtrudedItemMesh, createLanternMesh, createTorchMesh, createShieldMesh } from './itemMeshCache.js';
+import { createExtrudedItemMesh, createLanternMesh, createTorchItemMesh, createShieldMesh } from './itemMeshCache.js';
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
@@ -478,12 +478,14 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       const isTool = !!it?.tool;
       const sz = isTool ? 0.62 : 0.36;
       const mesh = createExtrudedItemMesh(`textures/${texName}.png`, sz);
+      // MC 3P el transformu: önce sprite düzlemi içinde ~55° eğ (sap ele, uç ileri-yukarı), sonra gövdeye paralel çevir.
+      // Euler XYZ: Rz düzlem-içi eğimi, Ry(-90°) sprite'ı sagittal düzleme taşır; uç göğse asla girmez.
       if (isTool) {
-        mesh.rotation.set(0.18, -Math.PI * 0.5, 0.0);
-        mesh.position.set(0, 0.14, 0.24);
+        mesh.rotation.set(0.12, -Math.PI * 0.5, -0.92);
+        mesh.position.set(0, 0.10, 0.30);
       } else {
-        mesh.rotation.set(0.08, -Math.PI * 0.5, 0.0);
-        mesh.position.set(0, 0.02, 0.14);
+        mesh.rotation.set(0.08, -Math.PI * 0.5, -0.72);
+        mesh.position.set(0, 0.05, 0.22);
       }
       return mesh;
     }
@@ -493,17 +495,18 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       return lantern;
     }
     if (id === 21) {
-      const torch = createTorchMesh(0.82);
-      torch.position.set(0, 0.06, 0.14);
-      torch.rotation.set(0.28, 0, 0);
+      // Alevli meşale çiziminden ekstrüzyon; sap yumrukta, alev yukarı-ileri hafif eğik (MC 3P tutuş)
+      const torch = createTorchItemMesh(0.5);
+      torch.rotation.set(0.22, -0.35, -0.18);
+      torch.position.set(0, 0.16, 0.18);
       return torch;
     }
     const b = BLOCKS[id];
     if (b?.crossPlant || b?.ladder || b?.bars || b?.sign || (b?.door && !b.doorTop)) {
       const tex = b.sign ? (b.icon || 'oak_sign') : (b.door ? `${b.doorWood || 'oak'}_door_item` : (b.all || 'oak_sapling'));
       const mesh = createExtrudedItemMesh(`textures/${tex}.png`, 0.42);
-      mesh.rotation.set(0.12, -Math.PI * 0.5, 0);
-      mesh.position.set(0, 0.04, 0.16);
+      mesh.rotation.set(0.12, -Math.PI * 0.5, -0.6);
+      mesh.position.set(0, 0.06, 0.20);
       return mesh;
     }
     const sideName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';

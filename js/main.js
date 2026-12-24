@@ -32,7 +32,7 @@ import { XPManager } from './world/xp.js';
 import { initCustomTooltip } from './ui/tooltip.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js?v=5';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js?v=6';
 import { SignManager } from './world/signs.js';
 import { FarmingManager, FARMLAND_DRY, FARMLAND_MOIST, SHORT_GRASS_ID, SAPLING_IDS, isFarmlandId, isSaplingId, isCropId, cropDropsFor, cropInfoOf } from './world/farming.js';
 
@@ -223,8 +223,15 @@ let mpMgr = null;
 let arrowMgr = null;
 let mpApplyingRemote = false;
 let playerHurtFlashT = 0;
-let hurtTiltT = 0;      // dünya kamerası hurt tilt'i (1. şahıs eli ETKİLEMEZ — ayrı sahne)
-let hurtRollDir = 1;
+// MC 1.21.1 Hurt Camera: 10 tick (0.5 sn) hurtTime, sin(p²·π) eğrisi, maks ~12.6° roll; yön hasar kaynağından
+let hurtTimeT = 0;
+let hurtTiltSign = 1;
+const HURT_TILT_MAX = 0.22; // ~12.6°
+function hurtCamTilt() {
+  if (hurtTimeT <= 0) return 0;
+  const p = Math.min(1, hurtTimeT / 0.5);
+  return Math.sin(p * p * Math.PI) * HURT_TILT_MAX * hurtTiltSign;
+}
 // MC ölüm devrilmesi: 0..1 ilerlemeyi yumuşakça 90°'ye taşıyan ease-out (yerel + uzak oyuncu ortak)
 function deathEase01(t) {
   const c = Math.max(0, Math.min(1, t || 0));
@@ -1564,8 +1571,14 @@ function damage(n, reason, opts = {}) {
   const realDmg = Math.max(0.5, n * (1 - pen) * resMul);
   player.health -= realDmg;
   playerHurtFlashT = 0.3;
-  hurtTiltT = 1;
-  hurtRollDir = Math.random() < 0.5 ? -1 : 1;
+  // MC hurt cam: 0.5 sn; kaynak biliniyorsa geldiği tarafa doğru eğil, yoksa sabit tek yön
+  hurtTimeT = 0.5;
+  hurtTiltSign = 1;
+  if (opts.sourcePos) {
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const side = (opts.sourcePos.x - player.pos.x) * -fz + (opts.sourcePos.z - player.pos.z) * fx;
+    if (Math.abs(side) > 0.01) hurtTiltSign = side > 0 ? 1 : -1;
+  }
   updateHearts();
   hurtFlash();
   try { showSubtitle('subtitle.hurt'); } catch {}
@@ -1921,6 +1934,8 @@ function buildPlayerSaveSnapshot() {
     hunger: player.hunger,
     saturation: player.saturation,
     exhaustion: player.exhaustion,
+    oxygen: player.oxygen,
+    bedSpawn: bedSpawnPos ? [bedSpawnPos.x, bedSpawnPos.y, bedSpawnPos.z] : null,
     xp: xpMgr ? clone(xpMgr.serializePlayer()) : null,
     effects: statusEffects ? clone(statusEffects.serialize()) : [],
     furnaces: furnaceMgr ? clone(furnaceMgr.serialize()) : null,
@@ -1964,6 +1979,7 @@ async function saveAll(snapshotOverride = null) {
       inv: snap.inv,
       health: snap.health, time: snap.time,
       hunger: snap.hunger, saturation: snap.saturation, exhaustion: snap.exhaustion,
+      oxygen: snap.oxygen, bedSpawn: snap.bedSpawn,
       xp: snap.xp,
       effects: snap.effects,
       furnaces: snap.furnaces,
@@ -4548,7 +4564,7 @@ function animate() {
   } else if (cameraMode === 0) {
     camera.position.set(player.pos.x, smoothEyeY, player.pos.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
-    camera.rotation.z = Math.sin(hurtTiltT * Math.PI) * 0.04 * hurtRollDir; // dünya kamerasına hurt tilt (ele uygulanmaz)
+    camera.rotation.z = hurtCamTilt(); // MC 1.21.1 hurt tilt (1. şahıs eli ayrı sahnede, etkilenmez)
     if (localPlayerModel) localPlayerModel.root.visible = false;
   } else {
     // MC 1.21.1 3. Şahıs Kamera (1: Arka, 2: Ön) + Duvar/Blok Raycast Çarpışma Kontrolü
@@ -4577,7 +4593,7 @@ function animate() {
     camera.position.set(headX + camDir.x * camDist, headY + camDir.y * camDist, headZ + camDir.z * camDist);
     if (cameraMode === 1) {
       camera.rotation.set(player.pitch, player.yaw, 0);
-    camera.rotation.z = Math.sin(hurtTiltT * Math.PI) * 0.04 * hurtRollDir; // dünya kamerasına hurt tilt (ele uygulanmaz)
+    camera.rotation.z = hurtCamTilt(); // MC 1.21.1 hurt tilt (1. şahıs eli ayrı sahnede, etkilenmez)
     } else {
       camera.lookAt(headX, headY, headZ);
     }
@@ -5251,7 +5267,8 @@ function animate() {
   if (fpHand) {
     if (mouseL && locked && !fpHand.swinging && !player.dead && !IS_SPECTATOR) fpHand.triggerSwing();
     fpHand.update(dt, {
-      moveSpeed: locked ? Math.hypot(player.vel.x, player.vel.z) : 0,
+      // Bob yalnızca oyuncunun kendi girdi hızından beslenir; patlama/hasar itmesi (vel) eli ASLA oynatmaz
+      moveSpeed: locked ? currentSpeed : 0,
       onGround: player.onGround && !player.flying,
       eating: !!player.eating,
       blocking: !!player.blocking,
@@ -5262,7 +5279,7 @@ function animate() {
     });
   }
   if (playerHurtFlashT > 0) playerHurtFlashT = Math.max(0, playerHurtFlashT - simDt);
-  if (hurtTiltT > 0) hurtTiltT = Math.max(0, hurtTiltT - simDt * 2.2);
+  if (hurtTimeT > 0) hurtTimeT = Math.max(0, hurtTimeT - simDt);
   // Ölüm devrilme animasyonu: ~0.9 sn (zaman damgalı -> FPS'ten bağımsız), bitiminde beyaz poof (bir kez)
   if (player.dead && player._deathStartAt) {
     player.deathAnimT = Math.min(1, (performance.now() - player._deathStartAt) / 900);
@@ -5424,6 +5441,7 @@ function resetWorldSessionState() {
   player.bowCharge = 0;
   player.vel.set(0, 0, 0);
   playerHurtFlashT = 0;
+  hurtTimeT = 0; hurtTiltSign = 1;
   selected = 0;
   try { inventory?.clearAll?.(true); if (inventory) inventory.sel = 0; } catch {}
   try { statusEffects?.clear(); } catch {}
@@ -5959,6 +5977,9 @@ async function enterWorld(id, opts = null) {
         player.hunger = typeof saved.hunger === 'number' ? Math.max(0, Math.min(20, saved.hunger)) : 20;
         player.saturation = typeof saved.saturation === 'number' ? Math.max(0, Math.min(20, saved.saturation)) : 20;
         player.exhaustion = typeof saved.exhaustion === 'number' ? Math.max(0, Math.min(40, saved.exhaustion)) : 0;
+        player.oxygen = typeof saved.oxygen === 'number' && Number.isFinite(saved.oxygen) ? Math.max(0, Math.min(300, saved.oxygen)) : 300;
+        bedSpawnPos = (Array.isArray(saved.bedSpawn) && saved.bedSpawn.length === 3 && saved.bedSpawn.every((v) => Number.isFinite(v)))
+          ? new THREE.Vector3(saved.bedSpawn[0], saved.bedSpawn[1], saved.bedSpawn[2]) : null;
         timeOfDay = typeof saved.time === 'number' ? ((saved.time % 24000) + 24000) % 24000 : 1000;
         if (saved.xp) xpMgr?.deserializePlayer(saved.xp);
         if (Array.isArray(saved.effects)) statusEffects?.deserialize(saved.effects);
@@ -6044,6 +6065,13 @@ async function enterWorld(id, opts = null) {
     hasStarted = true;
     wantMain = false;
     justEntered = true;
+    // Kesin canlılık kuralı: 0 canla/kayıtlı ölüyle oyuna ASLA başlanmaz (MC: ölüm ekranı -> Yeniden Doğ)
+    if (IS_SPECTATOR) {
+      player.health = 20;
+    } else if (GAMEMODE === 'survival' && player.health <= 0) {
+      player.health = 0;
+      kill(t('death.defaultReason'));
+    }
     refreshMenus();
     if (!animating) { animating = true; animate(); }
     try {
@@ -6163,6 +6191,10 @@ async function enterWorld(id, opts = null) {
             hurt: playerHurtFlashT > 0,
             dead: !!player.dead,
             deathT: player.dead ? Math.min(1, player.deathAnimT || 0) : 0,
+            hp: Math.max(0, Math.round((player.health || 0) * 10) / 10),
+            hunger: Math.round(player.hunger || 0),
+            sat: Math.round((player.saturation || 0) * 10) / 10,
+            fx: statusEffects.serialize().map((e) => e.id + ':' + e.level).join(','),
             invisible: statusEffects.has('invisibility'),
             heldId: sel ? sel.id : 0,
             heldKind: sel ? (sel.kind || defaultKindOf(sel.id)) : '',
@@ -6387,6 +6419,13 @@ async function exitToMenu(save = true) {
   tabListOpen = false;
   document.getElementById('tabPlayerList')?.classList.add('hidden');
   document.getElementById('openMpModal')?.classList.add('hidden');
+  // Ölüm ekranı / kick-ban modalı ana menüde ASLA asılı kalmaz (ölümden çıkış dahil)
+  document.getElementById('deathScreen')?.classList.add('hidden');
+  document.getElementById('disconnectModal')?.classList.add('hidden');
+  player.dead = false;
+  player.deathAnimT = 0; player._deathStartAt = 0; player._deathPoofDone = false;
+  hurtTimeT = 0;
+  if (camera) camera.rotation.z = 0;
   cancelEating();
   if (sleepState) {
     sleepState = null;
