@@ -584,14 +584,36 @@ html, body {
   pointer-events: none;
 }
 
-#hotbarWrap {
+/* Alt HUD: hotbar genişliğinde TEK merkez kapsayıcı (alttan üste: hotbar, XP, can|açlık, zırh|hava).
+   Boyutların hepsi --gui-scale'den türer; pencere boyutuyla oranlar bozulmaz. */
+#hudStack {
   position: fixed;
-  bottom: 12px;
+  bottom: var(--hud-base, calc(3px * var(--gui-scale)));
   left: 50%;
   transform: translateX(-50%);
+  width: var(--hotbar-w);
   z-index: 10;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+#hudTopRow, #hudStatRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  width: 100%;
+  line-height: 0;
+}
+#hudStatRow { margin-bottom: calc(1px * var(--gui-scale)); }
+#armorBar, #bubbles { margin-bottom: calc(1px * var(--gui-scale)); }
+#hotbarWrap {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
 }
 
 #hotbar {
@@ -676,7 +698,7 @@ html, body {
 
 #selected-name {
   position: fixed;
-  bottom: 76px;
+  bottom: calc(var(--hud-base, 3px * var(--gui-scale)) + 54px * var(--gui-scale));
   left: 50%;
   transform: translateX(-50%);
   color: white;
@@ -753,14 +775,11 @@ body.at-border::after {
 
 /* ---- XP Barı ---- */
 #xpContainer {
-  position: fixed;
-  bottom: 84px; /* Hotbar ile arasında MC 1.21.1 gibi temiz boşluk */
-  left: 50%;
-  transform: translateX(-50%);
-  width: 560px;
+  position: relative;
+  width: 100%;
+  margin-bottom: calc(2px * var(--gui-scale)); /* hotbar ile XP çubuğu arası */
   pointer-events: none;
   user-select: none;
-  z-index: 10;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -768,7 +787,7 @@ body.at-border::after {
 #xpContainer.hidden { display: none !important; }
 #xpBar {
   width: 100%;
-  height: 5px;
+  height: calc(5px * var(--gui-scale));
   background: #000;
   border: 1px solid #1a1a1a;
   border-radius: 1px;
@@ -783,44 +802,38 @@ body.at-border::after {
 }
 #xpLevel {
   position: absolute;
-  top: -14px;
+  z-index: 2;
+  left: 50%;
+  bottom: calc(100% + 1px * var(--gui-scale)); /* MC: rakam çubuğun hemen üstünde, orta boşlukta (can/açlık satırı kenarlara dayalı) */
+  transform: translateX(-50%);
   font-family: 'Press Start 2P', monospace;
-  font-size: 12px;
+  font-size: calc(8px * var(--gui-scale));
   font-weight: bold;
   color: #80ff20;
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 0 #184c03;
   line-height: 1;
+  white-space: nowrap;
 }
 
 /* ---- Zırh Barı (MC: kalplerin hemen üstü; sprite kendi outline'ını taşır) ---- */
 #armorBar {
-  position: fixed;
-  bottom: calc(var(--ui-slot) + 42px + var(--hud-icon) + 3px);
-  left: 50%;
-  transform: translateX(calc(var(--hotbar-w) / -2)); /* kalplerle aynı sol hizası */
-  z-index: 10;
-  pointer-events: none;
-  user-select: none;
+  display: flex; /* sol üst: kalplerin tam üstü */
   white-space: nowrap;
   line-height: 0;
+  margin-right: auto;
 }
 #armorBar.hidden { display: none !important; }
 #armorBar img.ar {
   width: var(--hud-icon, 18px); height: var(--hud-icon, 18px);
   image-rendering: pixelated;
-  margin-right: 1px;
+  margin-right: calc(-1px * var(--gui-scale)); /* MC: 9px ikon 8px aralıkla dizilir */
   vertical-align: bottom;
 }
+#armorBar img.ar:last-child { margin-right: 0; }
 
-/* ---- Can (Faithful piksel kalpler, MC 1.21.1: 9x9 sprite x GUI scale 2 = 18px) ---- */
+/* ---- Can (Faithful piksel kalpler, MC 1.21.1: 9x9 sprite x GUI scale) ---- */
 #hearts {
-  position: fixed;
-  bottom: calc(var(--ui-slot) + 15px * var(--gui-scale) + var(--hud-icon) + 1px * var(--gui-scale)); /* XP barı ve hotbar üstü */
-  left: 50%;
-  transform: translateX(calc(var(--hotbar-w) / -2)); /* hotbar soluyla hizalı, MC gibi */
-  z-index: 10;
-  pointer-events: none;
-  user-select: none;
+  display: flex; /* sol: 10 kalp */
   white-space: nowrap;
   line-height: 0;
 }
@@ -828,17 +841,11 @@ body.at-border::after {
 
 /* ---- Oksijen Balonları (MC Su Altı) ---- */
 #bubbles {
-  position: fixed;
-  bottom: calc(var(--ui-slot) + 42px + var(--hud-icon) + 3px); /* aciklik barinin ustunde (MC sirası) */
-  left: 50%;
-  transform: translateX(calc(var(--hotbar-w) / 2 - 10 * (var(--hud-icon) + 1px * var(--gui-scale))));
-  z-index: 10;
-  pointer-events: none;
-  user-select: none;
+  margin-left: auto; /* sağ üst: açlık barının tam üstü */
   white-space: nowrap;
   line-height: 0;
   display: flex;
-  gap: 1px;
+  gap: 0;
 }
 #bubbles.hidden { display: none !important; }
 #bubbles img.bb {
@@ -846,7 +853,9 @@ body.at-border::after {
   height: var(--hud-icon, 18px);
   image-rendering: pixelated;
   vertical-align: bottom;
+  margin-right: calc(-1px * var(--gui-scale));
 }
+#bubbles img.bb:last-child { margin-right: 0; }
 #modeBadge {
   position: fixed;
   right: 10px; bottom: 10px;
@@ -2144,7 +2153,7 @@ body.at-border::after {
    aclik -> food_empty.png (arka) + food_full/half.png (ust)
    Zirh/oksijen sprite'lari kendi outline'ini tasir -> ek islem YOK.
    Bu yuzden CSS drop-shadow/filter KULLANILMAZ (MC'de de yoktur). */
-:root { --gui-scale: 4; --hotbar-w: calc(182px * var(--gui-scale)); --hud-icon: calc(9px * var(--gui-scale)); }
+:root { --gui-scale: 4; --hotbar-w: calc(182px * var(--gui-scale)); --hud-icon: calc(9px * var(--gui-scale)); --hud-base: calc(3px * var(--gui-scale)); }
 
 /* Ikon yuvasi: koyu arka + ust katman */
 .hud-slot {
@@ -2152,10 +2161,11 @@ body.at-border::after {
   display: inline-block;
   width: var(--hud-icon);
   height: var(--hud-icon);
-  margin-right: 1px;
+  margin-right: calc(-1px * var(--gui-scale)); /* MC: 9px ikon 8px adımla */
   vertical-align: bottom;
   line-height: 0;
 }
+#hearts .hud-slot:last-child, #hungerBar .hud-slot:last-child { margin-right: 0; }
 .hud-slot img {
   width: var(--hud-icon);
   height: var(--hud-icon);
@@ -2167,13 +2177,7 @@ body.at-border::after {
 
 /* Aclik barı: MC'de sağ altta, kalplerle hizalı */
 #hungerBar {
-  position: fixed;
-  bottom: calc(var(--ui-slot) + 15px * var(--gui-scale));
-  left: 50%;
-  transform: translateX(calc(var(--hotbar-w) / 2 - 10 * (var(--hud-icon) + 1px * var(--gui-scale))));
-  z-index: 10;
-  pointer-events: none;
-  user-select: none;
+  display: flex; /* sağ: 10 but, kalplerle aynı satır */
   white-space: nowrap;
   line-height: 0;
 }
@@ -2182,12 +2186,11 @@ body.at-border::after {
 @keyframes hbBlink { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
 
 /* XP bar: hotbar ile birebir genislik */
-#xpContainer { width: var(--hotbar-w) !important; bottom: calc(var(--ui-slot) + 12px * var(--gui-scale)) !important; }
 
-/* Secilen esya adi: XP barinin uzerinde, ince kontur */
+/* Secilen esya adi: zirh/balon satirinin uzerinde, ince kontur */
 #selected-name {
-  bottom: calc(var(--ui-slot) + 25px * var(--gui-scale)) !important;
-  font-size: 21px !important;
+  bottom: calc(var(--hud-base, 3px * var(--gui-scale)) + 54px * var(--gui-scale)) !important;
+  font-size: calc(7px * var(--gui-scale)) !important;
   text-shadow: 0 2px 2px #000, 0 0 6px #000, 0 0 3px #000 !important;
 }
 #selected-name.hidden { display: none !important; }

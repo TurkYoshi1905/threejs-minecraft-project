@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
-import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js';
+import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=5';
 import { createExtrudedItemMesh, createLanternMesh, createTorchMesh, createShieldMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
@@ -463,18 +463,8 @@ export class FirstPersonHand {
     }
     this._activeMesh = mesh;
     this.itemHolder.add(mesh);
-    // MC: yay cepheye yakın durur, ok ileri (-Z) bakar; kiriş oyuncuya döner (eski -0.44π tersi)
-    this.itemHolder.position.set(0.50, -0.28, -0.72);
-    this.itemHolder.rotation.set(0.02, Math.PI * 0.36, 0.02);
-    this.itemHolder.scale.set(0.64, 0.64, 0.64);
-    // Gerilen ok görseli (kirişte)
-    if (!this._bowArrowMesh) {
-      this._bowArrowMesh = createExtrudedItemMesh('textures/arrow.png', 0.55);
-    }
-    this._bowArrowMesh.visible = false;
-    this._activeMesh.add(this._bowArrowMesh);
-    this._bowArrowMesh.position.set(-0.04, 0, 0.03);
-    this._bowArrowMesh.rotation.set(0, 0, 0);
+    // Duruş (boşta/çekili) update() içinde bowCharge ile yumuşak lerp uygulanır.
+    // bow_pulling_* dokuları oku zaten içerir; ayrı ok mesh'i eklenmez.
   }
 
   // Sol El (Offhand) eşyasını ekranın sol alt köşesinde göster (Kalkan / Meşale / Blok / Eşya)
@@ -549,13 +539,6 @@ export class FirstPersonHand {
       this._itemCache.set(texName, mesh);
     }
     this.offHolder.add(mesh);
-    this.offHolder.position.set(-0.50, -0.28, -0.72);
-    this.offHolder.rotation.set(0.02, Math.PI * 0.36, -0.02);
-    this.offHolder.scale.set(0.64, 0.64, 0.64);
-    if (!this._offBowArrowMesh) this._offBowArrowMesh = createExtrudedItemMesh('textures/arrow.png', 0.55);
-    this._offBowArrowMesh.visible = false;
-    mesh.add(this._offBowArrowMesh);
-    this._offBowArrowMesh.position.set(-0.04, 0, 0.03);
   }
 
   update(dt, state) {
@@ -571,18 +554,36 @@ export class FirstPersonHand {
 
     // Yay germe aşamaları (0: boşta, 1..3: pulling 0/1/2) — çeken ele uygulanır
     const bowStageN = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
+    const bowActive = (this._mainIsBow && !bowFromOffhand) || (this._offIsBow && bowFromOffhand);
     if (this._mainIsBow && !bowFromOffhand) this._setBowTexture(bowStageN);
     if (this._offIsBow && bowFromOffhand) this._setOffBowTexture(bowStageN);
-    if (this._bowArrowMesh) {
-      const show = this._mainIsBow && !bowFromOffhand && bowCharge > 0.01;
-      this._bowArrowMesh.visible = show;
-      if (show) this._bowArrowMesh.position.x = -0.04 - bowCharge * 0.10;
-    }
-    if (this._offBowArrowMesh) {
-      const show = this._offIsBow && bowFromOffhand && bowCharge > 0.01;
-      this._offBowArrowMesh.visible = show;
-      if (show) this._offBowArrowMesh.position.x = -0.04 - bowCharge * 0.10;
-    }
+
+    // MC 1.21.1 yay duruşu: boşta sağ altta hafif eğik, çekilirken büyüyüp kalkar
+    // ve ok yatay olarak nişangaha (sola) döner. Tek bir --bowT ile yumuşak geçiş.
+    this._bowT = THREE.MathUtils.lerp(this._bowT || 0, bowActive && bowCharge > 0.01 ? 1 : 0, Math.min(1, dt * 10));
+    const bt = this._bowT || 0;
+    // Yay sprite'ı: kiriş-uç ekseni (1,-1), kiriş yönü (1,1), kavis (-1,-1).
+    // Rz(-45°) ile uçlar dikeye, kiriş +X'e gelir; Ry(-90°) ile kiriş OYUNCUYA (+Z), kavis ileri (-Z) bakar.
+    const _bowQ = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _ax = new THREE.Vector3();
+    const poseBow = (holder, side) => {
+      holder.position.set(
+        THREE.MathUtils.lerp(0.46 * side, 0.20 * side, bt),
+        THREE.MathUtils.lerp(-0.30, -0.14, bt),
+        THREE.MathUtils.lerp(-0.80, -0.70, bt));
+      const lean = THREE.MathUtils.lerp(-0.30, -0.10, bt); // üst uç ileri
+      const roll = THREE.MathUtils.lerp(0.28, 0.06, bt) * side; // üst uç ekran ortasına doğru
+      _bowQ.setFromAxisAngle(_ax.set(0, 0, 1), -Math.PI * 0.25);
+      _qa.setFromAxisAngle(_ax.set(0, 1, 0), -Math.PI * 0.5);
+      _bowQ.premultiply(_qa);
+      _qa.setFromAxisAngle(_ax.set(1, 0, 0), lean);
+      _bowQ.premultiply(_qa);
+      _qa.setFromAxisAngle(_ax.set(0, 0, 1), roll);
+      _bowQ.premultiply(_qa);
+      holder.quaternion.copy(_bowQ);
+      holder.scale.setScalar(THREE.MathUtils.lerp(0.72, 0.78, bt));
+    };
+    if (this._mainIsBow && !bowFromOffhand) poseBow(this.itemHolder, 1);
+    if (this._offIsBow && bowFromOffhand) poseBow(this.offHolder, -1);
 
     // Kalkan bloklama: yumuşak lerp ile kalkış (holder pozu boşta<->blok arasında)
     this._blkT = THREE.MathUtils.lerp(this._blkT || 0, blocking ? 1 : 0, Math.min(1, dt * 10));

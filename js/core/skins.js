@@ -456,23 +456,20 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       return sh;
     }
     if (kind === 'item' && id === 364) {
-      // Yay: 4 aşama mesh'i üst üste (rig aşamaya göre görünürlük değiştirir) + gerilen ok
+      // Yay: 4 aşama mesh'i üst üste (rig aşamaya göre görünürlük değiştirir).
+      // bow_pulling_* dokuları oku zaten içerir; ayrı ok mesh'i eklenmez.
       const grp = new THREE.Group();
       grp.userData.isBow3p = true;
       const stages = ['bow', 'bow_pulling_0', 'bow_pulling_1', 'bow_pulling_2'];
       stages.forEach((tn, i) => {
-        const m = createExtrudedItemMesh(`textures/${tn}.png`, 0.62);
+        const m = createExtrudedItemMesh(`textures/${tn}.png`, 0.85);
         m.userData.bowStage = i;
         m.visible = i === 0;
         grp.add(m);
       });
-      const arrow = createExtrudedItemMesh('textures/arrow.png', 0.5);
-      arrow.userData.bowArrow = true;
-      arrow.visible = false;
-      arrow.position.set(0.02, 0, 0.03);
-      grp.add(arrow);
-      grp.rotation.set(0.18, -Math.PI * 0.5, 0.0);
-      grp.position.set(0, 0.14, 0.24);
+      // Boşta duruş: uçlar dikey, kiriş gövdeye (-Z), kavis ileri (+Z); çekiliş pozu update() içinde lerp edilir
+      grp.quaternion.copy(bowQuat(0.30, 0));
+      grp.position.set(0, 0.04, 0.10);
       return grp;
     }
     if (kind === 'item') {
@@ -620,6 +617,20 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
   };
 }
 
+// Yay sprite'ı: kiriş-uç ekseni (1,-1), kiriş yönü (1,1), kavis (-1,-1).
+// Rz(-45°) uçları dikeye / kirişi +X'e getirir; Ry(+90°) kirişi -Z'ye (gövdeye), kavisi +Z'ye (ileri) çevirir;
+// Rx(lean) üst ucu öne yatırır, Rx(comp) kol yükselince oluşan eğimi telafi eder.
+const _bq1 = new THREE.Quaternion(), _bq2 = new THREE.Quaternion(), _bAx = new THREE.Vector3();
+const _bowQa = new THREE.Quaternion(), _bowQb = new THREE.Quaternion();
+function bowQuat(lean, comp) {
+  const q = new THREE.Quaternion().setFromAxisAngle(_bAx.set(0, 0, 1), -Math.PI * 0.25);
+  _bq1.setFromAxisAngle(_bAx.set(0, 1, 0), Math.PI * 0.5);
+  q.premultiply(_bq1);
+  _bq2.setFromAxisAngle(_bAx.set(1, 0, 0), lean + comp);
+  q.premultiply(_bq2);
+  return q;
+}
+
 // MC 1.21.1 Ortak 3D Oyuncu Kinematiği (F5 Yerel + Çok Oyunculu Uzak Oyuncular)
 export function updatePlayerRig(model, st, dt) {
   const S = PLAYER_PIXEL_SCALE; // 1.80 / 32 = 0.05625 blok/piksel
@@ -740,12 +751,15 @@ export function updatePlayerRig(model, st, dt) {
       st._shieldT = THREE.MathUtils.lerp(st._shieldT || 0, 0, Math.min(1, dt * 10));
     }
     const shieldT = st._shieldT || 0;
-    if (bowCharge > 0.01 && bowHeld) {
+    // rig her kare yeni oluşturulur; yumuşak geçiş model üzerinde saklanır
+    model._bowT = THREE.MathUtils.lerp(model._bowT || 0, bowCharge > 0.01 && bowHeld ? 1 : 0, Math.min(1, dt * 10));
+    const bowT = model._bowT || 0;
+    if (bowT > 0.001) {
       const aim = -1.45 - headPitch * 0.85;
-      parts.rightArm.rotation.x = aim;
-      parts.leftArm.rotation.x = aim + 0.18;
-      parts.rightArm.rotation.z = -0.08;
-      parts.leftArm.rotation.z = 0.08;
+      parts.rightArm.rotation.x = THREE.MathUtils.lerp(parts.rightArm.rotation.x, aim, bowT);
+      parts.leftArm.rotation.x = THREE.MathUtils.lerp(parts.leftArm.rotation.x, aim + 0.18, bowT);
+      parts.rightArm.rotation.z = THREE.MathUtils.lerp(parts.rightArm.rotation.z, -0.08, bowT);
+      parts.leftArm.rotation.z = THREE.MathUtils.lerp(parts.leftArm.rotation.z, 0.08, bowT);
     } else if (shieldBlk) {
       if (parts.offhandSlot?.userData?.isShield && !parts.heldSlot?.userData?.isShield) {
         parts.leftArm.rotation.x = -1.15;
@@ -764,7 +778,7 @@ export function updatePlayerRig(model, st, dt) {
         ch.scale.setScalar(1 - shieldT * 0.12);
       }
     }
-    // Yay aşama dokusu + gerilen ok (hangi elde olursa olsun)
+    // Yay aşama dokusu + boşta/çekili duruş (hangi elde olursa olsun)
     for (const slot of [parts.heldSlot, parts.offhandSlot]) {
       if (!slot) continue;
       for (const ch of slot.children) {
@@ -772,11 +786,13 @@ export function updatePlayerRig(model, st, dt) {
         const stage = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
         for (const sm of ch.children) {
           if (typeof sm.userData?.bowStage === 'number') sm.visible = sm.userData.bowStage === stage;
-          if (sm.userData?.bowArrow) {
-            sm.visible = bowCharge > 0.01;
-            sm.position.x = 0.02 + bowCharge * 0.12;
-          }
         }
+        // Kolun X açısı telafi edilir: çekilişte yay gövde çerçevesinde dik durur, ok ileri (+Z) bakar
+        const aimComp = 1.45 + headPitch * 0.85;
+        _bowQa.copy(bowQuat(0.30, 0));
+        _bowQb.copy(bowQuat(0, aimComp));
+        ch.quaternion.copy(_bowQa).slerp(_bowQb, bowT);
+        ch.position.set(0, THREE.MathUtils.lerp(0.04, 0.0, bowT), THREE.MathUtils.lerp(0.10, 0.06, bowT));
       }
     }
   }

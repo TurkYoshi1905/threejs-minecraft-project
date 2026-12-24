@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Three.js Minecraft ⛏️</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛏️</text></svg>" />
-  <link rel="stylesheet" href="style.css?v=55" />
+  <link rel="stylesheet" href="style.css?v=58" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
@@ -377,19 +377,26 @@
   </div>
 
   <!-- Hotbar + Sol El (Offhand) + XP + Can + Oksijen -->
-  <div id="hotbarWrap">
-    <div id="offhandHud" class="hidden" title="Sol El (F)"></div>
-    <div id="hotbar"></div>
+  <!-- Tek merkez kapsayıcı (MC 1.21.1 sırası, alttan üste): hotbar → XP → can|açlık → zırh|hava -->
+  <div id="hudStack">
+    <div id="hudTopRow">
+      <div id="armorBar" class="hidden" title="Zırh"></div>
+      <div id="bubbles" title="Oksijen" class="hidden"></div>
+    </div>
+    <div id="hudStatRow">
+      <div id="hearts" title="Can"></div>
+      <div id="hungerBar" class="hidden" title="Açlık"></div>
+    </div>
+    <div id="xpContainer" class="hidden">
+      <div id="xpBar"><div id="xpFill"></div></div>
+      <div id="xpLevel">0</div>
+    </div>
+    <div id="hotbarWrap">
+      <div id="offhandHud" class="hidden" title="Sol El (F)"></div>
+      <div id="hotbar"></div>
+    </div>
   </div>
   <div id="subtitleLine" class="hidden"></div>
-  <div id="xpContainer" class="hidden">
-    <div id="xpBar"><div id="xpFill"></div></div>
-    <div id="xpLevel">0</div>
-  </div>
-  <div id="armorBar" class="hidden" title="Zırh"></div>
-  <div id="hearts" title="Can"></div>
-  <div id="bubbles" title="Oksijen" class="hidden"></div>
-  <div id="hungerBar" class="hidden" title="Açlık"></div>
   <div id="modeBadge"></div>
   <div id="selected-name"></div>
   <div id="breakBar" class="hidden"><div id="breakFill"></div></div>
@@ -606,7 +613,7 @@
     })();
   </script>
 
-  <script type="module" src="js/main.js?v=51"></script>
-  <script type="module" src="js/ui/menu.js?v=42"></script>
+  <script type="module" src="js/main.js?v=55"></script>
+  <script type="module" src="js/ui/menu.js?v=43"></script>
 </body>
 </html>

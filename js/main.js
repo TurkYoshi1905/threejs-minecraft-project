@@ -26,13 +26,13 @@ import { Sky } from './world/sky.js';
 import { Effects } from './world/effects.js';
 import { MobManager, BREED_FOOD, MOB_SPECS } from './world/mobs.js';
 import { ArrowManager } from './world/arrows.js';
-import { FirstPersonHand } from './world/hand.js';
+import { FirstPersonHand } from './world/hand.js?v=5';
 import { StatusEffectManager } from './world/statusEffects.js';
 import { XPManager } from './world/xp.js';
 import { initCustomTooltip } from './ui/tooltip.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js?v=5';
 import { SignManager } from './world/signs.js';
 import { FarmingManager, FARMLAND_DRY, FARMLAND_MOIST, SHORT_GRASS_ID, SAPLING_IDS, isFarmlandId, isSaplingId, isCropId, cropDropsFor, cropInfoOf } from './world/farming.js';
 
@@ -1305,7 +1305,12 @@ function updateXpBar() {
   const fill = document.getElementById('xpFill');
   const lvl = document.getElementById('xpLevel');
   if (fill) fill.style.width = `${Math.round((xpMgr?.progress || 0) * 100)}%`;
-  if (lvl) lvl.textContent = String(xpMgr?.level || 0);
+  // MC: seviye 0 iken rakam gösterilmez
+  if (lvl) {
+    const level = xpMgr?.level || 0;
+    lvl.textContent = level > 0 ? String(level) : '';
+    lvl.style.visibility = level > 0 ? 'visible' : 'hidden';
+  }
 }
 
 function spawnXpAt(x, y, z, value) {
