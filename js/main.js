@@ -699,10 +699,10 @@ function movePlayer(dt, allowInput = true) {
   }
   // Hedef hızı belirle (yumuşak geçiş için)
   const baseF = getBaseFov();
-  const sprintKick = cameraMode === 0 ? FOV_SPRINT_BOOST : 3.0; // F5'te abartılı FOV küçülmesini önle!
+  const sprintKick = FOV_SPRINT_BOOST; // MC 1.21.1: koşu FOV artışı tüm kamera modlarında aynı
   if (player.flying) {
     targetSpeed = 12;
-    targetFov = baseF + (cameraMode === 0 ? FOV_FLY_BOOST : 2.5);
+    targetFov = baseF + FOV_FLY_BOOST;
   } else if (player.sprinting && !player.sneaking && !player.blocking && !player.bowCharging) {
     targetSpeed = 5.612;
     targetFov = baseF + sprintKick;
@@ -1063,6 +1063,11 @@ function movePlayer(dt, allowInput = true) {
         const fallDmg = Math.floor((drop - 3) * hayMul);
         if (fallDmg > 0) damage(fallDmg, t('msg.fellFromHeight'));
       }
+    } else if (!IS_SPECTATOR && doorCollidesBox(player.pos.x, ny, player.pos.z, PW, curPH) && !doorCollidesBox(player.pos.x, player.pos.y, player.pos.z, PW, curPH)) {
+      // Kapı kanadının (açık/kapalı) üstüne inme: kanadın tepesi (baseY+2) zemin gibi davranır, içinden geçilmez
+      player.pos.y = Math.floor(player.pos.y + 1e-6);
+      player.onGround = true;
+      player.vel.y = 0;
     } else {
       player.pos.y = ny;
     }
@@ -1084,6 +1089,8 @@ function movePlayer(dt, allowInput = true) {
     if (hitCeil && lowestCeil < Infinity) {
       player.pos.y = lowestCeil - curPH - 0.001;
       player.vel.y = 0;
+    } else if (!IS_SPECTATOR && doorCollidesBox(player.pos.x, ny, player.pos.z, PW, curPH) && !doorCollidesBox(player.pos.x, player.pos.y, player.pos.z, PW, curPH)) {
+      player.vel.y = 0; // kapı kanadının altına kafa çarpması
     } else {
       player.pos.y = ny;
     }
