@@ -5267,8 +5267,9 @@ function animate() {
   if (fpHand) {
     if (mouseL && locked && !fpHand.swinging && !player.dead && !IS_SPECTATOR) fpHand.triggerSwing();
     fpHand.update(dt, {
-      // Bob yalnızca oyuncunun kendi girdi hızından beslenir; patlama/hasar itmesi (vel) eli ASLA oynatmaz
-      moveSpeed: locked ? currentSpeed : 0,
+      // Bob yalnızca hareket tuşları basılıyken (girdi hızı) çalışır: currentSpeed tuş yokken de 4.5'e
+      // lerp'lendiği için tek başına kullanılamaz; patlama/hasar itmesi (vel) eli ASLA oynatmaz.
+      moveSpeed: locked && (keys[getBind('forward')] || keys[getBind('back')] || keys[getBind('left')] || keys[getBind('right')]) ? currentSpeed : 0,
       onGround: player.onGround && !player.flying,
       eating: !!player.eating,
       blocking: !!player.blocking,
