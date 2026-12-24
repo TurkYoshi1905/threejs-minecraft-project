@@ -32,7 +32,7 @@ import { XPManager } from './world/xp.js';
 import { initCustomTooltip } from './ui/tooltip.js';
 import { getBind } from './core/keybinds.js';
 import { MultiplayerManager } from './net/multiplayer.js';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js?v=6';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, getSkinSlim, loadPixelTexture, updatePlayerRig } from './core/skins.js?v=7';
 import { SignManager } from './world/signs.js';
 import { FarmingManager, FARMLAND_DRY, FARMLAND_MOIST, SHORT_GRASS_ID, SAPLING_IDS, isFarmlandId, isSaplingId, isCropId, cropDropsFor, cropInfoOf } from './world/farming.js';
 
@@ -4607,7 +4607,7 @@ function animate() {
     if (m.root.visible) {
       const moveDX = player.pos.x - localPrevX, moveDZ = player.pos.z - localPrevZ;
       const moveSpd = Math.hypot(moveDX, moveDZ) / Math.max(0.001, dt);
-      if (fpHand?.swinging || mouseL) localSwingT = 0.25;
+      if (fpHand?.swinging || mouseL) localSwingT = 0.2;
 
       const sel = inventory ? inventory.selectedSlot() : null;
       const selId = sel ? sel.id : 0;

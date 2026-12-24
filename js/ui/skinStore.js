@@ -12,7 +12,7 @@ import {
   setActiveCape,
   CAPE_CATALOG,
   generateCapeDataUrl,
-} from '../core/skins.js?v=6';
+} from '../core/skins.js?v=7';
 import {
   fetchCachedDataUrl,
   normalizeSkinDataUrl,

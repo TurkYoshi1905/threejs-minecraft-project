@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getSupabaseConfig, hasSupabaseConfig } from './supabaseConfig.js';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js?v=6';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl, loadPixelTexture, updatePlayerRig, wrapAngle } from '../core/skins.js?v=7';
 import { getPlayerName, t } from '../core/i18n.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
@@ -370,7 +370,7 @@ export class MultiplayerManager {
       p.targetPos.set(data.x, data.y, data.z);
       p.targetYaw = data.yaw || 0;
       p.pitch = data.pitch || 0;
-      if (data.swinging) p.swingT = 0.25;
+      if (data.swinging) p.swingT = 0.2;
       p.sneaking = !!data.sneaking;
       p.sprinting = !!data.sprinting;
       p.inWater = !!data.inWater;

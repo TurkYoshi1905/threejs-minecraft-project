@@ -478,14 +478,15 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       const isTool = !!it?.tool;
       const sz = isTool ? 0.62 : 0.36;
       const mesh = createExtrudedItemMesh(`textures/${texName}.png`, sz);
-      // MC 3P el transformu: önce sprite düzlemi içinde ~55° eğ (sap ele, uç ileri-yukarı), sonra gövdeye paralel çevir.
-      // Euler XYZ: Rz düzlem-içi eğimi, Ry(-90°) sprite'ı sagittal düzleme taşır; uç göğse asla girmez.
+      // MC 3P tutuşu: alet DİK durur (dokunun yukarısı = dünyanın yukarısı), sap yumrukta, uç yukarı.
+      // Ry(-90°) sprite'ı gövdeye paralel (sagittal) düzleme taşır; merkez yukarı kaydırılır ki DIŞARI
+      // sapın altı yumruğun içinde kalsın, uç göğse yatmasın. (Eğik 55° poz kaldırıldı.)
       if (isTool) {
-        mesh.rotation.set(0.12, -Math.PI * 0.5, -0.92);
-        mesh.position.set(0, 0.10, 0.30);
+        mesh.rotation.set(0, -Math.PI * 0.5, 0);
+        mesh.position.set(0, 0.17, 0.12);
       } else {
-        mesh.rotation.set(0.08, -Math.PI * 0.5, -0.72);
-        mesh.position.set(0, 0.05, 0.22);
+        mesh.rotation.set(0, -Math.PI * 0.5, 0);
+        mesh.position.set(0, 0.10, 0.12);
       }
       return mesh;
     }
@@ -495,18 +496,18 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       return lantern;
     }
     if (id === 21) {
-      // Alevli meşale çiziminden ekstrüzyon; sap yumrukta, alev yukarı-ileri hafif eğik (MC 3P tutuş)
+      // Alevli meşale çiziminden ekstrüzyon; MC tutuşu: DİK, sap yumrukta, alev yukarıda
       const torch = createTorchItemMesh(0.5);
-      torch.rotation.set(0.22, -0.35, -0.18);
-      torch.position.set(0, 0.16, 0.18);
+      torch.rotation.set(0.08, -Math.PI * 0.5, 0);
+      torch.position.set(0, 0.18, 0.12);
       return torch;
     }
     const b = BLOCKS[id];
     if (b?.crossPlant || b?.ladder || b?.bars || b?.sign || (b?.door && !b.doorTop)) {
       const tex = b.sign ? (b.icon || 'oak_sign') : (b.door ? `${b.doorWood || 'oak'}_door_item` : (b.all || 'oak_sapling'));
       const mesh = createExtrudedItemMesh(`textures/${tex}.png`, 0.42);
-      mesh.rotation.set(0.12, -Math.PI * 0.5, -0.6);
-      mesh.position.set(0, 0.06, 0.20);
+      mesh.rotation.set(0, -Math.PI * 0.5, 0);
+      mesh.position.set(0, 0.10, 0.14);
       return mesh;
     }
     const sideName = faceTextureName(id, 'pz') || b?.all || b?.side || 'stone';
@@ -730,14 +731,14 @@ export function updatePlayerRig(model, st, dt) {
       : (moving
         ? (!st.onGround ? (sprint ? 0.84 : 0.42) : (sprint ? 0.92 : (sneak ? 0.38 : 0.65)))
         : (!st.onGround ? 0.14 : 0));
-    st.limbAmp = THREE.MathUtils.lerp(st.limbAmp || 0, targetAmp, Math.min(1, dt * 11));
+    st.limbAmp = THREE.MathUtils.lerp(st.limbAmp || 0, targetAmp, Math.min(1, dt * 16));
     const sw = Math.sin(st.walkPhase || 0) * st.limbAmp;
     parts.leftLeg.rotation.x = sw;
     parts.rightLeg.rotation.x = -sw;
     parts.leftArm.rotation.x = (sneak ? 0.18 : 0) - sw * 0.82;
     if ((st.swingT || 0) > 0) {
       st.swingT = Math.max(0, st.swingT - dt);
-      const k = Math.sin((st.swingT / 0.25) * Math.PI);
+      const k = Math.sin((st.swingT / 0.2) * Math.PI);
       parts.rightArm.rotation.x = -0.40 - k * 1.45;
       parts.rightArm.rotation.z = -k * 0.28;
     } else {

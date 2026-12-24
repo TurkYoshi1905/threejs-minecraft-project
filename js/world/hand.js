@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
-import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=6';
+import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=7';
 import { createExtrudedItemMesh, createLanternMesh, createTorchItemMesh, createShieldMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
@@ -547,9 +547,9 @@ export class FirstPersonHand {
     this.dir.intensity = Math.max(0.25, sunIntensity * 0.95);
     this.hemi.intensity = Math.max(0.4, hemiIntensity * 0.95);
 
-    // Slot değişim kalkışı
-    if (this.equipY < 0) this.equipY = Math.min(0, this.equipY + dt * 2.4);
-    if (this._offEquipY < 0) this._offEquipY = Math.min(0, this._offEquipY + dt * 2.4);
+    // Slot değişim kalkışı (MC hızı: ~0.15 sn'de yerine oturur, yumuşak sürünme yok)
+    if (this.equipY < 0) this.equipY = Math.min(0, this.equipY + dt * 6.0);
+    if (this._offEquipY < 0) this._offEquipY = Math.min(0, this._offEquipY + dt * 6.0);
 
     // Yay germe aşamaları (0: boşta, 1..3: pulling 0/1/2) — çeken ele uygulanır
     const bowStageN = bowCharge <= 0.01 ? 0 : bowCharge < 0.45 ? 1 : bowCharge < 0.88 ? 2 : 3;
@@ -559,7 +559,7 @@ export class FirstPersonHand {
 
     // MC 1.21.1 yay duruşu: boşta sağ altta hafif eğik, çekilirken büyüyüp kalkar
     // ve ok yatay olarak nişangaha (sola) döner. Tek bir --bowT ile yumuşak geçiş.
-    this._bowT = THREE.MathUtils.lerp(this._bowT || 0, bowActive && bowCharge > 0.01 ? 1 : 0, Math.min(1, dt * 10));
+    this._bowT = THREE.MathUtils.lerp(this._bowT || 0, bowActive && bowCharge > 0.01 ? 1 : 0, Math.min(1, dt * 16));
     const bt = this._bowT || 0;
     // Yay sprite'ı: kiriş-uç ekseni (1,-1), kiriş yönü (1,1), kavis (-1,-1).
     // Rz(-45°) ile uçlar dikeye, kiriş +X'e gelir; Ry(-90°) ile kiriş OYUNCUYA (+Z), kavis ileri (-Z) bakar.
@@ -585,7 +585,7 @@ export class FirstPersonHand {
     if (this._offIsBow && bowFromOffhand) poseBow(this.offHolder, -1);
 
     // Kalkan bloklama: yumuşak lerp ile kalkış (holder pozu boşta<->blok arasında)
-    this._blkT = THREE.MathUtils.lerp(this._blkT || 0, blocking ? 1 : 0, Math.min(1, dt * 10));
+    this._blkT = THREE.MathUtils.lerp(this._blkT || 0, blocking ? 1 : 0, Math.min(1, dt * 16));
     const blk = this._blkT;
     if (this._mainIsShield) {
       this.itemHolder.position.set(
@@ -602,7 +602,7 @@ export class FirstPersonHand {
     this._bobSpeedSm = THREE.MathUtils.lerp(this._bobSpeedSm || 0, Math.min(moveSpeed, 6), Math.min(1, dt * 4));
     const bobSpeed = this._bobSpeedSm;
     const targetAmp = onGround ? Math.min(1, bobSpeed / 5.5) : 0;
-    this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 10);
+    this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 20);
     if (this.bobAmp > 0.01) this.bobPhase += dt * (7.5 + bobSpeed * 0.6);
     const bobX = Math.cos(this.bobPhase) * 0.03 * this.bobAmp;
     const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.032 * this.bobAmp;
@@ -610,7 +610,7 @@ export class FirstPersonHand {
     // Savurma (swing) animasyonu
     let swX = 0, swY = 0, swZ = 0, swRotX = 0, swRotY = 0, swRotZ = 0;
     if (this.swinging) {
-      this.swingT += dt * 4.6;
+      this.swingT += dt * 6.0;
       if (this.swingT >= 1) {
         this.swingT = 0;
         this.swinging = false;
