@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
-import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=8';
+import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=9';
 import { createExtrudedItemMesh, createLanternMesh, createTorchPrismMesh, createShieldMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
@@ -120,11 +120,9 @@ function buildHeldBlockMesh(id, atlas) {
   const b = BLOCKS[id];
   if (!b) return null;
 
-  // Meşale (Torch): MC blok modeli gibi dokulu 3D prizma (2x10x2 px sap + alevli üst)
+  // Meşale (Torch): MC blok modeli gibi dokulu 3D prizma (2x10x2 px sap + alevli üst); poz holder'da verilir
   if (id === 21) {
-    const torch = createTorchPrismMesh(0.85);
-    torch.rotation.set(0.25, -0.30, -0.30);
-    return torch;
+    return createTorchPrismMesh(0.55);
   }
 
   // Fidanlar (296-299), Yabani Çimen (295), Merdiven (197), Demir Parmaklık (108): elde ince 2D piksel ekstrüzyonlu eşya!
@@ -397,9 +395,9 @@ export class FirstPersonHand {
         this._activeMesh = mesh;
         this.itemHolder.add(mesh);
         if (slot.id === 21) {
-          // Meşale prizması elde: sap yumrukta, alev yukarı-ileri (MC 1P tutuşu)
-          this.itemHolder.position.set(0.40, -0.40, -0.70);
-          this.itemHolder.rotation.set(0.12, -0.35, -0.18);
+          // Meşale prizması elde: sap yumrukta, alev ucu yukarı-sol-ileri bakar (MC 1P tutuşu, ince sopa görünümü)
+          this.itemHolder.position.set(0.42, -0.40, -0.72);
+          this.itemHolder.rotation.set(-0.5, -0.9, 0.7);
           this.itemHolder.scale.set(1, 1, 1);
         } else if (slot.id === 215) {
           // Fener elde dik tutulur
@@ -502,8 +500,13 @@ export class FirstPersonHand {
       const mesh = buildHeldBlockMesh(slot.id, this.atlas);
       if (mesh) {
         this.offHolder.add(mesh);
-        if (slot.id === 21 || slot.id === 215) {
-          // Meşale & Fener sol elde de dik tutulur (ana elle aynı özel durum)
+        if (slot.id === 21) {
+          // Meşale sol elde ayna poz (sap yumrukta, alev yukarı-sağ-ileri)
+          this.offHolder.position.set(-0.42, -0.40, -0.72);
+          this.offHolder.rotation.set(-0.5, 0.9, -0.7);
+          this.offHolder.scale.set(1, 1, 1);
+        } else if (slot.id === 215) {
+          // Fener sol elde dik tutulur
           this.offHolder.position.set(-0.42, -0.34, -0.72);
           this.offHolder.rotation.set(0.08, 0.3, 0.08);
           this.offHolder.scale.set(1, 1, 1);

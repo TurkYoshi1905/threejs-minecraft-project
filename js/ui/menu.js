@@ -2,7 +2,7 @@ import { openDB, dbWorlds, dbChunks, dbPlayers, dbMeta } from '../core/idb.js';
 import { DEFAULT_SEED } from '../core/config.js';
 import { t, applyI18n, getLang, setLang, getPlayerName, setPlayerName } from '../core/i18n.js';
 import { KEYBIND_META, getBind, setBind, resetBinds, formatKeyCode } from '../core/keybinds.js';
-import { getSkinState, setSkinPreset, setCustomSkinDataUrl, getCapeState } from '../core/skins.js?v=8';
+import { getSkinState, setSkinPreset, setCustomSkinDataUrl, getCapeState } from '../core/skins.js?v=9';
 import { SkinViewer3D } from './skinViewer.js';
 import { openSkinStoreModal } from './skinStore.js';
 import { hasSupabaseConfig } from '../net/supabaseConfig.js';

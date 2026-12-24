@@ -233,12 +233,12 @@ export function createTorchPrismMesh(scale = 1.0) {
   const g = new THREE.BoxGeometry(2 / 16, 10 / 16, 2 / 16);
   const uv = g.attributes.uv;
   const FACE_RECT = {
-    0: [7 / 16, 0, 9 / 16, 1],        // +x yan: sap sütunu + alev
-    1: [7 / 16, 0, 9 / 16, 1],        // -x yan
-    2: [6 / 16, 15 / 16, 10 / 16, 1], // +y üst: alev çekirdeği
-    3: [7 / 16, 0, 9 / 16, 1 / 16],   // -y alt: sap ucu
-    4: [7 / 16, 0, 9 / 16, 1],        // +z ön
-    5: [7 / 16, 0, 9 / 16, 1],        // -z arka
+    0: [7 / 16, 0, 9 / 16, 15 / 16],        // +x yan: sap sütunu + alev (üst kenar şeffaf satıra denk gelmez)
+    1: [7 / 16, 0, 9 / 16, 15 / 16],        // -x yan
+    2: [6 / 16, 13 / 16, 10 / 16, 15 / 16], // +y üst: alev çekirdeği (satır 1-3)
+    3: [7 / 16, 0, 9 / 16, 1 / 16],         // -y alt: sap ucu
+    4: [7 / 16, 0, 9 / 16, 15 / 16],        // +z ön
+    5: [7 / 16, 0, 9 / 16, 15 / 16],        // -z arka
   };
   for (let f = 0; f < 6; f++) {
     const [u0, v0, u1, v1] = FACE_RECT[f];
