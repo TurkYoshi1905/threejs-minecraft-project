@@ -645,38 +645,47 @@ function addLantern(bucket, wx, y, wz, uvMap, ceilingAbove) {
   addSubBox(bucket, wx + 7.2 / 16, y + yOff + 9.5 / 16, wz + 7.2 / 16, wx + 8.8 / 16, topY, wz + 8.8 / 16, iron, 0.85, true);
 }
 
-// MC 1.21.1 Demir Parmaklık (Iron Bars): kapalı 3D hacimli demir çubuklar (çift levha boşluğu yok!)
+// MC 1.21.1 Demir Parmaklık (Iron Bars / pane): gerçek iron_bars.png dokusu (alpha-test ile keskin şeffaflık),
+// tek başına 2/16 kalınlıkta direk; komşu parmaklık / katı blok yönünde 2/16 kalınlıkta, tam yükseklikte panel kolları.
+// Kutuların yüzleri doku üzerinde yerel (blok-içi) koordinatla örneklenir -> komşu bloklarla süreklilik, temiz üst/alt kapak UV'leri.
+function addPaneBox(bucket, wx, y, wz, x0, z0, x1, z1, rect, light, skip) {
+  // Koordinatlar piksel (0..16); yükseklik tam blok
+  const du = rect.u1 - rect.u0, dv = rect.v1 - rect.v0;
+  const U = (px) => rect.u0 + du * (px / 16);
+  const V = (py) => rect.v0 + dv * (py / 16);
+  const X0 = wx + x0 / 16, X1 = wx + x1 / 16, Z0 = wz + z0 / 16, Z1 = wz + z1 / 16, Y0 = y, Y1 = y + 1;
+  const sX = 0.82 * light, sZ = 0.74 * light, sT = light, sB = 0.6 * light;
+  // +X (u = 16 - z), -X (u = z), +Z (u = x), -Z (u = 16 - x)
+  if (!skip.px) pushQuad(bucket, [X1, Y0, Z1], [X1, Y0, Z0], [X1, Y1, Z0], [X1, Y1, Z1], [1, 0, 0], [[U(16 - z1), V(0)], [U(16 - z0), V(0)], [U(16 - z0), V(16)], [U(16 - z1), V(16)]], sX, sX, sX);
+  if (!skip.nx) pushQuad(bucket, [X0, Y0, Z0], [X0, Y0, Z1], [X0, Y1, Z1], [X0, Y1, Z0], [-1, 0, 0], [[U(z0), V(0)], [U(z1), V(0)], [U(z1), V(16)], [U(z0), V(16)]], sX, sX, sX);
+  if (!skip.pz) pushQuad(bucket, [X0, Y0, Z1], [X1, Y0, Z1], [X1, Y1, Z1], [X0, Y1, Z1], [0, 0, 1], [[U(x0), V(0)], [U(x1), V(0)], [U(x1), V(16)], [U(x0), V(16)]], sZ, sZ, sZ);
+  if (!skip.nz) pushQuad(bucket, [X1, Y0, Z0], [X0, Y0, Z0], [X0, Y1, Z0], [X1, Y1, Z0], [0, 0, -1], [[U(16 - x1), V(0)], [U(16 - x0), V(0)], [U(16 - x0), V(16)], [U(16 - x1), V(16)]], sZ, sZ, sZ);
+  // Üst / alt kapak: dokunun ilgili şeridi
+  pushQuad(bucket, [X0, Y1, Z1], [X1, Y1, Z1], [X1, Y1, Z0], [X0, Y1, Z0], [0, 1, 0], [[U(x0), V(z0)], [U(x1), V(z0)], [U(x1), V(z1)], [U(x0), V(z1)]], sT, sT, sT);
+  pushQuad(bucket, [X0, Y0, Z0], [X1, Y0, Z0], [X1, Y0, Z1], [X0, Y0, Z1], [0, -1, 0], [[U(x0), V(z0)], [U(x1), V(z0)], [U(x1), V(z1)], [U(x0), V(z1)]], sB, sB, sB);
+}
 function addIronBars(bucket, wx, y, wz, uvMap, getAt, light) {
-  const metal = uvMap['iron_bar_metal'] || uvMap['iron_block'] || uvMap['stone'];
-  const c0 = 7 / 16, c1 = 9 / 16;
-  // Merkez 2x16x2 dikey demir direk
-  addSubBox(bucket, wx + c0, y, wz + c0, wx + c1, y + 1, wz + c1, metal, light, true);
+  const rect = uvMap['iron_bars'] || uvMap['iron_block'] || uvMap['stone'];
   const connects = (nid) => {
     if (!nid) return false;
     const nb = BLOCKS[nid];
-    return !!(nb && (nb.bars || !nb.saydam));
+    // Parmaklık + cam bloğu (id 9) + tam katı bloklara bağlanır (MC pane bağlantı kuralı)
+    return !!(nb && !nb.sivi && (nb.bars || nid === 9 || !nb.saydam));
   };
   const px = connects(getAt(1, 0, 0)), nx = connects(getAt(-1, 0, 0));
   const pz = connects(getAt(0, 0, 1)), nz = connects(getAt(0, 0, -1));
-  // Bağlı yönlere kapalı 2px kalınlığında dikey parmaklık çubukları + üst/orta/alt yatay bağlantı çubukları
-  if (px) {
-    addSubBox(bucket, wx + 13 / 16, y, wz + c0, wx + 15 / 16, y + 1, wz + c1, metal, light, true);
-    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx + c1, y + ry, wz + 7.3 / 16, wx + 1, y + ry + 1.5 / 16, wz + 8.7 / 16, metal, light, true);
+  const none = !px && !nx && !pz && !nz;
+  if (none) {
+    addPaneBox(bucket, wx, y, wz, 7, 7, 9, 9, rect, light, {});
+    return;
   }
-  if (nx) {
-    addSubBox(bucket, wx + 1 / 16, y, wz + c0, wx + 3 / 16, y + 1, wz + c1, metal, light, true);
-    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx, y + ry, wz + 7.3 / 16, wx + c0, y + ry + 1.5 / 16, wz + 8.7 / 16, metal, light, true);
-  }
-  if (pz) {
-    addSubBox(bucket, wx + c0, y, wz + 13 / 16, wx + c1, y + 1, wz + 15 / 16, metal, light, true);
-    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx + 7.3 / 16, y + ry, wz + c1, wx + 8.7 / 16, y + ry + 1.5 / 16, wz + 1, metal, light, true);
-  }
-  if (nz) {
-    addSubBox(bucket, wx + c0, y, wz + 1 / 16, wx + c1, y + 1, wz + 3 / 16, metal, light, true);
-    for (const ry of [2 / 16, 7.5 / 16, 13 / 16]) addSubBox(bucket, wx + 7.3 / 16, y + ry, wz, wx + 8.7 / 16, y + ry + 1.5 / 16, wz + c0, metal, light, true);
-  }
+  // Merkez direk (kollar birleşince gizli yüzler atlanır)
+  addPaneBox(bucket, wx, y, wz, 7, 7, 9, 9, rect, light, { px, nx, pz, nz });
+  if (px) addPaneBox(bucket, wx, y, wz, 9, 7, 16, 9, rect, light, { px: true, nx: true });
+  if (nx) addPaneBox(bucket, wx, y, wz, 0, 7, 7, 9, rect, light, { px: true, nx: true, nxEnd: true });
+  if (pz) addPaneBox(bucket, wx, y, wz, 7, 9, 9, 16, rect, light, { pz: true, nz: true });
+  if (nz) addPaneBox(bucket, wx, y, wz, 7, 0, 9, 7, rect, light, { pz: true, nz: true });
 }
-
 export function buildChunkGeometry(
   blocks, cx, cz, getBlockGlobal, uvMap, MIN_Y, WORLD_HEIGHT,
   getTorch, getFurnace, getDoor, getChest, getTorchList, getStair, getBed, getLadder, getGate

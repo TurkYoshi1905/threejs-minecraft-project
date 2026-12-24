@@ -214,6 +214,57 @@ export class Effects {
     return this._critTex;
   }
 
+  // MC ölüm poof'u: devrilme bitiminde çıkan beyaz ölüm dumanı (yumuşak blob dokusu, tek seferlik)
+  _poofTexture() {
+    if (this._poofTex) return this._poofTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(8, 8, 1, 8, 8, 8);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.55, 'rgba(245,245,245,0.65)');
+    grad.addColorStop(1, 'rgba(240,240,240,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 16, 16);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this._poofTex = t;
+    return t;
+  }
+
+  spawnPoofParticles(x, y, z, count = 22) {
+    const budget = particleBudget();
+    if (budget <= 0) return;
+    const n = Math.max(6, Math.round(count * budget));
+    const tex = this._poofTexture();
+    for (let i = 0; i < n; i++) {
+      if (this.critParts.length > 140) {
+        const old = this.critParts.shift();
+        this.scene.remove(old.m);
+        try { old.m.material.dispose(); } catch {}
+      }
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.3 + Math.random() * 0.3;
+      sp.scale.set(sz, sz, 1);
+      sp.position.set(
+        x + (Math.random() - 0.5) * 0.7,
+        y + (Math.random() - 0.5) * 1.1,
+        z + (Math.random() - 0.5) * 0.7
+      );
+      this.scene.add(sp);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.5 + Math.random() * 1.1;
+      const maxLife = 0.5 + Math.random() * 0.3;
+      this.critParts.push({
+        m: sp,
+        life: maxLife,
+        maxLife,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 0.9 + Math.random() * 1.1, Math.sin(ang) * spd),
+      });
+    }
+  }
+
   spawnCritParticles(x, y, z, count = 14) {
     const budget = particleBudget();
     if (budget <= 0) return;

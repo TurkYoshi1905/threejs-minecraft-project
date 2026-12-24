@@ -180,6 +180,7 @@ const player = {
   yaw: Math.PI * 0.25, pitch: -0.1,
   onGround: false, flying: false,
   health: 20, dead: false, fallStart: 80,
+  deathAnimT: 0, // MC 1.21.1 ölüm devrilme animasyonu ilerlemesi (0..1, ~0.9 sn)
   oxygen: 300, drownTimer: 0,
   sneaking: false,
   sprinting: false,
@@ -224,6 +225,11 @@ let mpApplyingRemote = false;
 let playerHurtFlashT = 0;
 let hurtTiltT = 0;      // dünya kamerası hurt tilt'i (1. şahıs eli ETKİLEMEZ — ayrı sahne)
 let hurtRollDir = 1;
+// MC ölüm devrilmesi: 0..1 ilerlemeyi yumuşakça 90°'ye taşıyan ease-out (yerel + uzak oyuncu ortak)
+function deathEase01(t) {
+  const c = Math.max(0, Math.min(1, t || 0));
+  return 1 - Math.pow(1 - c, 3);
+}
 let furnaceMgr = new FurnaceManager();
 let furnaceUI = null;
 let chestUI = null; // sandik paneli (uiBuilt blogunda kurulur)
@@ -516,7 +522,7 @@ function isFluid(id) { return !!BLOCKS[id]?.sivi; }
 function isFloorSolid(x, y, z) {
   const id = getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
   if (!id || isFluid(id)) return false;
-  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.passable) return false;
+  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.bars || BLOCKS[id]?.passable) return false;
   return true;
 }
 function blockTopHeight(bx, by, bz, wx, wz) {
@@ -597,7 +603,7 @@ function solidAt(x, y, z) {
   const id = getBlock(bx, by, bz);
   if (!id) return false;
   if (isFluid(id)) return false; // su/lav: içinden geçilir
-  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.sign || BLOCKS[id]?.passable) return false; // meşale, tüm kapılar, ateş, merdiven, tabela, ot/fidan/ekin katı değil
+  if (id === 21 || isDoorBlock(id) || id === 86 || id === 197 || BLOCKS[id]?.bars || BLOCKS[id]?.sign || BLOCKS[id]?.passable) return false; // meşale, tüm kapılar, ateş, merdiven, tabela, ot/fidan/ekin katı değil
   const h = blockTopHeight(bx, by, bz, x, z);
   if (h <= 0) return false;
   if ((y - by) < h) return true;
@@ -669,10 +675,100 @@ function doorCollidesBox(px, py, pz, hw, h) {
   }
   return false;
 }
+// Demir parmaklık (pane) AABB'leri: merkez 2/16 direk + komşu parmaklık/katı bloğa uzanan 2/16 kalınlıkta kollar (mesher ile aynı bağlanma kuralı).
+function barsConnect(id) {
+  if (!id) return false;
+  const nb = BLOCKS[id];
+  // Mesher (addIronBars) ile birebir: parmaklık + cam bloğu (9) + tam katı blok
+  return !!(nb && !nb.sivi && (nb.bars || id === 9 || !nb.saydam));
+}
+function barsCollidesBox(px, py, pz, hw, h) {
+  const pMinX = px - hw, pMaxX = px + hw, pMinZ = pz - hw, pMaxZ = pz + hw;
+  const pMinY = py + 0.005, pMaxY = py + h - 0.02;
+  for (let cx = Math.floor(pMinX); cx <= Math.floor(pMaxX); cx++) {
+    for (let cz = Math.floor(pMinZ); cz <= Math.floor(pMaxZ); cz++) {
+      for (let cy = Math.floor(pMinY); cy <= Math.floor(pMaxY); cy++) {
+        if (!BLOCKS[getBlock(cx, cy, cz)]?.bars) continue;
+        const L = (a, b, c, d) => pMaxX > cx + a / 16 && pMinX < cx + b / 16 && pMaxZ > cz + c / 16 && pMinZ < cz + d / 16;
+        if (L(7, 9, 7, 9)) return true;
+        if (barsConnect(getBlock(cx + 1, cy, cz)) && L(9, 16, 7, 9)) return true;
+        if (barsConnect(getBlock(cx - 1, cy, cz)) && L(0, 7, 7, 9)) return true;
+        if (barsConnect(getBlock(cx, cy, cz + 1)) && L(7, 9, 9, 16)) return true;
+        if (barsConnect(getBlock(cx, cy, cz - 1)) && L(7, 9, 0, 7)) return true;
+      }
+    }
+  }
+  return false;
+}
+function thinCollidesBox(px, py, pz, hw, h) {
+  return doorCollidesBox(px, py, pz, hw, h) || barsCollidesBox(px, py, pz, hw, h);
+}
+// İnce kanat/pane üst yüzeyleri (kapı baseY+2, parmaklık cy+1): yatayda kullanılan AABB ile BİREBİR aynı kutu.
+// (oldY, newY] aralığında ayakların geçtiği en yüksek üst yüzeyi döndürür; -Infinity = yok.
+// oldY'ye +0.25 tolerans: hızlı inişte hafif içeri girmiş ayak kanadın üstüne geri oturtulur (içinden geçme biter).
+function thinLandingTop(px, pz, hw, oldY, newY) {
+  const pMinX = px - hw, pMaxX = px + hw, pMinZ = pz - hw, pMaxZ = pz + hw;
+  const yHi = oldY + 0.25;
+  let best = -Infinity;
+  const hh = 3 / 32;
+  const x0 = Math.floor(pMinX) - 1, x1 = Math.floor(pMaxX) + 1;
+  const z0 = Math.floor(pMinZ) - 1, z1 = Math.floor(pMaxZ) + 1;
+  const y0 = Math.floor(newY) - 1, y1 = Math.floor(yHi);
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cz = z0; cz <= z1; cz++) {
+      // Kapı kanadı üstü (baseY+2)
+      for (let baseY = y0; baseY <= y1; baseY++) {
+        const top = baseY + 2;
+        if (top <= newY || top > yHi) continue;
+        const db = BLOCKS[getBlock(cx, baseY, cz)];
+        if (!db?.door || db.doorTop) continue;
+        const st = doorMgr.peek(cx, baseY, cz);
+        const face = (st ? (st.face | 0) : 0) & 3;
+        const n = DOOR_NORMALS_XZ[face];
+        const tx = -n[1], tz = n[0];
+        let nMin, nMax, tMin, tMax;
+        if (!st || !st.open) { nMin = -hh; nMax = hh; tMin = -0.5; tMax = 0.5; }
+        else {
+          const hs = st.hinge < 0 ? -1 : 1;
+          const ht = (0.5 - hh) * hs;
+          tMin = ht - hh; tMax = ht + hh; nMin = -1.0; nMax = 0.0;
+        }
+        let dMinX, dMaxX, dMinZ, dMaxZ;
+        if (n[0] !== 0) {
+          const ax = cx + 0.5 + n[0] * nMin, bx2 = cx + 0.5 + n[0] * nMax;
+          const az = cz + 0.5 + tz * tMin, bz2 = cz + 0.5 + tz * tMax;
+          dMinX = Math.min(ax, bx2); dMaxX = Math.max(ax, bx2);
+          dMinZ = Math.min(az, bz2); dMaxZ = Math.max(az, bz2);
+        } else {
+          const az = cz + 0.5 + n[1] * nMin, bz2 = cz + 0.5 + n[1] * nMax;
+          const ax = cx + 0.5 + tx * tMin, bx2 = cx + 0.5 + tx * tMax;
+          dMinX = Math.min(ax, bx2); dMaxX = Math.max(ax, bx2);
+          dMinZ = Math.min(az, bz2); dMaxZ = Math.max(az, bz2);
+        }
+        if (pMaxX > dMinX && pMinX < dMaxX && pMaxZ > dMinZ && pMinZ < dMaxZ && top > best) best = top;
+      }
+      // Parmaklık üstü (cy+1): merkez direk + bağlı kollar (barsCollidesBox ile aynı)
+      for (let cy = y0; cy <= y1; cy++) {
+        const top = cy + 1;
+        if (top <= newY || top > yHi) continue;
+        if (!BLOCKS[getBlock(cx, cy, cz)]?.bars) continue;
+        const L = (a, b, c, d) => pMaxX > cx + a / 16 && pMinX < cx + b / 16 && pMaxZ > cz + c / 16 && pMinZ < cz + d / 16;
+        if (L(7, 9, 7, 9)
+          || (barsConnect(getBlock(cx + 1, cy, cz)) && L(9, 16, 7, 9))
+          || (barsConnect(getBlock(cx - 1, cy, cz)) && L(0, 7, 7, 9))
+          || (barsConnect(getBlock(cx, cy, cz + 1)) && L(7, 9, 9, 16))
+          || (barsConnect(getBlock(cx, cy, cz - 1)) && L(7, 9, 0, 7))) {
+          if (top > best) best = top;
+        }
+      }
+    }
+  }
+  return best;
+}
 function collides(px, py, pz, customH = null) {
   const h = customH ?? currentPlayerHeight();
   // Önce tüm kapı kanatlarıyla kesin AABB-AABB çarpışma kontrolü (açık kapı kanadından asla geçilemez!)
-  try { if (doorCollidesBox(px, py, pz, PW, h)) return true; } catch {}
+  try { if (thinCollidesBox(px, py, pz, PW, h)) return true; } catch {}
   const samples = h <= 0.7
     ? [0.005, h * 0.5, h - 0.03]
     : (h <= 1.55 ? [0.005, 0.45, 0.95, h - 0.03] : [0.005, 0.45, 0.95, 1.40, h - 0.03]);
@@ -689,7 +785,8 @@ function hasGround(px, py, pz) {
       if (isFloorSolid(px + cx, py - 0.1, pz + cz)) return true;
     }
   }
-  return false;
+  // Kapı kanadı / parmaklık üstünde eğilerek dururken kenardan düşmemek için (MC sneak kenar koruması)
+  return thinLandingTop(px, pz, PW, py + 0.001, py - 0.001) > -Infinity;
 }
 
 function movePlayer(dt, allowInput = true) {
@@ -1063,11 +1160,20 @@ function movePlayer(dt, allowInput = true) {
         const fallDmg = Math.floor((drop - 3) * hayMul);
         if (fallDmg > 0) damage(fallDmg, t('msg.fellFromHeight'));
       }
-    } else if (!IS_SPECTATOR && doorCollidesBox(player.pos.x, ny, player.pos.z, PW, curPH) && !doorCollidesBox(player.pos.x, player.pos.y, player.pos.z, PW, curPH)) {
-      // Kapı kanadının (açık/kapalı) üstüne inme: kanadın tepesi (baseY+2) zemin gibi davranır, içinden geçilmez
-      player.pos.y = Math.floor(player.pos.y + 1e-6);
+    } else if (!IS_SPECTATOR && thinLandingTop(player.pos.x, player.pos.z, PW, player.pos.y, ny) > -Infinity) {
+      // Kapı kanadı (açık/kapalı, aynı AABB) / parmaklık üstüne inme: swept üst yüzey katı blok gibi davranır, içinden geçilmez
+      const thinTop = thinLandingTop(player.pos.x, player.pos.z, PW, player.pos.y, ny);
+      const dropThin = player.fallStart - thinTop;
+      player.pos.y = thinTop;
       player.onGround = true;
       player.vel.y = 0;
+      player.fallStart = thinTop;
+      if (dropThin > 3 && GAMEMODE === 'survival' && !player.dead
+        && !inWater(player.pos.x, player.pos.y, player.pos.z)
+        && !inLava(player.pos.x, player.pos.y, player.pos.z)) {
+        const fallDmgThin = Math.floor(dropThin - 3);
+        if (fallDmgThin > 0) damage(fallDmgThin, t('msg.fellFromHeight'));
+      }
     } else {
       player.pos.y = ny;
     }
@@ -1089,7 +1195,7 @@ function movePlayer(dt, allowInput = true) {
     if (hitCeil && lowestCeil < Infinity) {
       player.pos.y = lowestCeil - curPH - 0.001;
       player.vel.y = 0;
-    } else if (!IS_SPECTATOR && doorCollidesBox(player.pos.x, ny, player.pos.z, PW, curPH) && !doorCollidesBox(player.pos.x, player.pos.y, player.pos.z, PW, curPH)) {
+    } else if (!IS_SPECTATOR && thinCollidesBox(player.pos.x, ny, player.pos.z, PW, curPH) && !thinCollidesBox(player.pos.x, player.pos.y, player.pos.z, PW, curPH)) {
       player.vel.y = 0; // kapı kanadının altına kafa çarpması
     } else {
       player.pos.y = ny;
@@ -1395,6 +1501,8 @@ function updateModeBadge() {
     else if (IS_HARDCORE) { el.textContent = 'HARDCORE'; el.style.color = '#ff6b6b'; }
     else { el.textContent = GAMEMODE === 'creative' ? t('mode.creative') : t('mode.survival'); el.style.color = ''; }
   }
+  // Seçili eşya adı konumu: yaratıcıda hotbar'a yakın, hayatta kalmada barların üstünde
+  try { selNameEl?.classList.toggle('sel-creative', !(GAMEMODE === 'survival' && !IS_SPECTATOR)); } catch {}
   // 2x2 üretim ızgarası sadece survival'da (MC kuralı)
   const cw = document.getElementById('craft2Wrap');
   if (cw) cw.style.display = (GAMEMODE === 'survival' && !IS_SPECTATOR) ? '' : 'none';
@@ -1469,6 +1577,9 @@ function kill(reason = t('death.defaultReason')) {
   if (GAMEMODE !== 'survival') { toast(t('msg.noKillCreative')); return; }
   player.dead = true;
   player.health = 0;
+  player.deathAnimT = 0; // MC 1.21.1: ~0.9 sn yana devrilme animasyonu başlasın
+  player._deathStartAt = performance.now();
+  player._deathPoofDone = false;
   statusEffects.clear();
   cancelEating();
   updateHearts();
@@ -1501,6 +1612,8 @@ function respawn() {
   ensureSafeSpawn(player.pos);
   player.vel.set(0, 0, 0);
   player.health = 20; player.dead = false;
+  player.deathAnimT = 0; player._deathPoofDone = false; player._deathStartAt = 0;
+  if (localPlayerModel) { try { localPlayerModel.setHurt(false); } catch {} }
   player.oxygen = 300; player.drownTimer = 0;
   player.hunger = 20; player.saturation = 5; player.exhaustion = 0;
   player.eating = null; hideEatOverlay();
@@ -1766,6 +1879,8 @@ function renderHotbar() {
 // sonra kaybolur. Kısmi güncelleme: kırılma/koyma/dayanıklılık ekranında isim çıkmaz.
 function showSelectedName() {
   const el = selNameEl; if (!el) return;
+  // Yaratıcı/İzleyici: can-açlık-XP barları gizli -> isim hotbar'ın hemen üstüne iner (bkz. style.css .sel-creative)
+  el.classList.toggle('sel-creative', !(GAMEMODE === 'survival' && !IS_SPECTATOR));
   const sel = inventory ? inventory.selectedSlot() : null;
   const sid = selectedId();
   let name = '';
@@ -2451,6 +2566,7 @@ document.getElementById('toMainBtn').onclick = async () => {
 document.getElementById('spectateBtn')?.addEventListener('click', () => {
   IS_SPECTATOR = true;
   player.dead = false;
+  player.deathAnimT = 0; player._deathPoofDone = false; player._deathStartAt = 0;
   player.flying = true;
   player.health = 20;
   document.getElementById('deathScreen')?.classList.add('hidden');
@@ -2915,6 +3031,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) clear
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.getElementById('closeHelp').onclick = () => document.getElementById('helpPanel').classList.add('hidden');
 document.getElementById('respawnBtn').onclick = () => respawn();
+document.getElementById('deathMenuBtn').onclick = async () => {
+  if (mpMgr?.active) {
+    if (mpMgr.isHost) await mpMgr.shutdownRoom('Host sunucudan ayrıldı. Bağlantı kapatıldı.');
+    else await mpMgr.leave();
+  }
+  await exitToMenu(true);
+};
 
 function playerInside(x, y, z) {
   const minX = player.pos.x - PW, maxX = player.pos.x + PW;
@@ -4215,7 +4338,7 @@ function updatePlayerProjectiles(dt) {
       }
       if (p.type === 'snowball' && mpMgr?.active && mpMgr.peers.size) {
         for (const peer of mpMgr.peers.values()) {
-          if (peer.gamemode === 'creative' || peer.gamemode === 'spectator') continue;
+          if (peer.isDead || peer.gamemode === 'creative' || peer.gamemode === 'spectator') continue;
           const dx = p.pos.x - peer.pos.x, dz = p.pos.z - peer.pos.z;
           if (dx * dx + dz * dz <= 0.48 * 0.48 && p.pos.y >= peer.pos.y && p.pos.y <= peer.pos.y + 1.85) {
             hitPeer = peer;
@@ -4462,7 +4585,9 @@ function animate() {
     // Yerel 3D Oyuncu Modelini Güncelle & Animasyonla
     const m = ensureLocalPlayerModel();
     const hiddenByEffect = statusEffects.has('invisibility') || IS_SPECTATOR;
-    m.root.visible = !hiddenByEffect && !player.dead;
+    // Ölümde: devrilme animasyonu (~0.9 sn) boyunca görünür, bitince poof ile yok olur
+    const deathAnimating = player.dead && (player.deathAnimT || 0) < 1;
+    m.root.visible = !hiddenByEffect && (!player.dead || deathAnimating);
     if (m.root.visible) {
       const moveDX = player.pos.x - localPrevX, moveDZ = player.pos.z - localPrevZ;
       const moveSpd = Math.hypot(moveDX, moveDZ) / Math.max(0.001, dt);
@@ -4485,7 +4610,7 @@ function animate() {
         m.setOffhandItem?.(offId, offKind);
       }
       m.setArmor(getEquippedArmorIds());
-      m.setHurt(playerHurtFlashT > 0);
+      m.setHurt(playerHurtFlashT > 0 || (player.dead && (player.deathAnimT || 0) < 0.35));
 
       const rig = {
         x: player.pos.x,
@@ -4516,6 +4641,12 @@ function animate() {
       localWalkPhase = rig.walkPhase;
       m._limbAmp = rig.limbAmp;
       localSwingT = rig.swingT;
+      if (player.dead) {
+        // MC 1.21.1 ölüm devrilmesi: ~0.9 sn içinde yana 90° (rig z'yi sıfırlar, üstüne yazıyoruz)
+        const ang = deathEase01(player.deathAnimT || 0) * (Math.PI / 2);
+        m.root.rotation.z = -ang;
+        m.root.position.y += Math.sin(ang) * 0.35; // pivot kaldırması: uzuvlar yerin altına gömülmez
+      }
     }
   }
   localPrevX = player.pos.x;
@@ -4538,7 +4669,8 @@ function animate() {
   }
 
   // Koşma (sprint): kamera sarsılmaz, yumuşak FOV geçişi ile hız hissi sağlanır
-  camera.rotation.z = 0;
+  // Ölümde MC 1.21.1: kamera yana hafifçe eğilir (roll), ölüm ekranı açıkken sabitlenir
+  if (player.dead) camera.rotation.z += -0.42 * deathEase01(player.deathAnimT || 0);
   // ---- gün döngüsü (/time): zaman akar, güneş/ay/yıldız senkron ----
   // Zaman: normal hız + host senkronundan gelen yumuşak düzeltme (slew), kısa sürede söner
   timeOfDay = (timeOfDay + (simDt * 24000) / DAY_LENGTH_S + timeSlew * simDt) % 24000;
@@ -4730,8 +4862,13 @@ function animate() {
   // Su animasyonu: şerit dokuda kare adımı (32 kare; durgun 2fps, akan 4fps) — tek texture offset'i, remesh yok
   try {
     const tNow = performance.now() / 1000;
-    if (matWaterStill?.map) matWaterStill.map.offset.y = -((Math.floor(tNow * 2) % 32) / 32);
-    if (matWaterFlow?.map) matWaterFlow.map.offset.y = -((Math.floor(tNow * 4) % 32) / 32);
+    // ~100 ms/kare (2 MC tick); v ekseni alttan başlar -> kare 0 en üsttedir
+    for (const wm of [matWaterStill, matWaterFlow]) {
+      const tx = wm?.map;
+      if (!tx) continue;
+      const n = tx.userData.frames || 1;
+      if (n > 1) tx.offset.y = 1 - (Math.floor(tNow * 10) % n + 1) / n;
+    }
   } catch {}
   // efektler: partikül + düşen eşya (iki modda da yerden toplanır, MC gibi)
   effects?.update(simDt, new THREE.Vector3(player.pos.x, player.pos.y + 1, player.pos.z),
@@ -4900,7 +5037,7 @@ function animate() {
         onGrowthFx: (gx, gy, gz) => effects?.spawnBoneMealParticles(gx - 0.5, gy, gz - 0.5, 10),
         onBreedXp: (bx, by, bz, amount) => spawnXpAt(bx, by, bz, amount),
         // Host: bağlı tüm oyuncuların çevresinde spawn; istemcide zaten yerel spawner kapalı.
-        playerCenters: [player.pos, ...(mpMgr?.active && mpMgr.isHost ? [...mpMgr.peers.values()].map((p) => p.pos) : [])],
+        playerCenters: [player.pos, ...(mpMgr?.active && mpMgr.isHost ? [...mpMgr.peers.values()].filter((p) => !p.isDead).map((p) => p.pos) : [])],
         timeOfDay,
         gamemode: IS_SPECTATOR ? 'creative' : GAMEMODE,
         playerDead: player.dead || IS_SPECTATOR,
@@ -5126,6 +5263,14 @@ function animate() {
   }
   if (playerHurtFlashT > 0) playerHurtFlashT = Math.max(0, playerHurtFlashT - simDt);
   if (hurtTiltT > 0) hurtTiltT = Math.max(0, hurtTiltT - simDt * 2.2);
+  // Ölüm devrilme animasyonu: ~0.9 sn (zaman damgalı -> FPS'ten bağımsız), bitiminde beyaz poof (bir kez)
+  if (player.dead && player._deathStartAt) {
+    player.deathAnimT = Math.min(1, (performance.now() - player._deathStartAt) / 900);
+    if (player.deathAnimT >= 1 && !player._deathPoofDone) {
+      player._deathPoofDone = true;
+      try { effects?.spawnPoofParticles(player.pos.x, player.pos.y + 0.9, player.pos.z); } catch {}
+    }
+  }
   if (mpMgr && mpMgr.active) {
     if (mobMgr) mobMgr.remoteDriven = !mpMgr.isHost;
     mpMgr.update(simDt);
@@ -5266,6 +5411,7 @@ function resetWorldSessionState() {
   player.exhaustion = 0;
   player.oxygen = 300;
   player.dead = false;
+  player.deathAnimT = 0; player._deathPoofDone = false; player._deathStartAt = 0;
   player.flying = false;
   player.swimming = false;
   player.sneaking = false;
@@ -5385,11 +5531,20 @@ async function enterWorld(id, opts = null) {
       // Animasyonlu su (MC 1.21.1 şerit dokular, 32 kare): ayrı materyaller, offset.y adım adım kayar
       if (!matWaterStill) {
         const makeWaterMat = (path) => {
-          const t = new THREE.TextureLoader().load(path);
+          // Dikey şerit (16x512 = 32 kare): kare sayısı = yükseklik / genişlik; tek kare repeat.y = 1/n ile gösterilir
+          const t = new THREE.TextureLoader().load(path, (tx) => {
+            const im = tx.image;
+            const n = Math.max(1, Math.round((im?.height || 16) / Math.max(1, im?.width || 16)));
+            tx.userData.frames = n;
+            tx.repeat.set(1, 1 / n);
+            tx.offset.set(0, 1 - 1 / n);
+          });
+          t.userData.frames = 1;
           t.wrapS = t.wrapT = THREE.RepeatWrapping;
           t.magFilter = THREE.NearestFilter;
           t.colorSpace = THREE.SRGBColorSpace;
-          return new THREE.MeshLambertMaterial({ map: t, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.FrontSide });
+          // Gri tonlamalı doku × MC Plains su rengi (#3F76E4); tüm dünyadaki sular bu tek materyali paylaşır
+          return new THREE.MeshLambertMaterial({ map: t, color: 0x3F76E4, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.FrontSide });
         };
         matWaterStill = makeWaterMat('textures/water_still.png');
         matWaterFlow = makeWaterMat('textures/water_flow.png');
@@ -5945,6 +6100,9 @@ async function enterWorld(id, opts = null) {
         onCrit: (x, y, z) => {
           effects?.spawnCritParticles(x, y, z);
         },
+        onPlayerDeathPoof: (x, y, z) => {
+          try { effects?.spawnPoofParticles(x, y, z); } catch {}
+        },
         onRemoteTp: (x, y, z, by) => {
           player.pos.set(
             Math.max(-249999, Math.min(249999, x)),
@@ -6003,6 +6161,8 @@ async function enterWorld(id, opts = null) {
             bow: player.bowCharging ? Math.round((player.bowCharge || 0) * 255) : 0,
             eat: player.eating ? 1 : 0,
             hurt: playerHurtFlashT > 0,
+            dead: !!player.dead,
+            deathT: player.dead ? Math.min(1, player.deathAnimT || 0) : 0,
             invisible: statusEffects.has('invisibility'),
             heldId: sel ? sel.id : 0,
             heldKind: sel ? (sel.kind || defaultKindOf(sel.id)) : '',

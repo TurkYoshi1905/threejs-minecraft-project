@@ -264,7 +264,7 @@ export class ArrowManager {
           let hitPeerId = null;
           let hitPeer = null;
           for (const [pid, rp] of mpMgr.peers) {
-            if (!rp || rp.gamemode === 'creative' || rp.gamemode === 'spectator') continue;
+            if (!rp || rp.isDead || rp.gamemode === 'creative' || rp.gamemode === 'spectator') continue;
             const rx = rp.pos ? rp.pos.x : (rp.targetPos ? rp.targetPos.x : 0);
             const ry = rp.pos ? rp.pos.y : (rp.targetPos ? rp.targetPos.y : -100);
             const rz = rp.pos ? rp.pos.z : (rp.targetPos ? rp.targetPos.z : 0);

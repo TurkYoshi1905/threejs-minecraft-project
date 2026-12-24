@@ -153,6 +153,7 @@ export class MultiplayerManager {
     this.onAdminAction = opts.onAdminAction || (() => {});
     this.onRemoteDoor = opts.onRemoteDoor || (() => {});
     this.onRemoteArrow = opts.onRemoteArrow || (() => {});
+    this.onPlayerDeathPoof = opts.onPlayerDeathPoof || (() => {});
 
     this.room = null;
     this.roomId = null;
@@ -386,6 +387,22 @@ export class MultiplayerManager {
       p.blocking = !!data.blocking;
       p.bowCharge = (typeof data.bow === 'number' ? data.bow : 0) / 255;
       p.eating = !!data.eat;
+      // Ölüm senkronu (MC 1.21.1): anında isDead + devrilme ilerlemesi; respawn'da snap + görünür
+      const nowDead = !!data.dead;
+      if (nowDead && !p.isDead) {
+        p.isDead = true;
+        p.deathT = Math.max(0, Math.min(1, typeof data.deathT === 'number' ? data.deathT : 0));
+        p._poofDone = p.deathT >= 1; // geç katılan: poof geçmişte kalmış sayılır
+        p.model.setHurt(true);
+      } else if (nowDead && p.isDead && typeof data.deathT === 'number') {
+        p.deathT = Math.max(0, Math.min(1, data.deathT));
+      } else if (!nowDead && p.isDead) {
+        p.isDead = false;
+        p.deathT = 0;
+        p._poofDone = false;
+        p.snapNext = true; // Yeniden Doğ: ölüm noktasından spawn'a kayarak gitme, ışınlan
+        p.model.setHurt(false);
+      }
       return;
     }
     if (ev === 'sync') {
@@ -750,6 +767,10 @@ export class MultiplayerManager {
       bodyYaw: 0,
       limbAmp: 0,
       joinedAnnounced: false,
+      isDead: false,
+      deathT: 0,
+      _poofDone: false,
+      snapNext: false,
     };
     this.peers.set(peerId, p);
     return p;
@@ -1309,7 +1330,7 @@ export class MultiplayerManager {
   // PvP: Uzak oyuncuya doğrudan hasar + knockback gönder (yakın dövüş & kartopu/mermi ortak)
   hitPeer(peer, dmg, dir, opts = {}) {
     if (!peer || (!this._sendHit && !this._rtReady)) return null;
-    if (peer.gamemode === 'creative' || peer.gamemode === 'spectator') return null;
+    if (peer.isDead || peer.gamemode === 'creative' || peer.gamemode === 'spectator') return null;
     const hLen = Math.hypot(dir.x || 0, dir.z || 0) || 1;
     const kbMul = opts.kbMul ?? (opts.sprinting ? 8.8 : 5.8);
     const kx = ((dir.x || 0) / hLen) * kbMul;
@@ -1330,7 +1351,7 @@ export class MultiplayerManager {
     let best = null;
     let bestDist = maxDist;
     for (const p of this.peers.values()) {
-      if (p.gamemode === 'creative' || p.gamemode === 'spectator') continue;
+      if (p.isDead || p.gamemode === 'creative' || p.gamemode === 'spectator') continue;
       const cx = p.pos.x, cy = p.pos.y + 0.9, cz = p.pos.z;
       const vx = cx - origin.x, vy = cy - origin.y, vz = cz - origin.z;
       const proj = vx * dir.x + vy * dir.y + vz * dir.z;
@@ -1379,8 +1400,9 @@ export class MultiplayerManager {
     const lerp = Math.min(1, dt * 14);
     for (const p of this.peers.values()) {
       const prevX = p.pos.x, prevZ = p.pos.z;
-      const firstSnap = p.pos.y < -90 && p.targetPos.y > -90;
+      const firstSnap = (p.pos.y < -90 && p.targetPos.y > -90) || p.snapNext;
       if (firstSnap) {
+        p.snapNext = false;
         p.pos.copy(p.targetPos);
         p.yaw = p.targetYaw;
         p.bodyYaw = p.targetYaw;
@@ -1392,15 +1414,21 @@ export class MultiplayerManager {
       const moveDX = p.pos.x - prevX, moveDZ = p.pos.z - prevZ;
       const moveSpd = Math.hypot(moveDX, moveDZ) / Math.max(0.001, dt);
 
-      // Hasar kırmızı parlaması
-      if (p.hurtT > 0) {
-        p.hurtT = Math.max(0, p.hurtT - dt);
-        p.model.setHurt(p.hurtT > 0);
+      // Hasar kırmızı parlaması + ölüm devrilmesi ilerlemesi (MC 1.21.1: ~0.9 sn, bitince poof)
+      if (p.hurtT > 0) p.hurtT = Math.max(0, p.hurtT - dt);
+      if (p.isDead && p.deathT < 1) {
+        p.deathT = Math.min(1, p.deathT + dt / 0.9);
+        if (p.deathT >= 1 && !p._poofDone) {
+          p._poofDone = true;
+          try { this.onPlayerDeathPoof(p.pos.x, p.pos.y + 0.9, p.pos.z); } catch {}
+        }
       }
+      p.model.setHurt((p.hurtT > 0) || (p.isDead && p.deathT < 0.35));
+      const deadHidden = p.isDead && p.deathT >= 1;
 
-      // Görünmezlik (Invisibility) efekti: uzak oyuncunun modeli ve isim etiketi gizlenir!
-      p.model.root.visible = !p.invisible;
-      if (p.invisible) continue;
+      // Görünmezlik (Invisibility) / ölüm sonrası gizlilik: model + isim etiketi + eşyalar tamamen yok
+      p.model.root.visible = !p.invisible && !deadHidden;
+      if (p.invisible || deadHidden) continue;
 
       const rig = {
         x: p.pos.x,
@@ -1430,6 +1458,15 @@ export class MultiplayerManager {
       p.walkPhase = rig.walkPhase;
       p.limbAmp = rig.limbAmp;
       p.swingT = rig.swingT;
+
+      // Ölüm devrilmesi: ~0.9 sn'de yana 90° (rig z'yi sıfırlar, üstüne yazıyoruz) + etiket gizli
+      if (p.isDead) {
+        const ct = Math.max(0, Math.min(1, p.deathT));
+        const ang = (1 - Math.pow(1 - ct, 3)) * (Math.PI / 2);
+        p.model.root.rotation.z = -ang;
+        p.model.root.position.y += Math.sin(ang) * 0.35;
+      }
+      if (p.tag?.sprite) p.tag.sprite.visible = !p.isDead;
 
       // Eğilmede nametag yarı saydam (MC 1.21.1)
       if (p.tag?.mat) p.tag.mat.opacity = p.sneaking ? 0.45 : 1.0;

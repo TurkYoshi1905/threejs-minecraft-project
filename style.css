@@ -2194,6 +2194,12 @@ body.at-border::after {
   text-shadow: 0 2px 2px #000, 0 0 6px #000, 0 0 3px #000 !important;
 }
 #selected-name.hidden { display: none !important; }
+/* Yaratıcı/İzleyici: can-açlık-XP barları gizli olduğundan isim hotbar'ın hemen üstünde (~12px boşluk) durur.
+   Hayatta kalmada varsayılan konum (barların üstü) korunur. */
+#selected-name.sel-creative {
+  /* hud-base + stat satırı alt boşluğu (1*gs) + hotbar yüksekliği (slot + padding + kenarlar) + ~11px boşluk */
+  bottom: calc(var(--hud-base) + 3px * var(--gui-scale) + var(--ui-slot) + 4px + 11px) !important;
+}
 
 /* ================= YEME ANIMASYONU (MC 1.6s) ================= */
 #eatOverlay {
