@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { BLOCKS, faceTextureName, BED_COLORS } from './blocks.js';
 import { ITEMS } from './items.js';
-import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=7';
-import { createExtrudedItemMesh, createLanternMesh, createTorchItemMesh, createShieldMesh } from '../core/itemMeshCache.js';
+import { getActiveSkinUrl, getSkinSlim, loadPixelTexture } from '../core/skins.js?v=8';
+import { createExtrudedItemMesh, createLanternMesh, createTorchPrismMesh, createShieldMesh } from '../core/itemMeshCache.js';
 
 // MC 1.21.1 Birinci Şahıs Oyuncu Eli & Elde Tutulan Eşya (Viewmodel).
 // Ayrı sahne + clearDepth() ile çizildiği için asla blokların/duvarların içine girmez.
@@ -120,10 +120,10 @@ function buildHeldBlockMesh(id, atlas) {
   const b = BLOCKS[id];
   if (!b) return null;
 
-  // Meşale (Torch): alevli 16x16 meşale çiziminden piksel ekstrüzyonlu elde tutma modeli (MC 1.21.1)
+  // Meşale (Torch): MC blok modeli gibi dokulu 3D prizma (2x10x2 px sap + alevli üst)
   if (id === 21) {
-    const torch = createTorchItemMesh(0.62);
-    torch.rotation.set(0.10, -0.18, -0.10);
+    const torch = createTorchPrismMesh(0.85);
+    torch.rotation.set(0.25, -0.30, -0.30);
     return torch;
   }
 
@@ -396,8 +396,13 @@ export class FirstPersonHand {
       if (mesh) {
         this._activeMesh = mesh;
         this.itemHolder.add(mesh);
-        if (slot.id === 21 || slot.id === 215) {
-          // Meşale & Fener elde dik tutulur
+        if (slot.id === 21) {
+          // Meşale prizması elde: sap yumrukta, alev yukarı-ileri (MC 1P tutuşu)
+          this.itemHolder.position.set(0.40, -0.40, -0.70);
+          this.itemHolder.rotation.set(0.12, -0.35, -0.18);
+          this.itemHolder.scale.set(1, 1, 1);
+        } else if (slot.id === 215) {
+          // Fener elde dik tutulur
           this.itemHolder.position.set(0.42, -0.34, -0.72);
           this.itemHolder.rotation.set(0.08, -0.3, 0.08);
           this.itemHolder.scale.set(1, 1, 1);

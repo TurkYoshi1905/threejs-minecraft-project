@@ -219,6 +219,41 @@ function torchCanvasImage() {
   g.fillStyle = '#fff6c8'; g.fillRect(7, 1, 2, 2);  // alev çekirdeği (beyaz-sarı)
   return c;
 }
+// MC blok modeli meşalesi: 2x10x2 px prizma gövde, yüzler meşale çiziminden dokulu (sap + alev)
+let _torchPrismMat = null;
+export function createTorchPrismMesh(scale = 1.0) {
+  if (!_torchPrismMat) {
+    const tex = new THREE.CanvasTexture(torchCanvasImage());
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    _torchPrismMat = new THREE.MeshLambertMaterial({ map: tex });
+  }
+  const g = new THREE.BoxGeometry(2 / 16, 10 / 16, 2 / 16);
+  const uv = g.attributes.uv;
+  const FACE_RECT = {
+    0: [7 / 16, 0, 9 / 16, 1],        // +x yan: sap sütunu + alev
+    1: [7 / 16, 0, 9 / 16, 1],        // -x yan
+    2: [6 / 16, 15 / 16, 10 / 16, 1], // +y üst: alev çekirdeği
+    3: [7 / 16, 0, 9 / 16, 1 / 16],   // -y alt: sap ucu
+    4: [7 / 16, 0, 9 / 16, 1],        // +z ön
+    5: [7 / 16, 0, 9 / 16, 1],        // -z arka
+  };
+  for (let f = 0; f < 6; f++) {
+    const [u0, v0, u1, v1] = FACE_RECT[f];
+    for (let k = 0; k < 4; k++) {
+      const o = f * 4 + k;
+      uv.setXY(o, u0 + (u1 - u0) * uv.getX(o), v0 + (v1 - v0) * uv.getY(o));
+    }
+  }
+  uv.needsUpdate = true;
+  const mesh = new THREE.Mesh(g, _torchPrismMat);
+  mesh.scale.setScalar(scale);
+  mesh.userData.sharedMat = true;
+  return mesh;
+}
+
 export function createTorchItemMesh(scale = 0.55) {
   if (!_torchItemGeo) _torchItemGeo = buildMergedExtrudedGeo(torchCanvasImage());
   const mesh = new THREE.Mesh(_torchItemGeo, _sharedItemMat);

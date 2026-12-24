@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getCachedTexture } from './textureCache.js';
 import { BLOCKS, faceTextureName } from '../world/blocks.js';
 import { ITEMS } from '../world/items.js';
-import { createExtrudedItemMesh, createLanternMesh, createTorchItemMesh, createShieldMesh } from './itemMeshCache.js';
+import { createExtrudedItemMesh, createLanternMesh, createTorchPrismMesh, createShieldMesh } from './itemMeshCache.js';
 
 const KEY_PRESET = 'mc_skin_preset_v1'; // 'steve' | 'alex' | 'custom'
 const KEY_CUSTOM = 'mc_skin_custom_v1'; // data:image/png;base64,...
@@ -496,10 +496,10 @@ export function buildPlayerModel(skinUrl, isSlim = null) {
       return lantern;
     }
     if (id === 21) {
-      // Alevli meşale çiziminden ekstrüzyon; MC tutuşu: DİK, sap yumrukta, alev yukarıda
-      const torch = createTorchItemMesh(0.5);
-      torch.rotation.set(0.08, -Math.PI * 0.5, 0);
-      torch.position.set(0, 0.18, 0.12);
+      // MC blok modeli meşalesi: dokulu 3D prizma, DİK; sap yumrukta, alev yukarıda
+      const torch = createTorchPrismMesh(0.75);
+      torch.rotation.set(0.12, -0.4, 0.05);
+      torch.position.set(0, 0.10, 0.16);
       return torch;
     }
     const b = BLOCKS[id];

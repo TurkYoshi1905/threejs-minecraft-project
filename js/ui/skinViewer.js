@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl } from '../core/skins.js?v=7';
+import { buildPlayerModel, getActiveSkinUrl, getActiveCapeUrl } from '../core/skins.js?v=8';
 
 export class SkinViewer3D {
   constructor(container, width = 190, height = 250) {
